@@ -1,9 +1,9 @@
 #pragma once
 #include "../shaderStructures/shaderStructure.h"
 #include "../Vulkan/Sampler/Sampler.hpp"
-#include "../Vulkan/Image2/RenderImage2.hpp"
-#include "../Vulkan/Image2/MultiViewImage2.hpp"
-#include "../Vulkan/Image2/Skybox2.hpp"
+#include "../Vulkan/Image/Images.hpp"
+#include "../Vulkan/Image/Images.hpp"
+#include "../Vulkan/Image/Images.hpp"
 #include "SourceCluster.hpp"
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 
@@ -43,7 +43,7 @@ namespace Source
             }
         }
 
-        Image::pMultiViewImage2<MOX_BLOOM_IMAGE_COUNT , Image::ViewPerType::Layer> bloomImages{};
+        Image::pMultiView<MOX_BLOOM_IMAGE_COUNT , Image::ViewPerType::Layer> bloomImages{};
         Buffer::pDeviceReadableBuffer bloomBuffer{};
 
         ~BloomSource()
@@ -55,19 +55,6 @@ namespace Source
             bloomImages = nullptr;
             sampler = nullptr;
             SourceCluster::processDelete();
-        }
-
-    protected:
-
-        MOX_NO_DISCARD ErrorDataOutput<std::variant<VkImageMemoryBarrier2 , VkBufferMemoryBarrier2>> _implAskForBarrier(const std::string& name , VkPipelineStageFlags2 const stage , VkAccessFlags2 const access) noexcept override
-        {
-            if(name == "bloomImages")
-            {
-                if(!bloomImages) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to create the barrier of bloomImages , since the image is nullptr"});
-                const VkImageMemoryBarrier2 barrier = bloomImages->translateWholeImage(access , stage);
-                return barrier;
-            }
-            return SourceCluster::_implAskForBarrier(name , stage , access);
         }
 
     private:
@@ -109,7 +96,7 @@ namespace Source
             barriers.reserve(layers.size());
             for(const auto& [layer , access] : layers)
             {
-                barriers.push_back(bloomImages->translateImage(access , stage , 1 , layer));
+                barriers.push_back(bloomImages->translateSlices(access , stage , 1 , layer));
             }
 
             VkDependencyInfo dependency{};
@@ -263,7 +250,7 @@ namespace Source
                 }
 
                 {
-                    Image::MultiViewImage2<MOX_BLOOM_IMAGE_COUNT , Image::ViewPerType::Layer>::CreateInfo info{};
+                    Image::MultiView<MOX_BLOOM_IMAGE_COUNT , Image::ViewPerType::Layer>::CreateInfo info{};
                     info.imageType = VK_IMAGE_TYPE_2D;
                     info.context = context;
                     info.viewType = VK_IMAGE_VIEW_TYPE_2D;
@@ -277,7 +264,13 @@ namespace Source
                     info.clear.float32[3] = 0.0f;
                     // info.lowerExtent = true;
                     
-                    bloomImages = std::make_shared<Image::MultiViewImage2<MOX_BLOOM_IMAGE_COUNT , Image::ViewPerType::Layer>>(info);
+                    bloomImages = std::make_shared<Image::MultiView<MOX_BLOOM_IMAGE_COUNT , Image::ViewPerType::Layer>>(info);
+
+                    // the barrier of the name is made by SourceCluster ( the whole image )
+                    {
+                        const auto result = _implAddSource(bloomImages.get() , "bloomImages");
+                        MOX_CHECK_RESULT(result)
+                    }
                 }
 
                 {

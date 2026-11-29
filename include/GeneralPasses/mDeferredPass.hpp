@@ -104,7 +104,7 @@ namespace Passes
                 std::array<VkImageMemoryBarrier2 , 8> gBufferBarriers{};
                 for(std::size_t i = 0 ; i < gBufferBarriers.size() ; i++)
                 {
-                    gBufferBarriers[i] = targets[id][i]->translateImage(VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+                    gBufferBarriers[i] = targets[id][i]->translate(VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
                 }
 
                 const auto dep = TypicalDependency<8>(gBufferBarriers.data());
@@ -113,7 +113,12 @@ namespace Passes
 
             // albedo  ,position , normal  , depth , roughness , metallic , pixelCheck , objectAmbient
 
-            depthBuffer->cleanAndTranslate(cmd , VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT , VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+            {
+                // requestClean records the clear and returns the closing barrier
+                auto depthBarrier = depthBuffer->requestClean(cmd , VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT , VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT);
+                const auto depthDep = TypicalDependency<1>(&depthBarrier);
+                vkCmdPipelineBarrier2(cmd , &depthDep);
+            }
 
             // now the Dynamic Render
 
@@ -164,7 +169,7 @@ namespace Passes
             processDelete();
         }
 
-        Image::pRenderImage2 depthBuffer{nullptr};
+        Image::pFrameTarget depthBuffer{nullptr};
 
     private:
 
@@ -179,7 +184,7 @@ namespace Passes
 
         std::array<std::array<VkRenderingAttachmentInfo , 8> , 2> attachments{};
         VkRenderingAttachmentInfo depthAtt{};
-        std::array<std::array<Image::RenderImage2* , 8> , 2> targets{};
+        std::array<std::array<Image::BaseImage* , 8> , 2> targets{};
 
         void processDelete() noexcept override
         {
@@ -242,7 +247,7 @@ namespace Passes
                 }
 
                 {
-                    Image::RenderImage2::CreateInfo info{};
+                    Image::FrameTarget::CreateInfo info{};
                     info.context = context;
                     info.imageFormat = VK_FORMAT_D32_SFLOAT;
                     info.imageType = VK_IMAGE_TYPE_2D;
@@ -256,7 +261,7 @@ namespace Passes
                     info.clear.float32[1] = 1.0f;
                     info.clear.float32[2] = 1.0f;
                     info.clear.float32[3] = 1.0f;
-                    depthBuffer = std::make_shared<Image::RenderImage2>(info);
+                    depthBuffer = std::make_shared<Image::FrameTarget>(info);
                 }
             }
             catch(std::exception &e)
@@ -313,16 +318,16 @@ namespace Passes
                 {
                     const std::string name = gBuffer[i].pingPong ? std::string(gBuffer[i].name) + "_" + std::to_string(parity) : std::string(gBuffer[i].name);
 
-                    const auto result = scene->requestStructure<Image::RenderImage2*>(name);
+                    const auto result = scene->requestStructure<Image::BaseImage*>(name);
                     MOX_CHECK_RESULT(result)
-                    Image::RenderImage2* image = result.value();
+                    Image::BaseImage* image = result.value();
                     targets[parity][i] = image;
 
                     VkRenderingAttachmentInfo& attachment = attachments[parity][i];
                     attachment = {};
                     attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
                     attachment.pNext = nullptr;
-                    attachment.imageView = image->view;
+                    attachment.imageView = image->ViewAt();
                     attachment.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
                     attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
                     attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;

@@ -2,9 +2,7 @@
 
 #include "../Buffer2/BufferBase2.hpp"
 #include "../DescriptorLayout/DescriptorLayout.hpp"
-#include "../Image2/RenderImage2.hpp"
-#include "../Image2/Skybox2.hpp"
-#include "../Image2/Textures2.hpp"
+#include "../Image/Images.hpp"
 #include <variant>
 #include "../AS2/AccelerationStructureBase.hpp"
 #include "../Sampler/Sampler.hpp"
@@ -58,37 +56,15 @@ namespace mox{
             return data;
         }
 
-        static DescriptorData2 createData(std::variant<Image::RenderImage2* , Image::Skybox2*> image , VkDescriptorType type , const uint32_t binding , const uint32_t ID) noexcept{
+        static DescriptorData2 createData(Image::BaseImage* image , VkDescriptorType type , const uint32_t binding , const uint32_t ID) noexcept{
+            if(!image) return {};
+            const VkImageView view = image->ViewAt(0 , 0);
+            if(!view) return {};
             DescriptorData2 data{};
             data.bindingIndex = binding;
             data.descriptorType = type;
             data.indexInArray = ID;
-            if(std::holds_alternative<Image::RenderImage2*>(image)){
-
-                Image::RenderImage2* input = std::get<Image::RenderImage2*>(image);
-                if(!input) return {};
-                if(!input->view) return {};
-                data.data.imageView = input->view;
-
-            }else{
-
-                Image::Skybox2* input = std::get<Image::Skybox2*>(image);
-                if(!input) return {};
-                if(!input->view) return {};
-                data.data.imageView = input->view;
-
-            }
-            return data;
-        }
-
-        static DescriptorData2 createData(Image::Texture2* image , const uint32_t binding , const uint32_t ID) noexcept{
-            if(!image) return {};
-            if(!image->view) return {};
-            DescriptorData2 data{};
-            data.bindingIndex = binding;
-            data.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            data.indexInArray = ID;
-            data.data.imageView = image->view;
+            data.data.imageView = view;
             return data;
         }
 

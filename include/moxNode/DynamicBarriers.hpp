@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include "../moxSourceCluster/SourceCluster.hpp"
 
+
 namespace mox
 {
 
@@ -36,11 +37,14 @@ namespace mox
         moxNodeBindingType bindingType{moxNodeBindingUndefined}; // only for attachment
     };
 
+    // what a NodePass is given for its GENERAL set : a buffer or an image ( monostate : RenderGraph didnt give the resource yet )
+    using BufferOrImage = std::variant<std::monostate , Buffer::BufferBase2* , Image::BaseImage*>;
+
     struct moxNodeRenderFeedback
     {   
         std::string name{};
         SourceCluster* set{nullptr};
-        std::any attachment{};
+        BufferOrImage attachment{};
         moxNodePassRequestType type{moxNodePassRequestUndefined};
     };
 
@@ -52,7 +56,7 @@ namespace mox
 
     struct moxNodePassResource
     {
-        std::any data{};
+        BufferOrImage data{};
         VkDescriptorType type{};
         std::uint32_t binding{};
         std::uint32_t count{};
@@ -141,9 +145,12 @@ namespace utils
         [[gnu::hot]] void execute(VkCommandBuffer& cmd) noexcept
         {
             const uint32_t id = info.file.containsPingPong ? info.context->sc->frameIndex %2 : 0;
+
             _implFillBarriers(cmd , info.file.stage , id);
+
             dbarriers[id].dep.pBufferMemoryBarriers = dbarriers[id].bufferSources.size() > 0 ? dbarriers[id].bufferBarriers.data() : nullptr;
             dbarriers[id].dep.pImageMemoryBarriers = dbarriers[id].imageSources.size() > 0 ? dbarriers[id].imageBarriers.data() : nullptr;
+
             vkCmdPipelineBarrier2(cmd , &dbarriers[id].dep);
         }
 
@@ -169,8 +176,6 @@ namespace utils
 
         [[nodiscard]] ErrorDataOutput<void> construct() noexcept
         {
-            processDelete();
-
             const auto result = _implInit();
             if(!result.has_value())
             {
@@ -178,15 +183,14 @@ namespace utils
                 return std::unexpected(result.error());
             }
 
+
             return {};
         }
         
-        // the options of the attachment : Clean ( the image / buffer is cleared right here , it records its own barriers ) and Discard ( the barrier is made from UNDEFINED )
 
         [[nodiscard]] VkBufferMemoryBarrier2 _implGeneralBufferBarrier(VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
         {
-            const std::any& data = info.general.find(source.name)->second.data;
-            Buffer::BufferBase2* buffer = std::any_cast<Buffer::BufferBase2*>(data);
+            Buffer::BufferBase2* buffer = std::get<Buffer::BufferBase2*>(info.general.find(source.name)->second.data);
 
             // Discard does nothing for a buffer , it has no layout
             for(const auto option : source.options)
@@ -194,33 +198,24 @@ namespace utils
                 if(option == MDLOptions::Clean) buffer->fillBufferAuto(cmd , stage , source.access);
             }
 
-            return buffer->translateBuffer(source.access , stage);
-        }
-
-        template<typename ImageType>
-        [[nodiscard]] static VkImageMemoryBarrier2 _implGeneralImageBarrierOf(ImageType* image , VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
-        {
-            bool discard = false;
-            for(const auto option : source.options)
-            {
-                if(option == MDLOptions::Clean) image->cleanAndTranslate(cmd , source.access , stage);
-                else if(option == MDLOptions::Discard) discard = true;
-            }
-
-            return discard ? image->translateImageUndefined(source.access , stage) : image->translateImage(source.access , stage);
+            return buffer->translateBuffer(source.access, stage);
         }
 
         [[nodiscard]] VkImageMemoryBarrier2 _implGeneralImageBarrier(VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
         {
-            const std::any& data = info.general.find(source.name)->second.data;
+            Image::BaseImage* image = std::get<Image::BaseImage*>(info.general.find(source.name)->second.data);
 
-            if(data.type() == typeid(Image::RenderImage2*))
-                return _implGeneralImageBarrierOf(std::any_cast<Image::RenderImage2*>(data) , cmd , source , stage);
+            bool clean = false;
+            bool discard = false;
+            for(const auto option : source.options)
+            {
+                if(option == MDLOptions::Clean) clean = true;
+                else if(option == MDLOptions::Discard) discard = true;
+            }
 
-            if(data.type() == typeid(Image::Skybox2*))
-                return _implGeneralImageBarrierOf(std::any_cast<Image::Skybox2*>(data) , cmd , source , stage);
-
-            return _implGeneralImageBarrierOf(std::any_cast<Image::Texture2*>(data) , cmd , source , stage);
+            if(clean) return image->requestClean(cmd , source.access , stage);
+            if(discard) return image->translateUndefined(source.access , stage);
+            return image->translate(source.access , stage);
         }
 
         [[nodiscard]] static bool _implApplyClusterOptions(VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
@@ -267,12 +262,12 @@ namespace utils
 
         }
 
+
         [[nodiscard]] static bool _implHasOption(const DescriptorAttachment& att , const MDLOptions option) noexcept
         {
             return std::find(att.options.begin() , att.options.end() , option) != att.options.end();
         }
 
-        // all the checks of a GENERAL resource are here , once , in _implInit : _implFillBarriers works every frame and trusts them
         [[nodiscard]] ErrorDataOutput<void> _implCheckGeneralResource(const std::string& name , const bool isBuffer) const noexcept
         {
             const auto it = info.general.find(name);
@@ -281,38 +276,32 @@ namespace utils
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL set doesnt contain the attachment -> {}" , name));
             }
 
-            const std::any& data = it->second.data;
+            const BufferOrImage& data = it->second.data;
 
             if(isBuffer)
             {
-                if(data.type() != typeid(Buffer::BufferBase2*))
+                const auto* buffer = std::get_if<Buffer::BufferBase2*>(&data);
+                if(!buffer)
                 {
-                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL attachment -> {} is not a BufferBase2*" , name));
+                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL attachment -> {} is not a buffer ( it is an image or it is not given yet )" , name));
                 }
-                if(!std::any_cast<Buffer::BufferBase2*>(data))
+                if(!*buffer)
                 {
                     MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL buffer -> {} is nullptr" , name));
                 }
                 return {};
             }
 
-            if(data.type() == typeid(Image::RenderImage2*))
+            const auto* image = std::get_if<Image::BaseImage*>(&data);
+            if(!image)
             {
-                if(!std::any_cast<Image::RenderImage2*>(data)) MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL image -> {} is nullptr ( RenderImage2* )" , name));
-                return {};
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL attachment -> {} is not an image ( it is a buffer or it is not given yet )" , name));
             }
-            if(data.type() == typeid(Image::Skybox2*))
+            if(!*image)
             {
-                if(!std::any_cast<Image::Skybox2*>(data)) MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL image -> {} is nullptr ( Skybox2* )" , name));
-                return {};
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL image -> {} is nullptr" , name));
             }
-            if(data.type() == typeid(Image::Texture2*))
-            {
-                if(!std::any_cast<Image::Texture2*>(data)) MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL image -> {} is nullptr ( Texture2* )" , name));
-                return {};
-            }
-
-            MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the GENERAL attachment -> {} is not RenderImage2* , Skybox2* or Texture2*" , name));
+            return {};
         }
 
         [[nodiscard]] ErrorDataOutput<void> _implInit() noexcept
@@ -430,8 +419,8 @@ namespace utils
                         if(att.pingPongSystem)
                         {
 
-                            const std::string name0 = attName + "_0";
-                            const std::string name1 = attName + "_1";
+                            const std::string name0 = att.name + "_0"; // att.name , NOT the key of the map ( the key of a ping pong attachment is "name@1" )
+                            const std::string name1 = att.name + "_1";
 
                             const auto result = cluster->requestBarrierType(name1);
 
@@ -494,7 +483,7 @@ namespace utils
                         else
                         {
 
-                            const std::string name0 = attName;
+                            const std::string name0 = att.name;
 
                             const auto result = cluster->requestBarrierType(name0);
 

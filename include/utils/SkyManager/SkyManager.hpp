@@ -116,7 +116,7 @@ namespace utils
                 // in Skyview we are reading both multi scatter and LUT , however we dont need to set barriers for them , since in ExecuteSingle 
                 // both of them have the same READ for ALL_COMMANDS
                 // so here we only have to translate the skyview image itself
-                auto barrier = source->skyViewLUT->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+                auto barrier = source->skyViewLUT->translate(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
                 const auto dep = TypicalDependency<1>(&barrier);
                 vkCmdPipelineBarrier2(cmd , &dep);
 
@@ -137,8 +137,8 @@ namespace utils
                 cmdBindShadersEXT(cmd , 1 , stage , shaders);
 
                 std::array<VkImageMemoryBarrier2 , 2> barriers{};
-                barriers[0] = source->skyViewLUT->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-                barriers[1] = source->skybox->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT ,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT );
+                barriers[0] = source->skyViewLUT->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                barriers[1] = source->skybox->translate(VK_ACCESS_2_SHADER_WRITE_BIT ,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT );
                 const auto dep = TypicalDependency<2>(barriers.data());
                 vkCmdPipelineBarrier2(cmd , &dep);
 
@@ -157,8 +157,8 @@ namespace utils
                 cmdBindShadersEXT(cmd , 1 , stage , shaders);
 
                 std::array<VkImageMemoryBarrier2 , 2> barriers{};
-                barriers[0] = source->skybox->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-                barriers[1] = source->IBL->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT ,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT );
+                barriers[0] = source->skybox->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                barriers[1] = source->IBL->translate(VK_ACCESS_2_SHADER_WRITE_BIT ,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT );
                 const auto dep = TypicalDependency<2>(barriers.data());
                 vkCmdPipelineBarrier2(cmd , &dep);
 
@@ -173,7 +173,7 @@ namespace utils
 
             // last 
             { 
-                auto barrier = source->IBL->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                auto barrier = source->IBL->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
                 const auto dep = TypicalDependency<1>(&barrier);
                 vkCmdPipelineBarrier2(cmd , &dep);
             }
@@ -204,7 +204,7 @@ namespace utils
             VkShaderStageFlagBits stage[1] = {VK_SHADER_STAGE_COMPUTE_BIT};
             
             { // transmission first
-                auto barrier = source->transmissionLUT->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+                auto barrier = source->transmissionLUT->translate(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
                 const auto dep = TypicalDependency<1>(&barrier);
                 vkCmdPipelineBarrier2(cmd , &dep);
 
@@ -225,8 +225,8 @@ namespace utils
             {
                 shaders[0] = __MS->shaders[0]->shader;
                 std::array<VkImageMemoryBarrier2 ,2> barriers{};
-                barriers[0] = source->transmissionLUT->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
-                barriers[1] = source->multiscatterLUT->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+                barriers[0] = source->transmissionLUT->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                barriers[1] = source->multiscatterLUT->translate(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
 
                 const auto dep = TypicalDependency<2>(barriers.data());
                 vkCmdPipelineBarrier2(cmd , &dep);
@@ -243,7 +243,7 @@ namespace utils
             cmdBindShadersEXT(cmd , 1 , stage , shaders);
 
             { // for everyone later to read this texture
-                auto barrier = source->multiscatterLUT->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                auto barrier = source->multiscatterLUT->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
                 const auto dep = TypicalDependency<1>(&barrier);
                 vkCmdPipelineBarrier2(cmd , &dep);
             }

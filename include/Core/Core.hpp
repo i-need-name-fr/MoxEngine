@@ -1406,7 +1406,7 @@ namespace mox
         }
 
 
-        void translateRecords(Image::RenderImage2* depth , Image::RenderImage2* motion , Image::RenderImage2* HUD , Image::RenderImage2* UI) noexcept
+        void translateRecords(Image::FrameTarget* depth , Image::FrameTarget* motion , Image::FrameTarget* HUD , Image::FrameTarget* UI) noexcept
         {
             auto& stream = context->stream;
             if(!stream || !stream->pSetTagForFrame || !stream->currentFrame) return;
@@ -1490,7 +1490,7 @@ namespace mox
             {
                 std::array<VkImageMemoryBarrier2, 2> barriers;
                 // guiImage : the colour with the UI over it . finalImage stays without the UI ( the HUDless of Streamline )
-                barriers[0] = sources.images->guiImage->translateImage(VK_ACCESS_2_TRANSFER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
+                barriers[0] = sources.images->guiImage->translate(VK_ACCESS_2_TRANSFER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
 
                 barriers[1] = swapchainBarrier;
                 barriers[1].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1525,7 +1525,7 @@ namespace mox
                 region.srcSubresource.mipLevel = 0;
                 region.dstSubresource = region.srcSubresource;
 
-                vkCmdCopyImage(cmd , sources.images->guiImage->image , VK_IMAGE_LAYOUT_GENERAL, context->images[index] , VK_IMAGE_LAYOUT_GENERAL , 1 , &region);
+                vkCmdCopyImage(cmd , sources.images->guiImage->Image() , VK_IMAGE_LAYOUT_GENERAL, context->images[index] , VK_IMAGE_LAYOUT_GENERAL , 1 , &region);
             }
 
             // the swapchain image is presented , and only PRESENT_SRC is a layout that can be presented

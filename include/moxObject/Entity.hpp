@@ -219,7 +219,7 @@ namespace mox
                 return {};
             }
 
-            Image::Texture2::CreateInfo info{};
+            Image::Texture::CreateInfo info{};
             info.context = Heap::context;
             info.format = format;
             info.path = path.string();

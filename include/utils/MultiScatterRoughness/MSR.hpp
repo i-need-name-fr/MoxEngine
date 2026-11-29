@@ -1,7 +1,7 @@
 #pragma once
 
 
-#include "../../Vulkan/Image2/RenderImage2.hpp"
+#include "../../Vulkan/Image/Images.hpp"
 #include <filesystem>
 #include "../../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 namespace mox
@@ -12,7 +12,7 @@ namespace utils
     {
     public:
 
-        MOX_NO_DISCARD inline static ErrorDataOutput<void> Execute(moxContext2* context , Image::RenderImage2* image , const std::filesystem::path& path) noexcept 
+        MOX_NO_DISCARD inline static ErrorDataOutput<void> Execute(moxContext2* context , Image::FrameTarget* image , const std::filesystem::path& path) noexcept 
         __attribute__((nonnull))
         {
             return _implCreatePipe(context , image , path);
@@ -21,7 +21,7 @@ namespace utils
     private:
 
 
-        MOX_NO_DISCARD inline static ErrorDataOutput<void> _implCreatePipe(moxContext2* context ,Image::RenderImage2* image , const std::filesystem::path path) noexcept
+        MOX_NO_DISCARD inline static ErrorDataOutput<void> _implCreatePipe(moxContext2* context ,Image::FrameTarget* image , const std::filesystem::path path) noexcept
         __attribute__((nonnull))
         {
             pShaderPipe2 pipe = nullptr;
@@ -81,7 +81,7 @@ namespace utils
             return {};
         }
 
-        inline static void _implExecutePass(VkCommandBuffer& cmd , Image::RenderImage2* image ,ShaderPipe2* pipe ) noexcept
+        inline static void _implExecutePass(VkCommandBuffer& cmd , Image::FrameTarget* image ,ShaderPipe2* pipe ) noexcept
         __attribute__((nonnull))
         {
             VkShaderEXT shaders[1] = {pipe->shaders[0]->shader};
@@ -92,7 +92,7 @@ namespace utils
             cmdBindShadersEXT(cmd , 1 , stage , shaders);
 
             {
-                auto bar = image->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+                auto bar = image->translate(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
                 const auto dep = TypicalDependency<1>(&bar);
                 vkCmdPipelineBarrier2(cmd , &dep);
             }
@@ -122,7 +122,7 @@ namespace utils
             cmdBindShadersEXT(cmd , 1 , stage , shaders);
 
             {
-                auto bar = image->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                auto bar = image->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
                 const auto dep = TypicalDependency<1>(&bar);
                 vkCmdPipelineBarrier2(cmd , &dep);
             }

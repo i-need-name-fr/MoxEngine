@@ -60,20 +60,20 @@ namespace Passes
             // both images are the color attachments of the pass ( the layout is GENERAL : unified image layouts )
             {
                 std::array<VkImageMemoryBarrier2 , 2> barriers{};
-                barriers[0] = guiImage->translateImage(VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT , VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-                barriers[1] = guiCleanImage->translateImage(VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT , VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+                barriers[0] = guiImage->translate(VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT , VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+                barriers[1] = guiCleanImage->translate(VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT , VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
 
                 const auto dependency = TypicalDependency<2>(barriers.data());
                 vkCmdPipelineBarrier2(cmd , &dependency);
             }
 
             // the same draw data goes into two images : the second call only records the commands again ( the buffers of the vertices are already filled )
-            const auto drawInto = [&](Image::RenderImage2* image , const VkAttachmentLoadOp loadOp)
+            const auto drawInto = [&](Image::BaseImage* image , const VkAttachmentLoadOp loadOp)
             {
                 VkRenderingAttachmentInfo color{};
                 color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
                 color.pNext = nullptr;
-                color.imageView = image->view;
+                color.imageView = image->ViewAt();
                 color.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
                 color.resolveMode = VK_RESOLVE_MODE_NONE;
                 color.loadOp = loadOp;
@@ -121,8 +121,8 @@ namespace Passes
         VkDevice device{nullptr};
 
         // the images belong to SceneImages , the pass only uses them
-        Image::RenderImage2* guiImage{nullptr};
-        Image::RenderImage2* guiCleanImage{nullptr};
+        Image::BaseImage* guiImage{nullptr};
+        Image::BaseImage* guiCleanImage{nullptr};
 
         // the format has to live as long as the pipeline of the backend is created ( the backend reads the pointer in Init )
         VkFormat colorFormat{VK_FORMAT_UNDEFINED};
@@ -194,11 +194,11 @@ namespace Passes
                     MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create GUIPass , since the SourceCluster SceneImages is not given");
                 }
 
-                const auto gui = sceneIt->second.source->requestStructure<Image::RenderImage2*>("guiImage");
+                const auto gui = sceneIt->second.source->requestStructure<Image::BaseImage*>("guiImage");
                 MOX_CHECK_RESULT(gui)
                 guiImage = gui.value();
 
-                const auto clean = sceneIt->second.source->requestStructure<Image::RenderImage2*>("guiCleanImage");
+                const auto clean = sceneIt->second.source->requestStructure<Image::BaseImage*>("guiCleanImage");
                 MOX_CHECK_RESULT(clean)
                 guiCleanImage = clean.value();
             }

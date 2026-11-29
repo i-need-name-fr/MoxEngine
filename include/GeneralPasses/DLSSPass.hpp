@@ -17,7 +17,7 @@ namespace Passes
             moxContext2* _Nonnull context;
             std::string path_S;
             // the ADDRESS of the pointer of the depth ( mDeferredPass::depthBuffer ) : the depth image is created later , in initPass of mDeferredPass , so it is read at the execution , not at the creation of this pass
-            const Image::pRenderImage2* _Nonnull depth;
+            const Image::pFrameTarget* _Nonnull depth;
         };
 
         SetTypicalOperators(DLSSPass)
@@ -41,19 +41,19 @@ namespace Passes
 
             for(uint32_t i = 0 ; i < 2 ; i++)
             {
-                const auto result = scene->template requestStructure<Image::RenderImage2*>(moxPingPongName("HDRImage" , i));
+                const auto result = scene->template requestStructure<Image::BaseImage*>(moxPingPongName("HDRImage" , i));
                 MOX_CHECK_RESULT(result)
                 hdr[i] = result.value();
             }
 
             {
-                const auto result = scene->template requestStructure<Image::RenderImage2*>("motionVector");
+                const auto result = scene->template requestStructure<Image::BaseImage*>("motionVector");
                 MOX_CHECK_RESULT(result)
                 motion = result.value();
             }
 
             {
-                const auto result = scene->template requestStructure<Image::RenderImage2*>("DLSSImage");
+                const auto result = scene->template requestStructure<Image::BaseImage*>("DLSSImage");
                 MOX_CHECK_RESULT(result)
                 output = result.value();
             }
@@ -69,9 +69,9 @@ namespace Passes
 
         virtual ErrorDataOutput<void> executePass(VkCommandBuffer &cmd) noexcept override
         {
-            Image::RenderImage2* color = hdr[moxPingPongIndex(static_cast<uint32_t>(context->sc->frameIndex % 2) , 1u)];
+            Image::BaseImage* color = hdr[moxPingPongIndex(static_cast<uint32_t>(context->sc->frameIndex % 2) , 1u)];
 
-            Image::RenderImage2* depthImage = input.depth ? input.depth->get() : nullptr;
+            Image::BaseImage* depthImage = input.depth ? input.depth->get() : nullptr;
             const bool useDLSS = depthImage && context->stream && context->stream->isDLSSReady() && context->stream->currentFrame;
             if(useDLSS) return _implRunDLSS(cmd , color , depthImage);
 
@@ -87,9 +87,9 @@ namespace Passes
     private:
 
         CreateInfo input{};
-        Image::RenderImage2* hdr[2]{nullptr , nullptr};
-        Image::RenderImage2* motion{nullptr};
-        Image::RenderImage2* output{nullptr};
+        Image::BaseImage* hdr[2]{nullptr , nullptr};
+        Image::BaseImage* motion{nullptr};
+        Image::BaseImage* output{nullptr};
 
         void processDelete() noexcept override
         {
@@ -126,11 +126,11 @@ namespace Passes
         }
 
         // DLSS off : the picture of PostProcess goes to DLSSImage as it is
-        void _implCopy(VkCommandBuffer& cmd , Image::RenderImage2* color) noexcept
+        void _implCopy(VkCommandBuffer& cmd , Image::BaseImage* color) noexcept
         {
             VkImageMemoryBarrier2 barriers[2] = {
-                color->translateImage(VK_ACCESS_2_TRANSFER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT),
-                output->translateImage(VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT)
+                color->translate(VK_ACCESS_2_TRANSFER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT),
+                output->translate(VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT)
             };
             _implBarriers(cmd , barriers , 2);
 
@@ -145,21 +145,21 @@ namespace Passes
             // the render and the output can differ in size : the part that both have
             region.extent = {std::min(color->extent.width , output->extent.width) , std::min(color->extent.height , output->extent.height) , 1};
 
-            vkCmdCopyImage(cmd , color->image , VK_IMAGE_LAYOUT_GENERAL , output->image , VK_IMAGE_LAYOUT_GENERAL , 1 , &region);
+            vkCmdCopyImage(cmd , color->Image() , VK_IMAGE_LAYOUT_GENERAL , output->Image() , VK_IMAGE_LAYOUT_GENERAL , 1 , &region);
         }
 
         // DLSS on
-        ErrorDataOutput<void> _implRunDLSS(VkCommandBuffer& cmd , Image::RenderImage2* color , Image::RenderImage2* depth) noexcept
+        ErrorDataOutput<void> _implRunDLSS(VkCommandBuffer& cmd , Image::BaseImage* color , Image::BaseImage* depth) noexcept
         {
             auto& stream = context->stream;
 
             // everything that DLSS reads is ready , the output is free to be written . the stage is ALL_COMMANDS : SL records its own work into this command buffer
             constexpr VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
             VkImageMemoryBarrier2 barriers[4] = {
-                color->translateImage(VK_ACCESS_2_MEMORY_READ_BIT , stage),
-                depth->translateImage(VK_ACCESS_2_MEMORY_READ_BIT , stage),
-                motion->translateImage(VK_ACCESS_2_MEMORY_READ_BIT , stage),
-                output->translateImage(VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT , stage)
+                color->translate(VK_ACCESS_2_MEMORY_READ_BIT , stage),
+                depth->translate(VK_ACCESS_2_MEMORY_READ_BIT , stage),
+                motion->translate(VK_ACCESS_2_MEMORY_READ_BIT , stage),
+                output->translate(VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT , stage)
             };
             _implBarriers(cmd , barriers , 4);
 

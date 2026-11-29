@@ -20,14 +20,14 @@ namespace Source
         static constexpr uint32_t screenDivisor = 4;
         static constexpr uint32_t layerCount = 96;
 
-        using FogImage = Image::MultiViewImage2<layerCount , Image::ViewPerType::Layer>;
+        using FogImage = Image::MultiView<layerCount , Image::ViewPerType::Layer>;
 
         Buffer::pDeviceReadableBuffer fogBuffer{nullptr};
         std::array<std::shared_ptr<FogImage> , 2> fogImage{};
 
         MOX_NO_DISCARD VkImageMemoryBarrier2 requestFogBarrier(const VkPipelineStageFlags2 stage , const VkAccessFlags2 access , const uint32_t count , const uint32_t layerIndex) noexcept
         {
-            return fogImage[0]->translateImage(access , stage , count , layerIndex);
+            return fogImage[0]->translateSlices(access , stage , count , layerIndex);
         }
 
         VkExtent2D extent{};
@@ -60,22 +60,6 @@ namespace Source
         }
 
     private:
-
-        // requestBarrier( name , stage , access ) of the base class does not know MultiViewImage2 : the volume is the whole image ( all the layers )
-        MOX_NO_DISCARD ErrorDataOutput<std::variant<VkImageMemoryBarrier2 , VkBufferMemoryBarrier2>> _implAskForBarrier(const std::string& name , VkPipelineStageFlags2 const stage , VkAccessFlags2 const access) noexcept override
-        {
-            for(const char* base : {"RWFogImageArray" , "txFogImageArray" , "txFogHistory"})
-            {
-                for(uint32_t index = 0 ; index < 2 ; index++)
-                {
-                    if(name != moxPingPongName(base , index)) continue;
-                    if(!fogImage[index]) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to create barrier for the fog image in VolSource , since the image is nullptr"});
-                    return fogImage[index]->translateWholeImage(access , stage);
-                }
-            }
-
-            return SourceCluster::_implAskForBarrier(name , stage , access);
-        }
 
         void processDelete() noexcept override
         {

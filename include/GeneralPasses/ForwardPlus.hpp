@@ -47,21 +47,7 @@ namespace Passes
 
         virtual ErrorDataOutput<void> executePass(VkCommandBuffer &cmd) noexcept override
         {
-            {
-                std::array<VkBufferMemoryBarrier2 , 2> clearBarriers{};
-                clearBarriers[0] = tileLightIndices->translateBuffer(VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
-                clearBarriers[1] = lightCountPerTile->translateBuffer(VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
-
-                VkDependencyInfo dep{};
-                dep.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-                dep.bufferMemoryBarrierCount = static_cast<std::uint32_t>(clearBarriers.size());
-                dep.pBufferMemoryBarriers = clearBarriers.data();
-                vkCmdPipelineBarrier2(cmd , &dep);
-
-                vkCmdFillBuffer(cmd , tileLightIndices->buffer , 0 , tileLightIndices->getBufferSize() , 0);
-                vkCmdFillBuffer(cmd , lightCountPerTile->buffer , 0 , lightCountPerTile->getBufferSize() , 0);
-            }
-
+            // tileLightIndices and lightCountPerTile are cleared by [options:clean] of forward.mox ( in bindBarrier )
             bindAutoDescriptorBuffers(cmd , VK_PIPELINE_BIND_POINT_COMPUTE , pipe->layout.get());
             const auto result = bindBarrier(cmd);
             MOX_CHECK_RESULT(result)

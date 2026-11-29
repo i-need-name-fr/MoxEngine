@@ -607,36 +607,22 @@ namespace mox
                     return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , there is no resource -> {}" , passName , resolvedName)});
                 }
 
-                const std::any& source = resourceIt->second.data;
+                const BufferOrImage& source = resourceIt->second.data;
 
-                if(source.type() == typeid(Buffer::BufferBase2*))
+                if(const auto* buffer = std::get_if<Buffer::BufferBase2*>(&source))
                 {
-                    const auto d = std::any_cast<Buffer::BufferBase2*>(source);
-                    if(!d) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
-                    data[att.binding] = DescriptorData2::createData(d , att.type , att.binding , 0);
+                    if(!*buffer) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
+                    data[att.binding] = DescriptorData2::createData(*buffer , att.type , att.binding , 0);
                 }
-                else if(source.type() == typeid(Image::RenderImage2*))
+                else if(const auto* image = std::get_if<Image::BaseImage*>(&source))
                 {
-                    const auto d = std::any_cast<Image::RenderImage2*>(source);
-                    if(!d) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
-                    data[att.binding] = DescriptorData2::createData(d , att.type , att.binding , 0);
-                }
-                else if(source.type() == typeid(Image::Skybox2*))
-                {
-                    const auto d = std::any_cast<Image::Skybox2*>(source);
-                    if(!d) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
-                    data[att.binding] = DescriptorData2::createData(d , att.type , att.binding , 0);
-                }
-                else if(source.type() == typeid(Image::Texture2*))
-                {
-                    const auto d = std::any_cast<Image::Texture2*>(source);
-                    if(!d) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
-                    data[att.binding] = DescriptorData2::createData(d , att.binding , 0);
+                    if(!*image) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
+                    data[att.binding] = DescriptorData2::createData(*image , att.type , att.binding , 0);
                 }
                 else
                 {
-                    // an empty std::any means that RenderGraph didnt give this resource yet
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , the source has an unknown type or is empty , name -> {}" , resolvedName)});
+                    // monostate : RenderGraph didnt give this resource yet
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , the source is not given yet , name -> {}" , resolvedName)});
                 }
 
                 filled[att.binding] = 1;

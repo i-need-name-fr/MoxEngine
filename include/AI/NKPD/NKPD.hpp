@@ -79,7 +79,7 @@ namespace AI
         Buffer::pNeuralBuffer<16 , 128 ,"NKPD_output_layer"> outputLayer;
 
         Buffer::pDeviceReadableBuffer NKPDGeneral{};
-        std::array<Image::pRenderImage2 , 2> variancePool{}; // ping pong : [frameIndex % 2] is the current , the other one is the previous
+        std::array<Image::pFrameTarget , 2> variancePool{}; // ping pong : [frameIndex % 2] is the current , the other one is the previous
 
         ~NKPD() noexcept
         {
@@ -198,7 +198,7 @@ namespace AI
                 }
 
                 {
-                    Image::RenderImage2::CreateInfo info{};
+                    Image::FrameTarget::CreateInfo info{};
                     info.context = context;
                     info.imageFormat = VK_FORMAT_R32G32B32A32_SFLOAT;   // x , y : the moments of the luminance , z : the count of the history ( ping pong : no race of the read and the write )
                     info.imageType = VK_IMAGE_TYPE_2D;
@@ -215,8 +215,8 @@ namespace AI
                     const VkExtent2D iextent = Source::indirectExtent(extent);
                     extent.width += iextent.width; // we dont care about the height , since it will max(height1 , heigh2) where resolution of diffuse wins
                     info.extent = extent;
-                    variancePool[0] = std::make_shared<Image::RenderImage2>(info);
-                    variancePool[1] = std::make_shared<Image::RenderImage2>(info);
+                    variancePool[0] = std::make_shared<Image::FrameTarget>(info);
+                    variancePool[1] = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {

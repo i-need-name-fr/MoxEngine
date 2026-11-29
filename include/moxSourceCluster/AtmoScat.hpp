@@ -2,8 +2,8 @@
 
 #include "../shaderStructures/shaderStructure.h"
 #include "../Vulkan/Sampler/Sampler.hpp"
-#include "../Vulkan/Image2/RenderImage2.hpp"
-#include "../Vulkan/Image2/Skybox2.hpp"
+#include "../Vulkan/Image/Images.hpp"
+#include "../Vulkan/Image/Images.hpp"
 #include "SourceCluster.hpp"
 
 namespace mox
@@ -30,12 +30,12 @@ namespace Source
 
         static constexpr uint32_t iblResolution = 32;
 
-        Image::pRenderImage2 transmissionLUT{nullptr};
-        Image::pRenderImage2 multiscatterLUT{nullptr};
-        Image::pRenderImage2 skyViewLUT{nullptr};
+        Image::pFrameTarget transmissionLUT{nullptr};
+        Image::pFrameTarget multiscatterLUT{nullptr};
+        Image::pFrameTarget skyViewLUT{nullptr};
 
-        Image::pSkybox2 skybox{nullptr};
-        Image::pSkybox2 IBL{nullptr};
+        Image::pSkybox skybox{nullptr};
+        Image::pSkybox IBL{nullptr};
 
         Buffer::pDeviceReadableBuffer skyBuffer{nullptr};
 
@@ -68,7 +68,7 @@ namespace Source
 
     private:
 
-        // the barriers are made by SourceCluster::requestBarrier : RenderImage2 , Skybox2 ( all 6 faces ) and the buffers are all known to the base class
+        // the barriers are made by SourceCluster::requestBarrier : FrameTarget , Skybox ( all 6 faces ) and every other BaseImage and the buffers are all known to the base class
 
         pSampler clampSampler{nullptr};
 
@@ -87,9 +87,9 @@ namespace Source
             clampSampler = nullptr;
         }
 
-        MOX_NO_DISCARD Image::pRenderImage2 _implCreateLUT(const uint32_t width , const uint32_t height) const
+        MOX_NO_DISCARD Image::pFrameTarget _implCreateLUT(const uint32_t width , const uint32_t height) const
         {
-            Image::RenderImage2::CreateInfo info{};
+            Image::FrameTarget::CreateInfo info{};
             info.context = context;
             info.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
             // written by a compute shader ( storage ) and read by the next ones through a sampler ( sampled )
@@ -105,21 +105,20 @@ namespace Source
             info.clear.float32[2] = 0.0f;
             info.clear.float32[3] = 0.0f;
 
-            return std::make_shared<Image::RenderImage2>(info);
+            return std::make_shared<Image::FrameTarget>(info);
         }
 
-        MOX_NO_DISCARD Image::pSkybox2 _implCreateCube(const uint32_t resolution) const
+        MOX_NO_DISCARD Image::pSkybox _implCreateCube(const uint32_t resolution) const
         {
-            Image::Skybox2::CreateInfo info{};
+            Image::Skybox::CreateInfo info{};
             info.context = context;
             // not a texture from a file : the cube is written by the shaders ( the format is R16G16B16A16_SFLOAT ) . STORAGE_BIT makes the storageView ( the 2D array of the 6 faces )
             info.isTexture = false;
             info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-            info.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
             info.extent = {resolution , resolution};
             info.resolution = resolution;
 
-            return std::make_shared<Image::Skybox2>(info);
+            return std::make_shared<Image::Skybox>(info);
         }
 
         MOX_NO_DISCARD ErrorDataOutput<void> _implInit() noexcept

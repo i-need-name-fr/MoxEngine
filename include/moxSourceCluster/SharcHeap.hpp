@@ -1,8 +1,8 @@
 #pragma once
 
 #include "../Vulkan/Sampler/Sampler.hpp"
-#include "../Vulkan/Image2/RenderImage2.hpp"
-#include "../Vulkan/Image2/Skybox2.hpp"
+#include "../Vulkan/Image/Images.hpp"
+#include "../Vulkan/Image/Images.hpp"
 #include "SourceCluster.hpp"
 
 namespace mox

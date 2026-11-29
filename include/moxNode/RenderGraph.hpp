@@ -7,15 +7,16 @@ namespace mox
 
     struct moxNodeRenderParameter
     {
-        std::any source{};
+        BufferOrImage source{};
         moxNodeBindingType type{};
     };
 
     template<typename T>
     concept _isPointer_ = std::is_pointer_v<T>;
 
+    // a buffer or an image ( Texture , Skybox , FrameTarget , MultiView ) : a pointer to the heir of BaseImage or to BufferBase2
     template<typename T>
-    concept _moxNodeRenderType_ = _isPointer_<T> && (std::is_same_v<T , Image::RenderImage2*> || std::is_same_v<T , Image::Texture2*> || std::is_same_v<T , Image::Skybox2*> || std::is_same_v<T , Buffer::BufferBase2*>);
+    concept _moxNodeRenderType_ = _isPointer_<T> && (std::is_convertible_v<T , Image::BaseImage*> || std::is_same_v<T , Buffer::BufferBase2*>);
 
     class RenderGraph final
     {
@@ -110,9 +111,9 @@ namespace mox
                         return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process bind the BufferBase2 for GR , since the VkBuffer is nullptr , name -> {}", name)});
                     }
                 }
-                else // RenderImage2 , Texture2 , Skybox2
+                else // an image
                 {
-                    if(!source->view)
+                    if(!source->ViewAt(0 , 0))
                     {
                         return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process bind the image for GR , since the image View is nullptr , name -> {}", name)});
                     }
@@ -121,7 +122,9 @@ namespace mox
                 const auto it = generalBuffer.find(name);
                 if(it != generalBuffer.end()) // if it exists
                 {
-                    if(it->second.source.type() != typeid(T)) // if its not the same type
+                    // the same kind : a buffer is bound as a buffer , an image as an image
+                    const bool sameKind = isBuffer ? std::holds_alternative<Buffer::BufferBase2*>(it->second.source) : std::holds_alternative<Image::BaseImage*>(it->second.source);
+                    if(!sameKind) // if its not the same type
                     {
                         return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process bind the {} for GR , since the generalBuffer already contains the name , but with a different type , consider to change the name of the binding , name -> {}", typeName , name)});
                     }
@@ -131,7 +134,8 @@ namespace mox
 
                 moxNodeRenderParameter data{};
                 data.type = isBuffer ? moxNodeBindingBuffer : moxNodeBindingImage;
-                data.source = source;
+                if constexpr(isBuffer) data.source = source;
+                else data.source = static_cast<Image::BaseImage*>(source);
 
                 generalBuffer.insert({name , std::move(data)});
 

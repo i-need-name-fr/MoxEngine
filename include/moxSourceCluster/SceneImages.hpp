@@ -2,7 +2,7 @@
 
 #include "SourceCluster.hpp"
 #include "IndirectExtent.hpp"
-#include "../Vulkan/Image2/MultiViewImage2.hpp"
+#include "../Vulkan/Image/Images.hpp"
 #include "../utils/MultiScatterRoughness/MSR.hpp"
 
 namespace mox
@@ -27,7 +27,7 @@ namespace Source
         }
 
 
-        using RecordHiZFunctionType = std::function<ErrorDataOutput<void>(VkCommandBuffer& , Image::RenderImage2*)>; 
+        using RecordHiZFunctionType = std::function<ErrorDataOutput<void>(VkCommandBuffer& , Image::FrameTarget*)>; 
         inline static const std::string recordHiZFunctionName = "__recordHiZFunction__";
 
         struct CreateInfo 
@@ -76,57 +76,57 @@ namespace Source
             engineLogger("the init for Scene images is complete");
         }
 
-        std::array<Image::pRenderImage2 , 2> positionImage; // done
-        std::array<Image::pRenderImage2 , 2> depthImage; // done
-        std::array<Image::pRenderImage2 , 2> normalImage; // done
-        std::array<Image::pRenderImage2 , 2> diffuseImage; // done
-        std::array<Image::pRenderImage2 , 2> diffuseDistance; // done
-        std::array<Image::pRenderImage2 , 2> specularImage; // done
-        std::array<Image::pRenderImage2 , 2> specularDistance; // done
-        std::array<Image::pRenderImage2 , 2> indirectImage; // done
-        std::array<Image::pRenderImage2 , 2> indirectDistance; // done
+        std::array<Image::pFrameTarget , 2> positionImage; // done
+        std::array<Image::pFrameTarget , 2> depthImage; // done
+        std::array<Image::pFrameTarget , 2> normalImage; // done
+        std::array<Image::pFrameTarget , 2> diffuseImage; // done
+        std::array<Image::pFrameTarget , 2> diffuseDistance; // done
+        std::array<Image::pFrameTarget , 2> specularImage; // done
+        std::array<Image::pFrameTarget , 2> specularDistance; // done
+        std::array<Image::pFrameTarget , 2> indirectImage; // done
+        std::array<Image::pFrameTarget , 2> indirectDistance; // done
         
         // now the g buffer other sources
-        Image::pRenderImage2 albedoImage; // done
-        Image::pRenderImage2 roughnessImage;
-        Image::pRenderImage2 metallicImage;
-        Image::pRenderImage2 objectAOImage;
+        Image::pFrameTarget albedoImage; // done
+        Image::pFrameTarget roughnessImage;
+        Image::pFrameTarget metallicImage;
+        Image::pFrameTarget objectAOImage;
 
         // shadows and AO
-        std::array<Image::pRenderImage2, 2> shadowImage;
-        std::array<Image::pRenderImage2, 2> ambientImage;
-        Image::pRenderImage2 fShadowImage;
-        Image::pRenderImage2 fAmbientImage;
+        std::array<Image::pFrameTarget, 2> shadowImage;
+        std::array<Image::pFrameTarget, 2> ambientImage;
+        Image::pFrameTarget fShadowImage;
+        Image::pFrameTarget fAmbientImage;
 
         // final Images
-        std::array<Image::pRenderImage2, 2> HDRImage; // done
-        Image::pRenderImage2 finalImage; // done
-        Image::pRenderImage2 guiImage; // done 
-        Image::pRenderImage2 guiCleanImage; // done
+        std::array<Image::pFrameTarget, 2> HDRImage; // done
+        Image::pFrameTarget finalImage; // done
+        Image::pFrameTarget guiImage; // done 
+        Image::pFrameTarget guiCleanImage; // done
 
         // utils
-        Image::pRenderImage2 pixelCheck; 
-        Image::pRenderImage2 motionVector; // done
-        Image::pRenderImage2 viewImage; // done
+        Image::pFrameTarget pixelCheck; 
+        Image::pFrameTarget motionVector; // done
+        Image::pFrameTarget viewImage; // done
 
         // temporary images for the passes ( denoisers and so on ) , one image each , no ping pong
-        Image::pRenderImage2 tmpDiffuseImage;
+        Image::pFrameTarget tmpDiffuseImage;
         // the RAW signal of the frame ( the diffuse , then the indirect : the same order as tmpDiffuseImage ) : the temporal pass of ReBLUR copies it before it accumulates , the input of the NKPD training
-        Image::pRenderImage2 rawSignalImage;
-        Image::pRenderImage2 tmpSpecularImage;
-        Image::pRenderImage2 diffuseHistoryImage;
-        Image::pRenderImage2 specularHistoryImage;
+        Image::pFrameTarget rawSignalImage;
+        Image::pFrameTarget tmpSpecularImage;
+        Image::pFrameTarget diffuseHistoryImage;
+        Image::pFrameTarget specularHistoryImage;
 
-        Image::pRenderImage2 DLSSImage{};
+        Image::pFrameTarget DLSSImage{};
 
-        Image::pMultiViewImage2<8 , Image::ViewPerType::Mip> HiZImage{nullptr};
+        Image::pMultiView<8 , Image::ViewPerType::Mip> HiZImage{nullptr};
 
         static constexpr uint32_t multiScatterRoughnessSize = 512;
-        Image::pRenderImage2 MultiScatterRoughness{nullptr};
+        Image::pFrameTarget MultiScatterRoughness{nullptr};
 
         MOX_NO_DISCARD VkImageMemoryBarrier2 requestHiZBarrier(const VkPipelineStageFlags2 stage , const VkAccessFlags2 access , const uint32_t mipCount , const uint32_t mipIndex) noexcept
         {
-            return HiZImage->translateImage(access , stage , mipCount , mipIndex);
+            return HiZImage->translateSlices(access , stage , mipCount , mipIndex);
         }
 
         bool historyCleared{false};
@@ -138,7 +138,7 @@ namespace Source
             const uint32_t id = static_cast<uint32_t>(context->sc->frameIndex % 2);
             const bool firstClear = !historyCleared;
 
-            const std::array<Image::RenderImage2* , 27> images = {
+            const std::array<Image::FrameTarget* , 27> images = {
                 // the current half of the ping pong images
                 positionImage[id].get() , normalImage[id].get() , depthImage[id].get() , diffuseImage[id].get() , diffuseDistance[id].get() ,
                 specularImage[id].get() , specularDistance[id].get() , indirectImage[id].get() , indirectDistance[id].get() ,
@@ -159,10 +159,10 @@ namespace Source
             {
                 std::array<VkImageMemoryBarrier2 , images.size()> barriers{};
                 uint32_t count = 0;
-                for(Image::RenderImage2* image : images)
+                for(Image::FrameTarget* image : images)
                 {
                     if(!image) continue;
-                    barriers[count] = fromUndefined ? image->translateImageUndefined(access , stage) : image->translateImage(access , stage);
+                    barriers[count] = fromUndefined ? image->translateUndefined(access , stage) : image->translate(access , stage);
                     count++;
                 }
 
@@ -178,9 +178,9 @@ namespace Source
             // the old contents are not needed : the transition from UNDEFINED , and the clear after it
             transition(true , VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
 
-            for(Image::RenderImage2* image : images)
+            for(Image::FrameTarget* image : images)
             {
-                if(image) image->cleanTheImage(cmd);
+                if(image) image->clean(cmd);
             }
 
             // from here it is an ordinary transition : the passes take the images from this state
@@ -188,18 +188,6 @@ namespace Source
         }
 
     private:
-
-        // requestBarrier( name , stage , access ) of the base class knows RenderImage2 , Texture2 , Skybox2 and the buffers , but not MultiViewImage2 : HiZImage is the whole image ( all the mips )
-        MOX_NO_DISCARD ErrorDataOutput<std::variant<VkImageMemoryBarrier2 , VkBufferMemoryBarrier2>> _implAskForBarrier(const std::string& name , VkPipelineStageFlags2 const stage , VkAccessFlags2 const access) noexcept override
-        {
-            if(name == "HiZImage")
-            {
-                if(!HiZImage) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to create barrier for HiZImage in SceneImages , since the image is nullptr"});
-                return HiZImage->translateWholeImage(access , stage);
-            }
-
-            return SourceCluster::_implAskForBarrier(name , stage , access);
-        }
 
         pShaderPipe2 HiZTranslate{};
         pShaderPipe2 HiZGenerate{};
@@ -254,7 +242,7 @@ namespace Source
         {
             try
             {
-                Image::RenderImage2::CreateInfo info{};
+                Image::FrameTarget::CreateInfo info{};
                 info.context = this->context;
                 info.viewType = VK_IMAGE_VIEW_TYPE_2D;
                 info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
@@ -271,73 +259,73 @@ namespace Source
                 // all colored images except for final image / guiImage
 
                 info.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-                normalImage[0] = std::make_shared<Image::RenderImage2>(info);
-                normalImage[1] = std::make_shared<Image::RenderImage2>(info);
+                normalImage[0] = std::make_shared<Image::FrameTarget>(info);
+                normalImage[1] = std::make_shared<Image::FrameTarget>(info);
 
-                diffuseImage[0] = std::make_shared<Image::RenderImage2>(info);
-                diffuseImage[1] = std::make_shared<Image::RenderImage2>(info);
+                diffuseImage[0] = std::make_shared<Image::FrameTarget>(info);
+                diffuseImage[1] = std::make_shared<Image::FrameTarget>(info);
 
 
-                specularImage[0] = std::make_shared<Image::RenderImage2>(info);
-                specularImage[1] = std::make_shared<Image::RenderImage2>(info);
+                specularImage[0] = std::make_shared<Image::FrameTarget>(info);
+                specularImage[1] = std::make_shared<Image::FrameTarget>(info);
 
-                albedoImage = std::make_shared<Image::RenderImage2>(info);
-                tmpDiffuseImage = std::make_shared<Image::RenderImage2>(info);
-                rawSignalImage = std::make_shared<Image::RenderImage2>(info);
-                tmpSpecularImage = std::make_shared<Image::RenderImage2>(info);
-                diffuseHistoryImage = std::make_shared<Image::RenderImage2>(info);
-                specularHistoryImage = std::make_shared<Image::RenderImage2>(info);
+                albedoImage = std::make_shared<Image::FrameTarget>(info);
+                tmpDiffuseImage = std::make_shared<Image::FrameTarget>(info);
+                rawSignalImage = std::make_shared<Image::FrameTarget>(info);
+                tmpSpecularImage = std::make_shared<Image::FrameTarget>(info);
+                diffuseHistoryImage = std::make_shared<Image::FrameTarget>(info);
+                specularHistoryImage = std::make_shared<Image::FrameTarget>(info);
 
-                HDRImage[0] = std::make_shared<Image::RenderImage2>(info);
-                HDRImage[1] = std::make_shared<Image::RenderImage2>(info);
+                HDRImage[0] = std::make_shared<Image::FrameTarget>(info);
+                HDRImage[1] = std::make_shared<Image::FrameTarget>(info);
 
 
                 info.extent = context->sc->extent; // the real extent 
-                DLSSImage = std::make_shared<Image::RenderImage2>(info);
+                DLSSImage = std::make_shared<Image::FrameTarget>(info);
                 // the other images are of the RESOLUTION of the render , not of the output
                 info.extent = context->getResolutionExtent();
 
                 // indirect has its own resolution : the extent of the screen / MOX_INDIRECT_DIVISOR_RESOLUTION
                 const VkExtent2D fullExtent = info.extent;
                 info.extent = indirectExtent(fullExtent);
-                indirectImage[0] = std::make_shared<Image::RenderImage2>(info);
-                indirectImage[1] = std::make_shared<Image::RenderImage2>(info);
+                indirectImage[0] = std::make_shared<Image::FrameTarget>(info);
+                indirectImage[1] = std::make_shared<Image::FrameTarget>(info);
                 info.extent = fullExtent;
                 
                 info.imageFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
                 // the picture that goes to the window and the UI over it : the REAL size of the window ( DLSS makes it from the render ) , not the size of the render
                 info.extent = context->sc->extent;
-                guiCleanImage = std::make_shared<Image::RenderImage2>(info);
-                finalImage = std::make_shared<Image::RenderImage2>(info);
-                guiImage = std::make_shared<Image::RenderImage2>(info);
+                guiCleanImage = std::make_shared<Image::FrameTarget>(info);
+                finalImage = std::make_shared<Image::FrameTarget>(info);
+                guiImage = std::make_shared<Image::FrameTarget>(info);
                 // DEBUG ( remove later ) : the sizes of the images of the output and of the render
                 std::cout << "[extents] DLSSImage " << DLSSImage->extent.width << " x " << DLSSImage->extent.height << " , finalImage " << finalImage->extent.width << " x " << finalImage->extent.height
                           << " , render images " << fullExtent.width << " x " << fullExtent.height << "\n";
                 info.extent = fullExtent;
 
                 info.imageFormat = VK_FORMAT_R16G16_SFLOAT;
-                motionVector = std::make_shared<Image::RenderImage2>(info);
+                motionVector = std::make_shared<Image::FrameTarget>(info);
 
                 info.imageFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
-                positionImage[0] = std::make_shared<Image::RenderImage2>(info);
-                positionImage[1] = std::make_shared<Image::RenderImage2>(info);
-                viewImage = std::make_shared<Image::RenderImage2>(info);
+                positionImage[0] = std::make_shared<Image::FrameTarget>(info);
+                positionImage[1] = std::make_shared<Image::FrameTarget>(info);
+                viewImage = std::make_shared<Image::FrameTarget>(info);
 
                 info.imageFormat = VK_FORMAT_R32_SFLOAT;
-                depthImage[0] = std::make_shared<Image::RenderImage2>(info);
-                depthImage[1] = std::make_shared<Image::RenderImage2>(info);
-                diffuseDistance[0] = std::make_shared<Image::RenderImage2>(info);
-                diffuseDistance[1] = std::make_shared<Image::RenderImage2>(info);
-                specularDistance[0] = std::make_shared<Image::RenderImage2>(info);
-                specularDistance[1] = std::make_shared<Image::RenderImage2>(info);
+                depthImage[0] = std::make_shared<Image::FrameTarget>(info);
+                depthImage[1] = std::make_shared<Image::FrameTarget>(info);
+                diffuseDistance[0] = std::make_shared<Image::FrameTarget>(info);
+                diffuseDistance[1] = std::make_shared<Image::FrameTarget>(info);
+                specularDistance[0] = std::make_shared<Image::FrameTarget>(info);
+                specularDistance[1] = std::make_shared<Image::FrameTarget>(info);
                 info.extent = indirectExtent(info.extent);
-                indirectDistance[0] = std::make_shared<Image::RenderImage2>(info);
-                indirectDistance[1] = std::make_shared<Image::RenderImage2>(info);
+                indirectDistance[0] = std::make_shared<Image::FrameTarget>(info);
+                indirectDistance[1] = std::make_shared<Image::FrameTarget>(info);
                 info.extent = context->getResolutionExtent();
-                roughnessImage = std::make_shared<Image::RenderImage2>(info);
-                metallicImage = std::make_shared<Image::RenderImage2>(info);
-                pixelCheck = std::make_shared<Image::RenderImage2>(info);
+                roughnessImage = std::make_shared<Image::FrameTarget>(info);
+                metallicImage = std::make_shared<Image::FrameTarget>(info);
+                pixelCheck = std::make_shared<Image::FrameTarget>(info);
 
                 // all the images after it have one channel , R is the value ( for the shadow the clear value is 1 : no shadow )
                 info.clear.float32[0] = 1.0f;
@@ -346,16 +334,16 @@ namespace Source
                 info.clear.float32[3] = 0.0f;
 
                 info.imageFormat = VK_FORMAT_R32_SFLOAT;
-                shadowImage[0] = std::make_shared<Image::RenderImage2>(info);
-                shadowImage[1] = std::make_shared<Image::RenderImage2>(info);
-                ambientImage[0] = std::make_shared<Image::RenderImage2>(info);
-                ambientImage[1] = std::make_shared<Image::RenderImage2>(info);
-                fShadowImage = std::make_shared<Image::RenderImage2>(info);
-                fAmbientImage = std::make_shared<Image::RenderImage2>(info);
-                objectAOImage = std::make_shared<Image::RenderImage2>(info);
+                shadowImage[0] = std::make_shared<Image::FrameTarget>(info);
+                shadowImage[1] = std::make_shared<Image::FrameTarget>(info);
+                ambientImage[0] = std::make_shared<Image::FrameTarget>(info);
+                ambientImage[1] = std::make_shared<Image::FrameTarget>(info);
+                fShadowImage = std::make_shared<Image::FrameTarget>(info);
+                fAmbientImage = std::make_shared<Image::FrameTarget>(info);
+                objectAOImage = std::make_shared<Image::FrameTarget>(info);
 
                 {
-                    Image::MultiViewImage2<8 , Image::ViewPerType::Mip>::CreateInfo info{};
+                    Image::MultiView<8 , Image::ViewPerType::Mip>::CreateInfo info{};
                     info.context = context;
                     info.viewType = VK_IMAGE_VIEW_TYPE_2D;
                     info.imageType = VK_IMAGE_TYPE_2D;
@@ -368,12 +356,12 @@ namespace Source
                     info.extent = context->getResolutionExtent();
                     info.imageFormat = VK_FORMAT_R32_SFLOAT;
 
-                    HiZImage = std::make_shared<Image::MultiViewImage2<8 , Image::ViewPerType::Mip>>(info);
+                    HiZImage = std::make_shared<Image::MultiView<8 , Image::ViewPerType::Mip>>(info);
                 }
 
                 {
                     // a 1D image : one row of texels ( the height is 1 ) and a 1D view
-                    Image::RenderImage2::CreateInfo info{};
+                    Image::FrameTarget::CreateInfo info{};
                     info.context = context;
                     info.imageFormat = VK_FORMAT_R16_SFLOAT;
                     info.imageUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -388,7 +376,7 @@ namespace Source
                     info.clear.float32[2] = 0.0f;
                     info.clear.float32[3] = 0.0f;
 
-                    MultiScatterRoughness = std::make_shared<Image::RenderImage2>(info);
+                    MultiScatterRoughness = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {
@@ -814,7 +802,7 @@ namespace Source
         }
 
         // 1) depth -> mip 0 of HiZ : binding 0 = SAMPLED_IMAGE ( the depth ) , binding 1 = STORAGE_IMAGE ( mip 0 ) , one thread per pixel , group 8 x 8
-        void _implTranslateBuffer(VkCommandBuffer& cmd , Image::RenderImage2* depth) noexcept
+        void _implTranslateBuffer(VkCommandBuffer& cmd , Image::FrameTarget* depth) noexcept
         #if defined(__clang__)
          __attribute__((nonnull))
         #endif
@@ -823,8 +811,8 @@ namespace Source
 
             {
                 std::array<VkImageMemoryBarrier2 , 2> barriers{};
-                barriers[0] = depth->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-                barriers[1] = HiZImage->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT , 1 , 0);
+                barriers[0] = depth->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+                barriers[1] = HiZImage->translateSlices(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT , 1 , 0);
                 const auto dep = TypicalDependency<2>(barriers.data());
                 vkCmdPipelineBarrier2(cmd , &dep);
             }
@@ -857,8 +845,8 @@ namespace Source
             {
                 // the mip we have just written becomes the source , the next one is going to be written
                 std::array<VkImageMemoryBarrier2 , 2> barriers{};
-                barriers[0] = HiZImage->translateImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT , 1 , mip);
-                barriers[1] = HiZImage->translateImage(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT , 1 , mip + 1);
+                barriers[0] = HiZImage->translateSlices(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT , 1 , mip);
+                barriers[1] = HiZImage->translateSlices(VK_ACCESS_2_SHADER_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT , 1 , mip + 1);
                 const auto dep = TypicalDependency<2>(barriers.data());
                 vkCmdPipelineBarrier2(cmd , &dep);
 
@@ -874,13 +862,13 @@ namespace Source
 
             // all the mips for everyone : the task shader reads them through the full view
             {
-                auto barrier = HiZImage->translateWholeImage(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+                auto barrier = HiZImage->translate(VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
                 const auto dep = TypicalDependency<1>(&barrier);
                 vkCmdPipelineBarrier2(cmd , &dep);
             }
         }
 
-        MOX_NO_DISCARD ErrorDataOutput<void> _implRecordHiZ(VkCommandBuffer& cmd , Image::RenderImage2* depth) noexcept
+        MOX_NO_DISCARD ErrorDataOutput<void> _implRecordHiZ(VkCommandBuffer& cmd , Image::FrameTarget* depth) noexcept
         #if defined(__clang__)
          __attribute__((nonnull))
         #endif
@@ -896,7 +884,7 @@ namespace Source
 
         ErrorDataOutput<void> _implAddFunc()
         {
-            const RecordHiZFunctionType function = [&](VkCommandBuffer& cmd , Image::RenderImage2* depth) ->ErrorDataOutput<void> 
+            const RecordHiZFunctionType function = [&](VkCommandBuffer& cmd , Image::FrameTarget* depth) ->ErrorDataOutput<void> 
             {
                 return _implRecordHiZ(cmd , depth);
             };

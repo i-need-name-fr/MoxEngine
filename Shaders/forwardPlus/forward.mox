@@ -11,6 +11,8 @@
 {
     StorageBuffer lightBuffer<<ShaderRead>>
     StorageBuffer tileLightIndices<<ShaderBoth>>
+    [options:clean]
     StorageBuffer lightCountPerTile<<ShaderBoth>>
+    [options:clean]
     UniformBuffer forwardInfo<<ShaderRead>>
 }

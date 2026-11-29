@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Vulkan/Image2/Textures2.hpp"
+#include "../Vulkan/Image/Images.hpp"
 #include "../Vulkan/DescriptorBuffer2/DescriptorBuffer2.hpp"
 #include "../Vulkan/DescriptorLayout/DescriptorLayout.hpp"
 #include "SourceCluster.hpp"
@@ -14,7 +14,7 @@ namespace Source{
     private:
         const uint32_t MaxTextureCount = 9999u;
 
-        std::vector<Image::pTexture2> textures{};
+        std::vector<Image::pTexture> textures{};
         std::vector<int32_t> virtualToPhysical{};
         std::vector<int32_t> physicalToVirtual{};
 
@@ -36,7 +36,7 @@ namespace Source{
 
             uint32_t i = 0 ;
             for(auto& texture : textures){
-                const auto temp = DescriptorData2::createData(texture.get() , 2 , i);
+                const auto temp = DescriptorData2::createData(texture.get() , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 2 , i);
                 data.push_back(temp);
                 i++;
             }
@@ -108,7 +108,7 @@ namespace Source{
                 try{
                     Buffer::GeneralBuffer2<Buffer::BufferType::Device , true>::CreateInfo info{};
                     info.context = context;
-                    info.size = sizeof(uint32_t) * Image::Texture2::MaxTextureCount;
+                    info.size = sizeof(uint32_t) * Image::Texture::MaxTextureCount;
                     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
                     virtualBuffer = std::make_shared<Buffer::GeneralBuffer2<Buffer::BufferType::Device , true>>(info);
@@ -194,7 +194,7 @@ namespace Source{
             }
         }
 
-        [[nodiscard]] ErrorDataOutput<int32_t> addTexture(const Image::Texture2::CreateInfo& info) noexcept
+        [[nodiscard]] ErrorDataOutput<int32_t> addTexture(const Image::Texture::CreateInfo& info) noexcept
         {
 
             // the same file can be several textures only when a CHANNEL of it is a texture of its own ( R32_SFLOAT with a channel ) : then the key has the channel in it .
@@ -224,7 +224,7 @@ namespace Source{
                 physicalToVirtual.push_back(virtualIndex);
                 virtualToPhysical[virtualIndex] = physicalIndex;
 
-                textures.push_back(std::move(std::make_shared<Image::Texture2>(info)));
+                textures.push_back(std::move(std::make_shared<Image::Texture>(info)));
                 pathToVirtual.insert(std::pair<std::string , uint32_t>(key , virtualIndex));
 
                 auto result = updateData();
