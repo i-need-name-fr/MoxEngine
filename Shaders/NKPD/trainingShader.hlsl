@@ -18,4 +18,6 @@ void main(uint3 id : SV_DispatchThreadID)
 {
     NKPDGeneral[0].stepCount += 1;
     NKPDGeneral[0].validCount = 0;
+    NKPDGeneralIndirect[0].stepCount += 1;
+    NKPDGeneralIndirect[0].validCount = 0;
 }

@@ -126,7 +126,14 @@ void main(uint3 id : SV_DispatchThreadID , uint localIndex : SV_GroupIndex){
     float3 bloom = bloomImages[uint3(rid , 0)].xyz * (features.bloomRequired ? bloomBuffer.intensity : 0.0f);
     if(any(!isfinite(bloom))) bloom = 0.0f;
     const float3 hdr = (DLSSImage[id.xy].xyz + bloom) * exposure;
-    const float3 aces = ACESFilm(hdr);
+    float3 aces = ACESFilm(hdr);
+
+    float2 ndc = (float2(id.xy) + 0.5f) / float2(width , height) * 2.0f - 1.0f;
+    ndc.x *= float(width) / float(height);
+    const float vignetteInner = 0.5f;
+    const float vignetteOuter = 1.6f;
+    const float vignetteT = smoothstep(vignetteInner , vignetteOuter , length(ndc));
+    aces *= 1.0f - saturate(generalBuffer.vignetteStrength) * vignetteT;
 
     const float3 result = pow(aces , 1.0f / gamma);
 

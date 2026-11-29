@@ -5,6 +5,7 @@
 [NKPD]
 {
     StorageBuffer NKPDGeneral<<ShaderBoth>>
+    StorageBuffer NKPDGeneralIndirect<<ShaderBoth>>
 }
 
 [SceneBuffers]

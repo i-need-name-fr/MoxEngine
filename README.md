@@ -91,6 +91,15 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
   <img src="docs/images/volumetric_top_view.webp" width="49%">
 </p>
 
+<p>
+  <img src="docs/images/volumetric_night_purple.webp" width="49%">
+  <img src="docs/images/volumetric_green_pillars.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/volumetric_lion_arch.webp" width="70%">
+</p>
+
 ## ATMOSPHERE SCATTERING
 > The sky is computed with **LUTs** , the idea is based on the sky and atmosphere technique of *Sebastien Hillaire*
 

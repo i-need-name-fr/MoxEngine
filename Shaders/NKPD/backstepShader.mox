@@ -20,6 +20,19 @@
     StorageBuffer outputGradBuffer<<ShaderBoth>>
     StorageImage variancePool<<CURRENT , ShaderBoth>>
     StorageImage variancePool<<PREV , ShaderRead>>
+    StorageBuffer NKPDGeneralIndirect<<ShaderBoth>>
+    UniformBuffer indirectInputOffsetBuffer<<ShaderRead>>
+    UniformBuffer indirectInputPtrBuffer<<ShaderRead>>
+    StorageBuffer indirectInputWeightBuffer<<ShaderRead>>
+    StorageBuffer indirectInputGradBuffer<<ShaderBoth>>
+    UniformBuffer indirectHiddenOffsetBuffer<<ShaderRead>>
+    UniformBuffer indirectHiddenPtrBuffer<<ShaderRead>>
+    StorageBuffer indirectHiddenWeightBuffer<<ShaderRead>>
+    StorageBuffer indirectHiddenGradBuffer<<ShaderBoth>>
+    UniformBuffer indirectOutputOffsetBuffer<<ShaderRead>>
+    UniformBuffer indirectOutputPtrBuffer<<ShaderRead>>
+    StorageBuffer indirectOutputWeightBuffer<<ShaderRead>>
+    StorageBuffer indirectOutputGradBuffer<<ShaderBoth>>
 }
 
 [SceneBuffers]

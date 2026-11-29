@@ -36,10 +36,12 @@ void main(uint3 id : SV_DispatchThreadID)
     const NKPDOptimal info = buildNKPDInfo(pixel , push.indirect);
     const float3 ideal = readIdeal(pixel , push.indirect);
 
+    // every net counts its own valid samples ( Adam divides the gradient by it )
     if(valid)
     {
-        InterlockedAdd(NKPDGeneral[0].validCount , 1);
+        if(push.indirect) InterlockedAdd(NKPDGeneralIndirect[0].validCount , 1);
+        else InterlockedAdd(NKPDGeneral[0].validCount , 1);
     }
     float3 result;
-    processBackStep(ideal , info , valid , result , push.stepSize);
+    processBackStep(getNKPDBuffers(push.indirect != 0u) , ideal , info , valid , result , push.stepSize);
 }

@@ -78,7 +78,13 @@ namespace AI
         Buffer::pNeuralBuffer<128 , 128 , "NKPD_hidden_layer"> hiddenLayer;
         Buffer::pNeuralBuffer<16 , 128 ,"NKPD_output_layer"> outputLayer;
 
+        // the SECOND net : the same 3 layers , it learns only on the indirect signal ( the resolution of indirectImage ) . its own counters of Adam ( NKPDGeneralIndirect )
+        Buffer::pNeuralBuffer<128 , 272 , "NKPD_input_Layer_Indirect"> indirectInputLayer;
+        Buffer::pNeuralBuffer<128 , 128 , "NKPD_hidden_layer_Indirect"> indirectHiddenLayer;
+        Buffer::pNeuralBuffer<16 , 128 ,"NKPD_output_layer_Indirect"> indirectOutputLayer;
+
         Buffer::pDeviceReadableBuffer NKPDGeneral{};
+        Buffer::pDeviceReadableBuffer NKPDGeneralIndirect{};
         std::array<Image::pFrameTarget , 2> variancePool{}; // ping pong : [frameIndex % 2] is the current , the other one is the previous
 
         ~NKPD() noexcept
@@ -93,7 +99,11 @@ namespace AI
             inputLayer = nullptr;
             hiddenLayer = nullptr;
             outputLayer = nullptr;
+            indirectInputLayer = nullptr;
+            indirectHiddenLayer = nullptr;
+            indirectOutputLayer = nullptr;
             NKPDGeneral = nullptr;
+            NKPDGeneralIndirect = nullptr;
             variancePool[0] = nullptr;
             variancePool[1] = nullptr;
             SourceCluster::processDelete();
@@ -115,9 +125,17 @@ namespace AI
                 data.validCount = 0;
 
                 NKPDGeneral = std::make_shared<Buffer::DeviceReadableBuffer>(info , &data);
+                NKPDGeneralIndirect = std::make_shared<Buffer::DeviceReadableBuffer>(info , &data);
 
-                const auto result = _implAddSource(NKPDGeneral.get() , "NKPDGeneral");
-                MOX_CHECK_RESULT(result)
+                {
+                    const auto result = _implAddSource(NKPDGeneral.get() , "NKPDGeneral");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(NKPDGeneralIndirect.get() , "NKPDGeneralIndirect");
+                    MOX_CHECK_RESULT(result)
+                }
             }
             catch(std::exception &e)
             {
@@ -197,6 +215,31 @@ namespace AI
                     outputLayer = std::make_shared<Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer">>(info);
                 }
 
+                // the second net : the files of its own ( Cache / NKPD_*_Indirect.txt )
+                {
+                    Buffer::NeuralBuffer<128 , 272 , "NKPD_input_Layer_Indirect">::CreateInfo info{};
+                    info.context = context;
+                    info.needsToWriteFile = true;
+
+                    indirectInputLayer = std::make_shared<Buffer::NeuralBuffer<128 , 272 , "NKPD_input_Layer_Indirect">>(info);
+                }
+
+                {
+                    Buffer::NeuralBuffer<128 , 128 , "NKPD_hidden_layer_Indirect">::CreateInfo info{};
+                    info.context = context;
+                    info.needsToWriteFile = true;
+
+                    indirectHiddenLayer = std::make_shared<Buffer::NeuralBuffer<128 , 128 , "NKPD_hidden_layer_Indirect">>(info);
+                }
+
+                {
+                    Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer_Indirect">::CreateInfo info{};
+                    info.context = context;
+                    info.needsToWriteFile = true;
+
+                    indirectOutputLayer = std::make_shared<Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer_Indirect">>(info);
+                }
+
                 {
                     Image::FrameTarget::CreateInfo info{};
                     info.context = context;
@@ -238,6 +281,22 @@ namespace AI
                     const auto result = _implAddLayerSources(outputLayer , "output");
                     MOX_CHECK_RESULT(result)
                 }
+
+                // the second net : the same names with the prefix indirect ( indirectInputWeightBuffer and so on )
+                {
+                    const auto result = _implAddLayerSources(indirectInputLayer , "indirectInput");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddLayerSources(indirectHiddenLayer , "indirectHidden");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddLayerSources(indirectOutputLayer , "indirectOutput");
+                    MOX_CHECK_RESULT(result)
+                }
             }
             catch(std::exception &e)
             {
@@ -252,11 +311,29 @@ namespace AI
             inputLayer->annulment(cmd);
             hiddenLayer->annulment(cmd);
             outputLayer->annulment(cmd);
+            indirectInputLayer->annulment(cmd);
+            indirectHiddenLayer->annulment(cmd);
+            indirectOutputLayer->annulment(cmd);
         }
 
-        [[gnu::hot]] void _implAdamInput(VkCommandBuffer& cmd) noexcept { inputLayer->adamStep(cmd , NKPDGeneral.get()); }
-        [[gnu::hot]] void _implAdamHidden(VkCommandBuffer& cmd) noexcept { hiddenLayer->adamStep(cmd , NKPDGeneral.get()); }
-        [[gnu::hot]] void _implAdamOutput(VkCommandBuffer& cmd) noexcept { outputLayer->adamStep(cmd , NKPDGeneral.get()); }
+        // one pass = the same layer of both nets : every net has its own counters ( the number of the valid samples is its own )
+        [[gnu::hot]] void _implAdamInput(VkCommandBuffer& cmd) noexcept
+        {
+            inputLayer->adamStep(cmd , NKPDGeneral.get());
+            indirectInputLayer->adamStep(cmd , NKPDGeneralIndirect.get());
+        }
+
+        [[gnu::hot]] void _implAdamHidden(VkCommandBuffer& cmd) noexcept
+        {
+            hiddenLayer->adamStep(cmd , NKPDGeneral.get());
+            indirectHiddenLayer->adamStep(cmd , NKPDGeneralIndirect.get());
+        }
+
+        [[gnu::hot]] void _implAdamOutput(VkCommandBuffer& cmd) noexcept
+        {
+            outputLayer->adamStep(cmd , NKPDGeneral.get());
+            indirectOutputLayer->adamStep(cmd , NKPDGeneralIndirect.get());
+        }
 
         // all the 3 layers change the layout of the weights and gradients ( the same as NRC , but 3 layers )
         [[gnu::hot]] void _implTranslate(VkCommandBuffer& cmd , const TranslateType type) noexcept
@@ -266,12 +343,18 @@ namespace AI
                 inputLayer->translate_RowMajor(cmd);
                 hiddenLayer->translate_RowMajor(cmd);
                 outputLayer->translate_RowMajor(cmd);
+                indirectInputLayer->translate_RowMajor(cmd);
+                indirectHiddenLayer->translate_RowMajor(cmd);
+                indirectOutputLayer->translate_RowMajor(cmd);
             }
             else
             {
                 inputLayer->translate_DriverOptimal(cmd);
                 hiddenLayer->translate_DriverOptimal(cmd);
                 outputLayer->translate_DriverOptimal(cmd);
+                indirectInputLayer->translate_DriverOptimal(cmd);
+                indirectHiddenLayer->translate_DriverOptimal(cmd);
+                indirectOutputLayer->translate_DriverOptimal(cmd);
             }
         }
 
@@ -292,7 +375,7 @@ namespace AI
                 // the layout : 0 NKPDGeneral , then 3 x 7 ( grad , weight , offset , staging grad , staging weight , ptr , param ) , the same order as NeuralBuffer::addBindings
                 {
                     std::vector<DescriptorLayoutData> data{};
-                    data.reserve(24);
+                    data.reserve(46);
                     data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
 
                     for(uint32_t layer = 0 ; layer < 3 ; layer++)
@@ -309,6 +392,19 @@ namespace AI
                     // binding 22 : variancePool ( current ) , 23 : the previous one ( once , after the 3 layers )
                     data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1});
                     data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1});
+
+                    // bindings 24 .. 44 : the 3 layers of the second net ( the same 7 buffers of a layer ) , 45 : its counters
+                    for(uint32_t layer = 0 ; layer < 3 ; layer++)
+                    {
+                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
+                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
+                        data.push_back({VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1});
+                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
+                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
+                        data.push_back({VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1});
+                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
+                    }
+                    data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
 
                     DescriptorLayout::CreateInfo info{};
                     info.context = context;
@@ -332,6 +428,11 @@ namespace AI
 
                     data.push_back(DescriptorData2::createData(variancePool[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0));
                     data.push_back(DescriptorData2::createData(variancePool[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0));
+
+                    indirectInputLayer->addBindings(data , 24);
+                    indirectHiddenLayer->addBindings(data , 31);
+                    indirectOutputLayer->addBindings(data , 38);
+                    data.push_back(mox::DescriptorData2::createData(NKPDGeneralIndirect.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 45 , 0));
 
                     DescriptorBuffer2::CreateInfo info{};
                     info.context = context;

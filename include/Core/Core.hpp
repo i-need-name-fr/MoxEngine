@@ -870,6 +870,7 @@ namespace mox
         void setDefaultSettings() noexcept{
             generalSettings = GeneralInfo{};
             generalSettings.exposure = 1.6f;
+            generalSettings.vignetteStrength = 0.4f;
             generalSettings.directWeight = 0.5f;
             generalSettings.indirectWeight = 0.5f;
             generalSettings.ambientInIndirect = 1;
@@ -1040,6 +1041,8 @@ namespace mox
             gui::Text("this settings are the basic, there is no really a big diff here");
             gui::Text("A general exposure , nothing really new");
             gui::SliderFloat("Exposure correction" , &info.exposure , 0.0f, 10.0f);
+            gui::Text("Vignette : the corners of the frame are darker ( 0 : off )");
+            gui::SliderFloat("Vignette strength" , &info.vignetteStrength , 0.0f , 1.0f , "%.2f");
             gui::Separator();
             bool normalMapOpenGL = info.normalMapOpenGL != 0u;
             if(gui::Checkbox("Normal maps are OpenGL style" , &normalMapOpenGL)){

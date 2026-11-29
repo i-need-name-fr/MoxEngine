@@ -27,15 +27,15 @@
 
 [NKPD]
 {
-    UniformBuffer inputOffsetBuffer<<ShaderRead>>
-    UniformBuffer inputPtrBuffer<<ShaderRead>>
-    StorageBuffer inputWeightBuffer<<ShaderRead>>
-    UniformBuffer hiddenOffsetBuffer<<ShaderRead>>
-    UniformBuffer hiddenPtrBuffer<<ShaderRead>>
-    StorageBuffer hiddenWeightBuffer<<ShaderRead>>
-    UniformBuffer outputOffsetBuffer<<ShaderRead>>
-    UniformBuffer outputPtrBuffer<<ShaderRead>>
-    StorageBuffer outputWeightBuffer<<ShaderRead>>
+    UniformBuffer indirectInputOffsetBuffer<<ShaderRead>>
+    UniformBuffer indirectInputPtrBuffer<<ShaderRead>>
+    StorageBuffer indirectInputWeightBuffer<<ShaderRead>>
+    UniformBuffer indirectHiddenOffsetBuffer<<ShaderRead>>
+    UniformBuffer indirectHiddenPtrBuffer<<ShaderRead>>
+    StorageBuffer indirectHiddenWeightBuffer<<ShaderRead>>
+    UniformBuffer indirectOutputOffsetBuffer<<ShaderRead>>
+    UniformBuffer indirectOutputPtrBuffer<<ShaderRead>>
+    StorageBuffer indirectOutputWeightBuffer<<ShaderRead>>
     StorageImage variancePool<<CURRENT , ShaderBoth>>
     StorageImage variancePool<<PREV , ShaderRead>>
 }

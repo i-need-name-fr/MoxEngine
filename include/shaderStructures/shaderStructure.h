@@ -76,7 +76,7 @@ static const float PI = 3.14159265f;
 #define PT_REQUIRED 1
 #define PT_NOT_REQUIRED 0
 
-#define MOX_INDIRECT_DIVISOR_RESOLUTION 1ul
+#define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
 
 // the start of the NKPD training : the countdown ( in seconds , it loses dt every frame ) . while it is above 0 ReBLUR makes the picture ( it settles the hardest pixels ) and the training is off ;
 // at 0 the training starts and trainingIndex begins to count . when the training is switched off the countdown is set to this value again
@@ -260,6 +260,7 @@ struct GeneralInfo{
     uint32_t ReBLUR;
     uint32_t ReLAX;
     uint32_t trainingIndex;   // the shader gets here the number of the frames of the accumulation of the ground truth ( 0 : the ordinary ReBLUR ) , see trainingFrames in Core
+    float vignetteStrength;   // 0 : no vignette , 1 : the corners are black ( fills the padding before cullView , the size of the struct is the same )
 
     alignas(16) glm::mat4 cullView;
     alignas(16) glm::mat4 hizViewProj;
@@ -299,6 +300,7 @@ struct GeneralInfo{
     uint ReBLUR;
     uint ReLAX;
     uint32_t trainingIndex;
+    float vignetteStrength;
 
     float4x4 cullView;
     float4x4 hizViewProj;
