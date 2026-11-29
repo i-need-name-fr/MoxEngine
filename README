@@ -1,0 +1,185 @@
+## Welcome to MoxVulkanEngine
+Personal engine build on Vulkan and C++
+
+This project's idea is to fix every previous mistakes and bugs from previous projects 
+For example :
+# PE2 (personalEngine2)
+# PE1 (personalEngine)
+
+# FEATURES
+This engine by that time contains such features as :
+
+1. Real time Ray Tracing
+2. Real time Path Tracing
+3. example of ReBLUR
+4. example of ReLAX
+5. Neural Radiance Cache build on Cooperative Vector NV from extensions
+6. Neural Kernel Prediction Denoiser
+7. DLSS from Nvidia SDK
+8. FrameGeneration from Nvidia SDK
+9. HDR with Auto Exposure and ACES tone mapping
+10. Volumetric fog ( froxels )
+11. Atmosphere scattering ( LUT based )
+12. IBL ( diffuse irradiance of the sky )
+
+> One of the main goals was to imitate popular algorimth for Global Illumination
+Personally i like the idea of Reservoirs ( ReSTIR family ) , since they can easily used to perform
+Temporal accumulation 
+Which is Responsible for denoising a little the output result by making it stable based on history count
+
+## GI features
+
+1. ReSTIR GI
+2. NRC
+3. ReSTIR PT
+4. Reservoir Radiance Caching ( the idea based on SHaRC )
+
+## Workthough all these features
+
+ReSTIR GI can be enabled only in *Ray Tracing* , since the Path tracing include multiBounce system , therefore there is no need for *ResTIR GI* in *PathTracing*
+However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radiance* also known as **NRC**
+
+## NRC NOTE
+> The format of NRC is inspired by Nvidia Coorporation
+> However , the input for MLP AI were made based on my preferences
+
+## NKPD NOTE
+> **NKPD** is my implimintation of AI denoiser , most of its inputs are neighbor pixels
+> Each pixel data can be described as : Difference with previous frame at the pixel , history count and luminance difference
+> Most of mechanics are from *SVGF* Denoiser , for example multi step , based on StepSize and Variance *temporal accumulation*
+> Works better than ReBLUR , however takes about 10.ms to perform
+
+<p>
+  <img src="docs/images/nkpd_input.webp" width="49%">
+  <img src="docs/images/nkpd_output.webp" width="49%">
+</p>
+
+> Left : the noisy input of the denoiser , right : the output of **NKPD**
+
+# RENDERING FEATURES
+
+## HDR
+> The whole frame is rendered in linear **HDR** , and it is converted to the screen only at the end , in the *HDR pass*
+> *Bloom* is added to the signal first , then the result is multiplied by the exposure , goes through *ACES* and then through gamma 2.2
+> The same pass shows the debug modes ( AO , shadows , reprojection checks ) , so any stage can be seen as it is
+
+## HDR AUTO EXPOSURE with ACES
+> **Auto Exposure** is made on the GPU in 2 passes
+
+1. *HDRAE* , builds the **histogram** of luminance ( 256 bins in a log2 range ) , every pixel adds 1 to its bin with *InterlockedAdd*
+2. *updateEV* , one thread reads the histogram , skips the darkest and the brightest part of pixels ( the low and the high percent are settings ) and finds the average **EV** of the rest
+
+> Target EV is *middle gray ( 0.18 )* minus the average EV , clamped by the min and the max EV
+> The EV moves to the target smoothly ( exponential adaptation , it depends on the frame time ) , and it adapts to the dark slower than to the light
+> On the first frame there is no adaptation , the EV jumps right to the target
+> After that *HDR* multiplies the color by 2^EV and applies the **ACES** curve ( ACESFilm )
+
+<p>
+  <img src="docs/images/low_light_corridor.png" width="70%">
+</p>
+
+> A low light scene
+
+## VOLUMETRIC RENDER
+> Volumetric fog is a **froxel** volume : a 3D texture inside of the view frustum , the slices are exponential in depth
+> Each froxel is computed in a compute shader : in-scattering of the *sun* and the *local lights* with the *Henyey-Greenstein* phase function , with shadows
+> The point inside of the froxel is *jittered* every frame ( PCG hash ) , and the result is accumulated with the history by reprojection ( history count is up to 64 )
+> The volume is **ping pong** , *PostProcess* reads it and applies the fog to the frame . There are also the height fog and the *dust* mode ( only the light in the air , no fog )
+
+<p>
+  <img src="docs/images/volumetric_light_shafts.webp" width="49%">
+  <img src="docs/images/volumetric_top_view.webp" width="49%">
+</p>
+
+## ATMOSPHERE SCATTERING
+> The sky is computed with **LUTs** , the idea is based on the sky and atmosphere technique of *Sebastien Hillaire*
+
+1. *Transmittance LUT* ( 512 x 256 ) , how much light passes through the atmosphere
+2. *Multiple scattering LUT* ( 256 x 128 ) , the light that was scattered more than once
+3. *Sky View LUT* ( 768 x 432 ) , the color of the sky for the view directions
+
+> Both *Rayleigh* and *Mie* scattering ( the Mie phase has g = 0.85 ) , the density depends on the height exponentially
+> The sky is also rendered into a *skybox cubemap* ( 1024 x 1024 ) , it is the source for **IBL**
+
+<p>
+  <img src="docs/images/atmosphere_courtyard.webp" width="70%">
+</p>
+
+## IBL
+> **IBL** here is the *diffuse irradiance* of the sky : the skybox is convolved in a compute shader ( cosine weighted integral over the hemisphere ) into a small cube ( 32 x 32 )
+> It is used as the *sky light* by the rays that see the sky in *Path Tracing* and in the *NRC* training , multiplied by the sun intensity
+
+<p>
+  <img src="docs/images/ibl_ivy.webp" width="70%">
+</p>
+
+## ENGINE STRUCTURES
+
+Engine has a unique system and language for all Shaders to be executed , each pipe should have a special file with format *".mox"*
+Mox file defines which attachments are going to be used , and what *SourceClusters* to use
+
+# SOURCE CLUSTER
+> SourceCluster - a chunk of information , that has personal Descriptor Set Layout and Descriptor Buffer. All information that is in shaders are 
+from SourceClusters
+> SourceCluster doesnt have a limit for attachment , the only requirement for making new SourceCluster - *is to attach all the binding to sources unordered map* , since the 
+RenderGraph reads that map and locates required sources
+
+# NODE PASS
+> *NodePass* - a node that contains one or more shaders. The real advantage of NodePass , that it can bind automatically all the barriers and DescriptorBuffers 
+> All the information about barriers and SourceClusters in the *mox files* , which has personal language named **Mox Descriptor Language** or **MDL**
+> Each Node pass should analyze the output of MDL Compiler, and ask *RenderGraph* for sources or general attachments
+> *General Attachment* - general attachment is a kind of source from descriptor buffer , that is located not in SourceCluster , but just as a *one format source*
+> When the Node pass is passed into the *RenderGraph* , it will provide all the sources based on the mox file *automatically* 
+
+# MDL
+> MDL - personally created language with a one simple reason : **AUTO BARRIERS** 
+It has a C++ and C style syntax , however there are some rules
+
+# MDL Rules
+1. each .mox file **should have a Pipeline Stage written in the file** , the format for stage is
+*[stage:compute]* or *[stage:graphics]*
+> all supported stages : compute , graphics , raytracing , transfer
+2. to attach the *SourceCluster* you should define
+
+*#include <name><<set index>>*
+
+for example:
+
+*#include SceneBuffers<<0>>*
+> SceneBuffers is the name for SourceCluster , 0 is for set index
+
+## SET INDEX RULE
+> if shader doesnt bind any SourceCluster , but instead requires *one format sources*
+> there is a type of Cluster named *GENERAL*  , it always should be at index **0**
+> each included set **should have N set index** , where N is amount of sets
+
+## Format for MDL
+
+#include SceneBuffers<<0>>
+#include SceneImages<<1>>
+
+[stage:compute]
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage ambientImage<<CURRENT , ShaderWrite>>
+    StorageImage ambientImage<<PREV , ShaderRead>>
+}
+
+## SHADER INFO
+> StorageBuffer / StorageImage is a binding type, <<>> syntax has many types
+Examples
+
+1. <<ACCESS>> , only if the binding is from *SourceCluster*
+2. <<CURRENT or PREV , ACCESS>> , current or prev defines which image is used if it contains ping pong
+3. <<binding , ACCESS>> and <<binding , CURRENT or PREV , ACCESS>> is **ONLY FOR GENERAL BINDINGS** where binding is index for attachment
+
+# RENDER GRAPH
+> RenderGraph - a system that contains multiple **NodePass** , each has own barriers and so on
+> RenderGraph has multiple pathes to exectute
+> RenderGraph provides with all Sources it contains
+> RenderGraph has its own buffer for sources named **GENERAL BUFFER** , purpose of it is to share source to NodePass that has **general** set
+
+
