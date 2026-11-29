@@ -78,7 +78,7 @@ namespace mox
         inline static std::string AttachmentKey(const std::string& name , const uint32_t pingPongRequired , const uint32_t pingPongCurrent) noexcept
         {
             if(!pingPongRequired) return name;
-            return name + "@" + std::to_string(pingPongCurrent);
+            return name + "_" + std::to_string(pingPongCurrent);
         }
     };
 }

@@ -1,4 +1,3 @@
-[stage:raytracing]
 #include SceneBuffers<<0>>
 #include SceneImages<<1>>
 #include AtmoScat<<2>>
@@ -8,6 +7,8 @@
 #include SceneReSTIR<<6>>
 #include SharcHeap<<7>>
 #include NRC<<8>>
+
+[stage:raytracing]
 
 [SceneBuffers]
 {
@@ -27,7 +28,7 @@
     StorageImage specularImage<<CURRENT , ShaderWrite>>
     StorageImage specularDistance<<CURRENT , ShaderWrite>>
     StorageImage indirectDistance<<CURRENT , ShaderRead>>
-    StorageImage albedoImage<<ShaderRead>>
+    StorageImage albedoImage<<ShaderRead>> 
     StorageImage roughnessImage<<ShaderRead>>
     StorageImage metallicImage<<ShaderRead>>
     StorageImage objectAOImage<<ShaderRead>>

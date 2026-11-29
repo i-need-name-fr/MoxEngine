@@ -413,7 +413,7 @@ namespace utils
 
                         if(att.action == VK_ACCESS_2_NONE)
                         {
-                            MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the access of the attachment -> {} from -> {} is undefined" , attName , sourceName));
+                            MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to init DynamicBarriers , the access of the attachment -> {} from -> {} is undefined" , att.name , sourceName));
                         }
 
                         if(att.pingPongSystem)

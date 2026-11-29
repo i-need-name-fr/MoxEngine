@@ -306,7 +306,7 @@ function validate(text, knownSets) {
         if (!content.has(open.name)) content.set(open.name, { keys: new Set(), names: new Map(), bindings: new Map() });
         const c = content.get(open.name);
 
-        const key = pingPong ? `${name}@${pingPong}` : name;
+        const key = pingPong ? `${name}_${pingPong === 'CURRENT' ? 1 : 0}` : name; // the same key as AttachmentKey of the compiler
         if (c.keys.has(key)) {
             add(i, nameStart, nameStart + name.length, `the descriptor "${name}" is already declared in the set "${open.name}"`);
             continue;
