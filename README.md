@@ -113,6 +113,88 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
   <img src="docs/images/ibl_ivy.webp" width="70%">
 </p>
 
+# RENDER RESULTS
+> All the frames are the **Sponza** scene with the fog , the sun and the auto exposure . Both modes use the same denoiser ( **NKPD** ) and DLSS
+> Both modes run at about **16 - 20 FPS** , all the frames are rendered with the **full indirect extent** ( not the half resolution )
+
+## PATH TRACING + NRC
+> *ReSTIR PT* with the **Neural Radiance Cache** at the end of the path
+
+### Day
+<p>
+  <img src="docs/images/pt_day_1.webp" width="49%">
+  <img src="docs/images/pt_day_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/pt_day_3.webp" width="49%">
+  <img src="docs/images/pt_day_4.webp" width="49%">
+</p>
+
+### Light rays
+<p>
+  <img src="docs/images/pt_light_rays.webp" width="80%">
+</p>
+
+### Night
+<p>
+  <img src="docs/images/pt_night_1.webp" width="49%">
+  <img src="docs/images/pt_night_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/pt_night_3.webp" width="49%">
+</p>
+
+## RAY TRACING without NRC
+> *ReSTIR GI* with the ray traced lighting , the path is not continued by the cache
+
+### Day
+<p>
+  <img src="docs/images/rt_day_1.webp" width="49%">
+  <img src="docs/images/rt_day_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/rt_day_3.webp" width="49%">
+  <img src="docs/images/rt_day_4.webp" width="49%">
+</p>
+
+### Night
+<p>
+  <img src="docs/images/rt_night_1.webp" width="49%">
+  <img src="docs/images/rt_night_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/rt_night_3.webp" width="49%">
+</p>
+
+# MVE vs PE2
+> **MVE** ( MoxVulkanEngine ) is the next step after **PE2** . The main idea was to fix the mistakes of PE2 and to make the light *physically more correct*
+
+## What was changed
+| | PE2 | MVE |
+|---|---|---|
+| Global Illumination | *Radiance Cascades* ( probes ) , smooth but biased | *ReSTIR GI* , *ReSTIR PT* , *NRC* , Reservoir Radiance Caching |
+| Temporal accumulation | none for the probes , only a spatial filter | reservoirs and the history of every pixel |
+| Denoising | spatial filter of the probes | **NKPD** ( neural ) , ReBLUR , ReLAX |
+| Resolution | native | DLSS Super Resolution + Frame Generation ( DLSS can be turned off with *MOX_DLSS_STATUS* ) |
+| Performance | indirect light at the **half** extent | **2 - 5 FPS** faster than PE2 , with the indirect light at the **full** extent |
+| Shaders and barriers | | automatic barriers and descriptors from *.mox* files ( **MDL** ) |
+
+## How the picture is different
+> **PE2** has very strong and saturated *color bleeding* ( green and pink stone , light that goes through thin walls ) and a flat ambient light
+> The probes give a smooth picture even without a denoiser , however the light is **biased** and the contrast is low
+> **MVE** counts the light for every pixel , so the materials stay neutral , there is a directional *sun* with sharp shadows , *volumetric* light shafts and a higher contrast
+> The price of it is the noise of the raw signal : the picture needs a good denoiser , that is why **NKPD** exists
+
+## What is new in the engine itself
+1. **MDL** - the language of *.mox* files , it gives *auto barriers* and automatic binding of descriptor buffers ( a VS Code extension validates it )
+2. **NodePass** , **RenderGraph** and **SourceCluster** - a pass asks for the sources by the names from its *.mox* file
+3. One base class for all images ( *Texture* , *Skybox* , *FrameTarget* , *MultiView* ) and **BufferOrImage** for the resources of a pass
+4. Shaders are compiled by **DXC** at the start , the options of an attachment ( *clean* , *discard* , *skip* ) live in the MDL file
+
 ## ENGINE STRUCTURES
 
 Engine has a unique system and language for all Shaders to be executed , each pipe should have a special file with format *".mox"*

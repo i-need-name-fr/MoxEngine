@@ -76,7 +76,7 @@ static const float PI = 3.14159265f;
 #define PT_REQUIRED 1
 #define PT_NOT_REQUIRED 0
 
-#define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
+#define MOX_INDIRECT_DIVISOR_RESOLUTION 1ul
 
 // the start of the NKPD training : the countdown ( in seconds , it loses dt every frame ) . while it is above 0 ReBLUR makes the picture ( it settles the hardest pixels ) and the training is off ;
 // at 0 the training starts and trainingIndex begins to count . when the training is switched off the countdown is set to this value again

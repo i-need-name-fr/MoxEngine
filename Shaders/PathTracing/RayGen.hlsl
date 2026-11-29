@@ -702,7 +702,7 @@ bool checkDisocclusion(uint2 pixel , uint2 prevPixel){
     if(prevPositionSample.w == 0.0f) return false;
 
     const float positionDiff = length(centerPosition - prevPositionSample.xyz);
-    if(positionDiff > 0.05f) return false;
+    if(positionDiff > historyPositionTolerance(centerPosition)) return false;
 
     const float normalDot = dot(centerNormal , nNormal);
     if(normalDot < 0.9f) return false;

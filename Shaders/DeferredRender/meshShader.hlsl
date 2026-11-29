@@ -170,10 +170,9 @@ float valueNoise(const float3 x)
                      lerp(hash31(i + float3(0.0f , 1.0f , 1.0f)) , hash31(i + float3(1.0f , 1.0f , 1.0f)) , f.x) , f.y) , f.z);
 }
 
-static const float DISPLACEMENT_SCALE = 0.0089f;   // the amplitude as a part of the RADIUS of the box of the mesh ( the radius is in the WORLD space , see Entity.hpp ) : 0.3 %
+static const float DISPLACEMENT_SCALE = 0.0001f;   // the amplitude as a part of the RADIUS of the box of the mesh ( the radius is in the WORLD space , see Entity.hpp ) : 0.3 %
 static const float DISPLACEMENT_FREQUENCY = 20.0f;
 
-// the height of the displacement in the point : -1 .. 1 ( it depends only on the position )
 float displacementHeight(const float3 p)
 {
     return valueNoise(p * DISPLACEMENT_FREQUENCY) * 2.0f - 1.0f;

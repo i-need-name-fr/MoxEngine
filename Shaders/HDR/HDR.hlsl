@@ -97,7 +97,7 @@ void main(uint3 id : SV_DispatchThreadID , uint localIndex : SV_GroupIndex){
         const uint2 prevCoordT = uint2(round(clamp(prevUVT * float2(size) - 0.5f , float2(0.0f , 0.0f) , float2(size) - 1.0f)));
         const bool onScreen = !(any(prevUVT > float2(1.0f , 1.0f)) || any(prevUVT < float2(0.0f , 0.0f)));
         const float4 prevPos = prevPositionImage[prevCoordT];
-        const bool samePos = prevPos.w != 0.0f && length(positionImage[rid].xyz - prevPos.xyz) <= 0.05f;
+        const bool samePos = prevPos.w != 0.0f && length(positionImage[rid].xyz - prevPos.xyz) <= historyPositionTolerance(positionImage[rid].xyz);
         const bool sameNormal = dot(normalImage[rid].xyz , prevNormalImage[prevCoordT].xyz) >= 0.9f;
         writeColour(id.xy , float4(onScreen ? 1.0f : 0.0f , samePos ? 1.0f : 0.0f , sameNormal ? 1.0f : 0.0f , 1.0f));
         pixelCheck[rid] = UNDEFINED_PIXEL;

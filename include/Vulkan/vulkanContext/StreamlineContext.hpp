@@ -14,6 +14,7 @@
 #include <sl_pcl.h>           // маркеры PCL
 #include <sl_security.h>      
 #include "../../logger/logger.hpp"
+#include "DLSSConfig.hpp"
 
 #define SetTypicalOperators(type) type() = delete ;type(const type& input) = delete; type(type& input) = delete; type& operator=(type& input) = delete; type& operator=(const type& input) = delete;
 #define SetTypicalTransferOperators(type) type(type&& input) noexcept{if(this == &input)return; processCopy(std::move(input));} type& operator=(type&& input) noexcept{if(this == &input)return *this; processCopy(std::move(input)); return *this;}
@@ -23,6 +24,9 @@
 
 namespace mox
 {
+    // the features that Streamline loads : DLSS_G , Reflex , PCL and DLSS Super Resolution . DLSS is the LAST one , so with MOX_DLSS_STATUS 0 the first 3 are loaded
+    inline constexpr uint32_t MOX_SL_FEATURE_COUNT = MOX_DLSS_STATUS ? 4u : 3u;
+
     // the functions that Streamline intercepts ( sl_hooks.h : "Mandatory - Vulkan" and the two optional ones ) . every pointer is nullptr until StreamlineContext takes the PROXIES from sl.interposer.dll ,
     // the function under it ( the same name without Proxy , camelCase ) calls the proxy when there is one , and the usual function of Vulkan when there is not
     inline PFN_vkCreateInstance createInstanceProxy = nullptr;
@@ -149,7 +153,7 @@ namespace mox
         void printRequirements() const noexcept
         {
             const sl::Feature list[4] = {sl::kFeatureDLSS_G , sl::kFeatureReflex , sl::kFeaturePCL , sl::kFeatureDLSS};
-            for(uint32_t i = 0 ; i < 4 ; i++)
+            for(uint32_t i = 0 ; i < MOX_SL_FEATURE_COUNT ; i++)
             {
                 const sl::FeatureRequirements& r = allRequirements[i];
                 const uint32_t flags = static_cast<uint32_t>(r.flags);
@@ -223,14 +227,14 @@ namespace mox
         [[nodiscard]] uint32_t extraGraphicsQueues() const noexcept
         {
             uint32_t sum = 0;
-            for(uint32_t i = 0 ; i < 4 ; i++) sum += allRequirements[i].vkNumGraphicsQueuesRequired;
+            for(uint32_t i = 0 ; i < MOX_SL_FEATURE_COUNT ; i++) sum += allRequirements[i].vkNumGraphicsQueuesRequired;
             return sum;
         }
 
         [[nodiscard]] uint32_t extraComputeQueues() const noexcept
         {
             uint32_t sum = 0;
-            for(uint32_t i = 0 ; i < 4 ; i++) sum += allRequirements[i].vkNumComputeQueuesRequired;
+            for(uint32_t i = 0 ; i < MOX_SL_FEATURE_COUNT ; i++) sum += allRequirements[i].vkNumComputeQueuesRequired;
             return sum;
         }
 
@@ -266,6 +270,7 @@ namespace mox
                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to get the functions of the features of SL ( Reflex , PCL , DLSS_G )"});
             }
 
+#if MOX_DLSS_STATUS
             // DLSS Super Resolution : its own flag and not an error ( frame generation does not depend on it ) , the pointers stay nullptr and dlssReady is false
             dlssReady = loadFeatureFunction(sl::kFeatureDLSS , "slDLSSSetOptions" , pDLSSSetOptions) &&
                         loadFeatureFunction(sl::kFeatureDLSS , "slDLSSGetOptimalSettings" , pDLSSGetOptimalSettings) &&
@@ -277,6 +282,14 @@ namespace mox
                 pDLSSGetOptimalSettings = nullptr;
                 pDLSSGetState = nullptr;
             }
+
+#else
+            // MOX_DLSS_STATUS 0 : the DLSS feature is not loaded , its functions do not exist
+            dlssReady = false;
+            pDLSSSetOptions = nullptr;
+            pDLSSGetOptimalSettings = nullptr;
+            pDLSSGetState = nullptr;
+#endif
 
             sl::ReflexOptions reflex{};
             reflex.mode = sl::ReflexMode::eLowLatency;
@@ -322,7 +335,11 @@ namespace mox
         // DLSS can be used : the plugin is loaded and its functions are found ( setDLSS is called by the context )
         [[nodiscard]] bool isDLSSReady() const noexcept
         {
+#if MOX_DLSS_STATUS
             return dlssReady && pEvaluateFeature != nullptr;
+#else
+            return false;   // MOX_DLSS_STATUS 0
+#endif
         }
 
         [[nodiscard]] ErrorDataOutput<void> evaluateDLSS(VkCommandBuffer cmd) noexcept
@@ -623,7 +640,7 @@ namespace mox
             prefs.pathToLogsAndData = LOGS.c_str();
             prefs.logMessageCallback = &logCallback;
             prefs.featuresToLoad = features;
-            prefs.numFeaturesToLoad = 4;
+            prefs.numFeaturesToLoad = MOX_SL_FEATURE_COUNT;
             prefs.engine = sl::EngineType::eCustom;
             prefs.engineVersion = "1.0";
             prefs.projectId = "5b7f0c3e-8a21-4c6d-9d1e-2f4a6b8c0d12";
@@ -642,7 +659,7 @@ namespace mox
             slInitialized = true;
             std::cout << "slInit ok\n";
             // the requirements of EVERY feature that was loaded : each one can ask for its own extensions and queues , the results are added together
-            for(uint32_t i = 0 ; i < 4 ; i++)
+            for(uint32_t i = 0 ; i < MOX_SL_FEATURE_COUNT ; i++)
             {
                 const sl::Result result = getFeatureRequirements(features[i] , allRequirements[i]);
                 if(result != sl::Result::eOk)

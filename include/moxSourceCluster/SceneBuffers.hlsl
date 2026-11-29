@@ -13,4 +13,13 @@
 static const float minLogRange = -15.0f;
 static const float maxLogRange = 20.0f;
 static const float lumRange = maxLogRange - minLogRange;
+
+static const float HISTORY_POSITION_MIN = 0.2f;
+static const float HISTORY_POSITION_RELATIVE = 0.04f;
+
+float historyPositionTolerance(const float3 position)
+{
+    const float viewDistance = length(position - generalBuffer.playerPosition);
+    return max(HISTORY_POSITION_MIN , viewDistance * HISTORY_POSITION_RELATIVE);
+}
 #endif

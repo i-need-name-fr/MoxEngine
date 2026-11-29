@@ -178,6 +178,7 @@ namespace mox{
                     }
                 }
 
+#if MOX_DLSS_STATUS
                 {
                     const auto result = stream->setDLSS(sc->extent);
                     if(!result.has_value()) return std::unexpected(result.error());
@@ -185,6 +186,13 @@ namespace mox{
                     // DEBUG ( remove later ) : the size of the window ( the swapchain ) and the size of the render that DLSS asks for
                     std::cout << "[extents] swapchain " << sc->extent.width << " x " << sc->extent.height << " , render ( DLSS ) " << optimalExtent.width << " x " << optimalExtent.height << "\n";
                 }
+#else
+                {
+                    // MOX_DLSS_STATUS 0 : no DLSS , the render has the full size of the window
+                    optimalExtent = sc->extent;
+                    std::cout << "[extents] DLSS is off , the render has the size of the window " << optimalExtent.width << " x " << optimalExtent.height << "\n";
+                }
+#endif
             }
             catch(std::exception& e){throw;}
 

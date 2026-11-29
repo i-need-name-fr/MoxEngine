@@ -458,9 +458,8 @@ namespace mox
                 MOX_CHECK_RESULT(result)
             }
 
-            // diffuse
             {
-                const auto result = _implProcessTexturePath(input.diffusePath , VK_FORMAT_R8G8B8A8_UNORM ,lut.diffuseTextureID);
+                const auto result = _implProcessTexturePath(input.diffusePath , VK_FORMAT_R8G8B8A8_SRGB ,lut.diffuseTextureID);
                 MOX_CHECK_RESULT(result)
             }
 
@@ -476,15 +475,13 @@ namespace mox
                 MOX_CHECK_RESULT(result)
             }
 
-            // roughness
             {
-                const auto result = _implProcessTexturePath(input.roughnessPath , VK_FORMAT_R32_SFLOAT ,lut.roughnessTextureID);
+                const auto result = _implProcessTexturePath(input.roughnessPath , VK_FORMAT_R8G8B8A8_UNORM ,lut.roughnessTextureID);
                 MOX_CHECK_RESULT(result)
             }
 
-            // metallic
             {
-                const auto result = _implProcessTexturePath(input.metallicPath , VK_FORMAT_R32_SFLOAT ,lut.metallicTextureID);
+                const auto result = _implProcessTexturePath(input.metallicPath , VK_FORMAT_R8G8B8A8_UNORM ,lut.metallicTextureID);
                 MOX_CHECK_RESULT(result)
             }
 
