@@ -1,10 +1,10 @@
-## Welcome to MoxVulkanEngine
+# Welcome to MoxVulkanEngine
 Personal engine build on Vulkan and C++
 
 This project's idea is to fix every previous mistakes and bugs from previous projects 
 For example :
-# PE2 (personalEngine2)
-# PE1 (personalEngine)
+1. PE2 (personalEngine2)
+2. PE1 (personalEngine)
 
 # FEATURES
 This engine by that time contains such features as :
@@ -175,6 +175,19 @@ Examples
 1. <<ACCESS>> , only if the binding is from *SourceCluster*
 2. <<CURRENT or PREV , ACCESS>> , current or prev defines which image is used if it contains ping pong
 3. <<binding , ACCESS>> and <<binding , CURRENT or PREV , ACCESS>> is **ONLY FOR GENERAL BINDINGS** where binding is index for attachment
+
+## MDL EXAMPLES
+> A real file of the engine : the *Path Tracing Indirect* pass , it has the *raytracing* stage and uses 9 SourceClusters
+
+<p>
+  <img src="docs/images/mdl_path_tracing_indirect.png" width="60%">
+</p>
+
+> *Options* go on the line right after the attachment : here *[options:clean]* clears both buffers before the pass , by the same automatic barriers
+
+<p>
+  <img src="docs/images/mdl_forward_options.png" width="45%">
+</p>
 
 # RENDER GRAPH
 > RenderGraph - a system that contains multiple **NodePass** , each has own barriers and so on

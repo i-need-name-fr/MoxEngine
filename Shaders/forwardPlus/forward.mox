@@ -1,6 +1,7 @@
-[stage:compute]
 #include SceneBuffers<<0>>
 #include LightHub<<1>>
+
+[stage:compute]
 
 [SceneBuffers]
 {
