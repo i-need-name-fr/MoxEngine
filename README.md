@@ -286,6 +286,13 @@ Examples
 > RenderGraph provides with all Sources it contains
 > RenderGraph has its own buffer for sources named **GENERAL BUFFER** , purpose of it is to share source to NodePass that has **general** set
 
+# Next Features
+
+1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
+2. Reservoir ScreenSpace Probes or RSSP , inspired by **Cascade Radiance** combined with **ReSTIR**
+3. Make a AI upscaller for *Indirect Image* which is responsible for *Global Illumination* , since it renders in half resolution
+4. Add sort of optimization for textures with format BC7 or smth like that
+   
 ## PATCH 29.11.26
 
 Added new profiles for HDR and added Jitter macros for indirect pixel pick
