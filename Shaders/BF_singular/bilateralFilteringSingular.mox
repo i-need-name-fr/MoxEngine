@@ -1,6 +1,8 @@
 #include SceneBuffers<<0>>
 #include SceneImages<<1>>
 
+[stage:compute]
+
 [SceneImages]
 {
     StorageImage depthImage<<CURRENT , ShaderRead>>

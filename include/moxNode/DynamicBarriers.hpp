@@ -72,7 +72,7 @@ namespace utils
             std::string name;
             SourceCluster* cluster{}; // only for isGeneral == 0
             VkAccessFlags2 access;
-
+            std::vector<MDLOptions> options;
         };
 
         struct moxBarriers
@@ -105,7 +105,6 @@ namespace utils
             std::unordered_map<std::string , moxNodePassResource> general;
             std::unordered_map<std::string , moxNodePassAlternativeSource> sources;
             FileData file;
-            VkPipelineStageFlags2 stage;
             moxContext2* context;
         };
 
@@ -139,10 +138,10 @@ namespace utils
             return *this;
         }
 
-        [[gnu::hot]] void execute(VkCommandBuffer& cmd , const VkPipelineStageFlags2 stage) noexcept
+        [[gnu::hot]] void execute(VkCommandBuffer& cmd) noexcept
         {
             const uint32_t id = info.file.containsPingPong ? info.context->sc->frameIndex %2 : 0;
-            _implFillBarriers(stage , id);
+            _implFillBarriers(cmd , info.file.stage , id);
             dbarriers[id].dep.pBufferMemoryBarriers = dbarriers[id].bufferSources.size() > 0 ? dbarriers[id].bufferBarriers.data() : nullptr;
             dbarriers[id].dep.pImageMemoryBarriers = dbarriers[id].imageSources.size() > 0 ? dbarriers[id].imageBarriers.data() : nullptr;
             vkCmdPipelineBarrier2(cmd , &dbarriers[id].dep);
@@ -182,37 +181,73 @@ namespace utils
             return {};
         }
         
-        [[nodiscard]] VkBufferMemoryBarrier2 _implGeneralBufferBarrier(const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
+        // the options of the attachment : Clean ( the image / buffer is cleared right here , it records its own barriers ) and Discard ( the barrier is made from UNDEFINED )
+
+        [[nodiscard]] VkBufferMemoryBarrier2 _implGeneralBufferBarrier(VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
         {
             const std::any& data = info.general.find(source.name)->second.data;
-            return std::any_cast<Buffer::BufferBase2*>(data)->translateBuffer(source.access , stage);
+            Buffer::BufferBase2* buffer = std::any_cast<Buffer::BufferBase2*>(data);
+
+            // Discard does nothing for a buffer , it has no layout
+            for(const auto option : source.options)
+            {
+                if(option == MDLOptions::Clean) buffer->fillBufferAuto(cmd , stage , source.access);
+            }
+
+            return buffer->translateBuffer(source.access , stage);
         }
 
-        [[nodiscard]] VkImageMemoryBarrier2 _implGeneralImageBarrier(const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
+        template<typename ImageType>
+        [[nodiscard]] static VkImageMemoryBarrier2 _implGeneralImageBarrierOf(ImageType* image , VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
+        {
+            bool discard = false;
+            for(const auto option : source.options)
+            {
+                if(option == MDLOptions::Clean) image->cleanAndTranslate(cmd , source.access , stage);
+                else if(option == MDLOptions::Discard) discard = true;
+            }
+
+            return discard ? image->translateImageUndefined(source.access , stage) : image->translateImage(source.access , stage);
+        }
+
+        [[nodiscard]] VkImageMemoryBarrier2 _implGeneralImageBarrier(VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
         {
             const std::any& data = info.general.find(source.name)->second.data;
 
             if(data.type() == typeid(Image::RenderImage2*))
-                return std::any_cast<Image::RenderImage2*>(data)->translateImage(source.access , stage);
+                return _implGeneralImageBarrierOf(std::any_cast<Image::RenderImage2*>(data) , cmd , source , stage);
 
             if(data.type() == typeid(Image::Skybox2*))
-                return std::any_cast<Image::Skybox2*>(data)->translateImage(source.access , stage);
+                return _implGeneralImageBarrierOf(std::any_cast<Image::Skybox2*>(data) , cmd , source , stage);
 
-            return std::any_cast<Image::Texture2*>(data)->translateImage(source.access , stage);
+            return _implGeneralImageBarrierOf(std::any_cast<Image::Texture2*>(data) , cmd , source , stage);
         }
 
-        void _implFillBarriers(const VkPipelineStageFlags2 stage , const uint32_t id) noexcept
+        [[nodiscard]] static bool _implApplyClusterOptions(VkCommandBuffer& cmd , const BarrierSource& source , const VkPipelineStageFlags2 stage) noexcept
+        {
+            bool discard = false;
+            for(const auto option : source.options)
+            {
+                if(option == MDLOptions::Clean) (void)source.cluster->cleanImage(cmd , source.name , source.access , stage);
+                else if(option == MDLOptions::Discard) discard = true;
+            }
+            return discard;
+        }
+
+        void _implFillBarriers(VkCommandBuffer& cmd , const VkPipelineStageFlags2 stage , const uint32_t id) noexcept
         {
 
             for(auto&& [barrier , source] : std::views::zip(dbarriers[id].bufferBarriers , dbarriers[id].bufferSources) )
             {
                 if(source.isGeneral)
                 {
-                    barrier = _implGeneralBufferBarrier(source , stage);
+                    barrier = _implGeneralBufferBarrier(cmd , source , stage);
                 }
                 else
                 {
-                    barrier = std::get<VkBufferMemoryBarrier2>(source.cluster->requestBarrier(source.name , stage , source.access).value());
+                    const bool discard = _implApplyClusterOptions(cmd , source , stage);
+                    const auto result = discard ? source.cluster->translateUndefined(source.name , source.access , stage) : source.cluster->requestBarrier(source.name , stage , source.access);
+                    barrier = std::get<VkBufferMemoryBarrier2>(result.value());
                 }
             }
 
@@ -220,16 +255,24 @@ namespace utils
             {
                 if(source.isGeneral)
                 {
-                    barrier = _implGeneralImageBarrier(source , stage);
+                    barrier = _implGeneralImageBarrier(cmd , source , stage);
                 }
                 else
                 {
-                    barrier = std::get<VkImageMemoryBarrier2>(source.cluster->requestBarrier(source.name , stage , source.access).value());
+                    const bool discard = _implApplyClusterOptions(cmd , source , stage);
+                    const auto result = discard ? source.cluster->translateUndefined(source.name , source.access , stage) : source.cluster->requestBarrier(source.name , stage , source.access);
+                    barrier = std::get<VkImageMemoryBarrier2>(result.value());
                 }
             }
 
         }
 
+        [[nodiscard]] static bool _implHasOption(const DescriptorAttachment& att , const MDLOptions option) noexcept
+        {
+            return std::find(att.options.begin() , att.options.end() , option) != att.options.end();
+        }
+
+        // all the checks of a GENERAL resource are here , once , in _implInit : _implFillBarriers works every frame and trusts them
         [[nodiscard]] ErrorDataOutput<void> _implCheckGeneralResource(const std::string& name , const bool isBuffer) const noexcept
         {
             const auto it = info.general.find(name);
@@ -287,6 +330,9 @@ namespace utils
                     for(auto& [attName , att] : data.attachments)
                     {
 
+                        // [options:skip] : no barrier for this attachment
+                        if(_implHasOption(att , MDLOptions::Skip)) continue;
+
                         const bool isBuffer = (att.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER || att.type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
                         const bool isImage = (att.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || att.type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
 
@@ -303,6 +349,7 @@ namespace utils
                         BarrierSource b{};
                         b.isGeneral = 1;
                         b.access = att.action;
+                        b.options = att.options;
 
                         if(att.pingPongSystem)
                         {
@@ -346,6 +393,7 @@ namespace utils
                             }
 
                         }
+
                     }
 
                 }
@@ -367,6 +415,9 @@ namespace utils
 
                     for(auto& [attName , att] : data.attachments)                    
                     {
+
+                        // [options:skip] : no barrier for this attachment
+                        if(_implHasOption(att , MDLOptions::Skip)) continue;
 
                         // samplers and acceleration structures have no barrier
                         if(att.type == VK_DESCRIPTOR_TYPE_SAMPLER || att.type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) continue;
@@ -395,6 +446,7 @@ namespace utils
                                     b.isGeneral = 0;
                                     b.cluster = cluster;
                                     b.access = att.action;
+                        b.options = att.options;
 
                                     if(att.pingPongIndex == 1)
                                     {
@@ -420,6 +472,7 @@ namespace utils
                                     b.isGeneral = 0;
                                     b.cluster = cluster;
                                     b.access = att.action;
+                        b.options = att.options;
 
                                     if(att.pingPongIndex == 1)
                                     {
@@ -456,6 +509,7 @@ namespace utils
                                     b.isGeneral = 0;
                                     b.cluster = cluster;
                                     b.access = att.action;
+                        b.options = att.options;
                                     for(auto& slot : dbarriers) slot.addBuffer(b); // 1 slot without ping pong , 2 with it
 
                                 }
@@ -469,6 +523,7 @@ namespace utils
                                     b.isGeneral = 0;
                                     b.cluster = cluster;
                                     b.access = att.action;
+                        b.options = att.options;
                                     for(auto& slot : dbarriers) slot.addImage(b); // 1 slot without ping pong , 2 with it
                                 }
                             }

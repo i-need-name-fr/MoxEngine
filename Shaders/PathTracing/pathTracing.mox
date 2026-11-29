@@ -1,3 +1,4 @@
+[stage:raytracing]
 #include SceneBuffers<<0>>
 #include SceneImages<<1>>
 #include AtmoScat<<2>>

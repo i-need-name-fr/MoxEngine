@@ -221,20 +221,6 @@ namespace Buffer{
 
         // update buffer GPU
         
-        void fillBuffer(VkCommandBuffer &cmd) noexcept{
-            [[unlikely]] if(!cmd){
-
-                static uint32_t totalMessagesCount = 0;
-                if(totalMessagesCount < totalMessageCount){
-                    const ErrorDataType error{MOX_ERROR_TYPE_WARNING , std::format("failed to update buffer data , since the command buffer is null, message Count {} " , static_cast<uint32_t>(totalMessagesCount))};
-                    engineLogger(error);
-                    totalMessagesCount++;
-                }
-            }
-
-            vkCmdFillBuffer(cmd , buffer , 0 , bufferSize , 0);
-        }
-
         template<typename T>
         requires GPUDataType<T>
         void updateBuffer(VkCommandBuffer &cmd , std::span<T> &inputData) noexcept requires(BufferType::Device == type && !readable){

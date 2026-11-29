@@ -99,6 +99,36 @@ namespace Buffer{
             return barrier;
         }
 
+        void fillBuffer(VkCommandBuffer &cmd) noexcept{
+            [[unlikely]] if(!cmd){
+
+                static uint32_t totalMessagesCount = 0;
+                if(totalMessagesCount < totalMessageCount){
+                    const ErrorDataType error{MOX_ERROR_TYPE_WARNING , std::format("failed to update buffer data , since the command buffer is null, message Count {} " , static_cast<uint32_t>(totalMessagesCount))};
+                    engineLogger(error);
+                    totalMessagesCount++;
+                }
+            }
+
+            vkCmdFillBuffer(cmd , buffer , 0 , bufferSize , 0);
+        }
+
+
+        void fillBufferAuto(VkCommandBuffer& cmd , const VkPipelineStageFlags2 stage ,const VkAccessFlags2 access) noexcept
+        {
+            {
+                auto barrier = this->translateBuffer(VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
+                const auto dep = TypicalDependency<1>(&barrier);
+                vkCmdPipelineBarrier2(cmd , &dep);
+            }
+            fillBuffer(cmd);
+            {
+                auto barrier = this->translateBuffer(access , stage);
+                const auto dep = TypicalDependency<1>(&barrier);
+                vkCmdPipelineBarrier2(cmd , &dep);
+            }
+        }
+
     protected:
 
         VkAccessFlags2 currentAccess{0};

@@ -121,6 +121,16 @@ namespace mox
             return std::any_cast<T>(it->second);
         }
 
+        MOX_NO_DISCARD ErrorDataOutput<std::variant<VkImageMemoryBarrier2 , VkBufferMemoryBarrier2>> translateUndefined(const std::string& name , const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) noexcept
+        {
+            return _implTranslateUndefined(name , access , stage);
+        }
+
+        MOX_NO_DISCARD ErrorDataOutput<void> cleanImage(VkCommandBuffer& cmd , const std::string& name , const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) noexcept
+        {
+            return _implCleanSource(cmd , name , access , stage);
+        }
+
         virtual ~SourceCluster() noexcept
         {
             processDelete();
@@ -408,6 +418,117 @@ namespace mox
             functions.insert_or_assign(name,std::move(data));
             return {};
         }
+
+        MOX_NO_DISCARD ErrorDataOutput<void> _implCleanSource(VkCommandBuffer& cmd , const std::string &name ,const  VkAccessFlags2 access , VkPipelineStageFlags2 const stage ) noexcept
+        {
+            const auto it = sources.find(name);
+            if(it == sources.end()) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create Barrier for whatever this is , name -> {}" , name)});
+
+            const std::any& data = it->second;
+
+            if(data.type() == typeid(Image::RenderImage2*))
+            {
+                const auto image = std::any_cast<Image::RenderImage2*>(data);
+                if(!image)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for RenderImage2 in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                image->cleanAndTranslate(cmd , access, stage);
+                return {};
+            }
+
+            if(data.type() == typeid(Image::Texture2*))
+            {
+                const auto image = std::any_cast<Image::Texture2*>(data);
+                if(!image)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for Texture2 in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                image->cleanAndTranslate(cmd , access, stage);
+
+                return {};
+            }
+
+            if(data.type() == typeid(Image::Skybox2*))
+            {
+                const auto image = std::any_cast<Image::Skybox2*>(data);
+                if(!image)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for Skybox2 in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                image->cleanAndTranslate(cmd , access, stage);
+                
+                return {};
+            }
+            
+            if(data.type() == typeid(Buffer::BufferBase2*))
+            {
+                const auto buffer = std::any_cast<Buffer::BufferBase2*>(data);
+                if(!buffer)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for BufferBase in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                buffer->fillBufferAuto(cmd , stage , access);
+                return {};
+            }
+
+            return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to creeate barrier for smth , due to SourceCluster containing undefined data , name -> {}", name)});
+        }
+
+        MOX_NO_DISCARD ErrorDataOutput<std::variant<VkImageMemoryBarrier2 , VkBufferMemoryBarrier2>> _implTranslateUndefined(const std::string& name , VkAccessFlags2 access , VkPipelineStageFlags2 const stage ) noexcept
+        {
+            const auto it = sources.find(name);
+            if(it == sources.end()) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create Barrier for whatever this is , name -> {}" , name)});
+
+            const std::any& data = it->second;
+
+            if(data.type() == typeid(Image::RenderImage2*))
+            {
+                const auto image = std::any_cast<Image::RenderImage2*>(data);
+                if(!image)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for RenderImage2 in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                VkImageMemoryBarrier2 barrier{};
+                return image->translateImageUndefined(access , stage);
+            }
+
+            if(data.type() == typeid(Image::Texture2*))
+            {
+                const auto image = std::any_cast<Image::Texture2*>(data);
+                if(!image)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for Texture2 in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                VkImageMemoryBarrier2 barrier{};
+                return image->translateImageUndefined(access , stage);
+            }
+
+            if(data.type() == typeid(Image::Skybox2*))
+            {
+                const auto image = std::any_cast<Image::Skybox2*>(data);
+                if(!image)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for Skybox2 in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                VkImageMemoryBarrier2 barrier{};
+                return image->translateImageUndefined(access , stage);
+            }
+            
+            if(data.type() == typeid(Buffer::BufferBase2*))
+            {
+                const auto buffer = std::any_cast<Buffer::BufferBase2*>(data);
+                if(!buffer)
+                {
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create barrier for BufferBase in SourceCluster , since the image is nullptr , name -> {}", name)});
+                }
+                VkBufferMemoryBarrier2 barrier{};
+                return buffer->translateBuffer(access , stage);
+            }
+
+            return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to creeate barrier for smth , due to SourceCluster containing undefined data , name -> {}", name)});
+        }
+
     };
 
 

@@ -13,6 +13,8 @@ const ACCESS = [
 ];
 
 const PING_PONG = ['CURRENT', 'PREV'];
+const OPTIONS = ['clean', 'none', 'discard', 'skip'];   // [options:clean] ... , one line for each option , right after a variable
+const STAGES = ['compute', 'graphics', 'raytracing', 'transfer'];   // [stage:compute] ... , once per file , required
 const GENERAL = 'GENERAL';
 const GENERAL_INDEX = 0;
 
@@ -38,6 +40,8 @@ function validate(text, knownSets) {
     const content = new Map();        // set name -> { keys : Set , names : Map<name , {pingPong}[]> , bindings : Map<binding , name> }
     let open = null;                  // { name , line }
     let braces = false;
+    let stageLine = null;             // the line of [stage:...] , it is required and can be only one
+    let last = null;                  // the last variable of the open set : { name , options : string[] } , the [options:...] line belongs to it
 
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
@@ -110,6 +114,75 @@ function validate(text, knownSets) {
             }
             braces = false;
             open = null;
+            last = null;
+            continue;
+        }
+
+        // ---- [stage:compute] / graphics / raytracing / transfer , once per file , outside of the sets , can be anywhere
+        if (line.startsWith('[stage:')) {
+            const m = /^\[stage:([^\]]+)\]$/.exec(line);
+            if (!m) {
+                whole('wrong stage line , expected : ' + STAGES.map(s => `[stage:${s}]`).join(' , '));
+                continue;
+            }
+
+            const stage = m[1];
+            const stStart = lead + '[stage:'.length;
+            const stEnd = stStart + stage.length;
+
+            if (!STAGES.includes(stage)) {
+                add(i, stStart, stEnd, `undefined stage "${stage}" , expected : ${STAGES.join(' , ')}`);
+                continue;
+            }
+            if (open) {
+                whole(`the stage has to be outside of the sets , but the set "${open.name}" is open`);
+                continue;
+            }
+            if (stageLine !== null) {
+                whole(`the stage is already declared ( line ${stageLine + 1} ) , it can be only one per file`);
+                continue;
+            }
+            stageLine = i;
+            continue;
+        }
+
+        // ---- [options:clean] or [options:none] , right after a variable
+        if (line.startsWith('[options:')) {
+            const m = /^\[options:([^\]]+)\]$/.exec(line);
+            if (!m) {
+                whole('wrong options line , expected : ' + OPTIONS.map(o => `[options:${o}]`).join(' , '));
+                continue;
+            }
+
+            const option = m[1];
+            const optStart = lead + '[options:'.length;
+            const optEnd = optStart + option.length;
+
+            if (!OPTIONS.includes(option)) {
+                add(i, optStart, optEnd, `undefined option "${option}" , expected : ${OPTIONS.join(' , ')}`);
+                continue;
+            }
+
+            if (!open) {
+                whole('the options line has no set , it has to be inside [SetName] { ... } after a variable');
+                continue;
+            }
+            if (!braces) {
+                whole(`the options line has to be inside of the brackets of the set "${open.name}"`);
+                continue;
+            }
+            if (!last) {
+                whole(`the options line has no variable before it in the set "${open.name}" , it has to go right after the variable`);
+                continue;
+            }
+
+            // a variable can have several options , one [options:...] line for each ( the same as in the compiler )
+            // "none" is not stored , it means no option , so only the stored ones can be repeated
+            if (last.options.includes(option)) {
+                add(i, optStart, optEnd, `the option "${option}" is already set for the variable "${last.name}"`);
+            } else if (option !== 'none') {
+                last.options.push(option);
+            }
             continue;
         }
 
@@ -144,6 +217,7 @@ function validate(text, knownSets) {
 
             open = { name, line: i };
             braces = false;
+            last = null;
             continue;
         }
 
@@ -246,6 +320,7 @@ function validate(text, knownSets) {
         same.push(pingPong);
         c.names.set(name, same);
         c.keys.add(key);
+        last = { name, options: [] };
 
         // the binding has to be unique only in GENERAL
         if (isGeneral) {
@@ -261,7 +336,12 @@ function validate(text, knownSets) {
         add(open.line, 0, lines[open.line].length, `the set "${open.name}" is not closed , the file ended without }`);
     }
 
+    // the stage is required : the barriers are made for it , there is no default
+    if (stageLine === null) {
+        add(0, 0, lines[0].length, `the stage is not defined , add one of ${STAGES.map(s => `[stage:${s}]`).join(' , ')} to the file`);
+    }
+
     return diags;
 }
 
-module.exports = { validate, TYPES, ACCESS, PING_PONG, DEFAULT_SETS, GENERAL };
+module.exports = { validate, TYPES, ACCESS, PING_PONG, OPTIONS, STAGES, DEFAULT_SETS, GENERAL };

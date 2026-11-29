@@ -57,7 +57,7 @@ namespace Passes
 
             // the sets first , then the barriers of the images that the pass reads and writes
             bindAutoDescriptorBuffers(cmd , VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR , pipe->layout.get());
-            const auto result = bindBarrier(cmd , VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR);
+            const auto result = bindBarrier(cmd);
             MOX_CHECK_RESULT(result)
 
             vkCmdBindPipeline(cmd , VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR , pipe->pipeline);

@@ -1,3 +1,4 @@
+[stage:compute]
 #include SceneBuffers<<0>>
 #include NRC<<1>>
 

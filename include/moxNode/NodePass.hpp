@@ -159,9 +159,9 @@ namespace mox
 
         // barriers
 
-        [[gnu::hot]] MOX_NO_DISCARD ErrorDataOutput<void> bindBarrier(VkCommandBuffer &cmd ,const VkPipelineStageFlags2 stage) noexcept
+        [[gnu::hot]] MOX_NO_DISCARD ErrorDataOutput<void> bindBarrier(VkCommandBuffer &cmd) noexcept
         {
-            dynamicBarriers->execute(cmd , stage);
+            dynamicBarriers->execute(cmd); // the stage is in the file ( [stage:...] )
             return {};
         }
 
@@ -559,7 +559,6 @@ namespace mox
             createInfo.general = generalAttachments;
             createInfo.sources = cSources;
             createInfo.file = moxFILE.value();
-            createInfo.stage = 0;
             createInfo.context = context;
 
             try

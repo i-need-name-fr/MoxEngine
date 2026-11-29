@@ -116,6 +116,41 @@ namespace Image{
             return barrier;
         }
 
+        // the same as in RenderImage2 : the image should already have the barrier used on it
+        // the picture that was loaded from the file is lost
+        void cleanTheImage(VkCommandBuffer &cmd) noexcept {
+            VkImageSubresourceRange range{};
+            range.aspectMask = generalImageData.aspect;
+            range.baseArrayLayer = 0;
+            range.baseMipLevel = 0;
+            range.layerCount = 1;
+            range.levelCount = generalImageData.mipMapCount;
+
+            // the clear value is 0
+            const VkClearColorValue valueToClear{};
+            vkCmdClearColorImage(cmd , image , VK_IMAGE_LAYOUT_GENERAL , &valueToClear , 1 , &range);
+        }
+
+        // barrier to TRANSFER_WRITE , clear , barrier to the given access and stage
+        void cleanAndTranslate(VkCommandBuffer& cmd , VkAccessFlags2 access , VkPipelineStageFlags2 stage) noexcept
+        {
+            {
+                auto result = translateImage(VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
+                const auto dep = TypicalDependency<1>(&result);
+
+                vkCmdPipelineBarrier2(cmd , &dep);
+            }
+
+            cleanTheImage(cmd);
+
+            {
+                auto result = translateImage(access , stage);
+                const auto dep = TypicalDependency<1>(&result);
+
+                vkCmdPipelineBarrier2(cmd , &dep);
+            }
+        }
+
         // translate from undefined
 
         VkImageMemoryBarrier2 translateImageUndefined(const VkAccessFlags2 access ,const VkPipelineStageFlags2 stage) noexcept{
@@ -124,7 +159,9 @@ namespace Image{
             barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
             barrier.image = this->image;
             barrier.pNext = nullptr;
-            barrier.srcAccessMask = 0;
+            // the old contents are dropped ( UNDEFINED ) , but the layout transition itself is a write : it has to wait for the previous writes of the image ,
+            // so the source access is the access that the image has now , not 0 ( with 0 the transition could overtake them : WRITE_AFTER_WRITE )
+            barrier.srcAccessMask = currentAccess;
             barrier.dstAccessMask = access;
             barrier.srcStageMask = currentStage;
             barrier.dstStageMask = stage;

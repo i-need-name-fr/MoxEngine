@@ -46,7 +46,7 @@ namespace Passes
         virtual ErrorDataOutput<void> executePass(VkCommandBuffer &cmd) noexcept override
         {
             bindAutoDescriptorBuffers(cmd , VK_PIPELINE_BIND_POINT_COMPUTE , pipe->layout.get());
-            const auto result = bindBarrier(cmd , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+            const auto result = bindBarrier(cmd);
             MOX_CHECK_RESULT(result)
 
             static const std::uint32_t x = (context->sc->extent.width + 7) / 8;   // DLSSImage : the real size of the window

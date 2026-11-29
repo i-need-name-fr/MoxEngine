@@ -8,6 +8,8 @@ Highlighting and validation of the `.mox` files ( MDL ) in VS Code .
 - `[Set]` + `{ ... }` : the set is included above , the brackets are balanced , no set is left open
 - `Type name<<...>>` : the type , the access , `CURRENT` / `PREV` before the access , no extra tokens
 - the binding only in GENERAL and unique there , the same name twice only for a ping pong pair
+- `[stage:compute]` / `graphics` / `raytracing` / `transfer` : **required** , the pipeline stage of the pass ( the barriers are made for it ) ; once per file , outside of the sets , can be anywhere in the file ; no stage = an error on the first line
+- `[options:clean]` / `none` / `discard` / `skip` : the line goes right after the variable it belongs to , inside of the brackets of the set ; the option exists , no set or no variable before it , a variable can have several option lines , the same option twice is an error ( `none` means no option and is not stored ) ; `skip` = no barrier for the attachment
 
 The names of the sets are taken from the C++ sources of the open folder ( `static const std::string Name = "..."` in `**/include/**/*.hpp` ) , the scan is async .
 The settings : `mdl.extraSets` , `mdl.sourceGlobs` . The command : `MDL : Rescan the sets of SourceClusters` .

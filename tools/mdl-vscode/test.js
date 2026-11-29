@@ -27,14 +27,18 @@ console.log(`real files : ${files}`);
 
 // 2. bad inputs : every case has to give exactly the expected message part
 const known = DEFAULT_SETS;
-const bad = (name, text, part) => {
+// every file needs [stage:...] , so the cases get it in front , except the cases of the stage itself ( badRaw / okRaw )
+const S = '[stage:compute]\n';
+const badRaw = (name, text, part) => {
     const d = validate(text, known);
     check(name, d.some(x => x.message.includes(part)), JSON.stringify(d));
 };
-const ok = (name, text) => {
+const okRaw = (name, text) => {
     const d = validate(text, known);
     check(name, d.length === 0, JSON.stringify(d));
 };
+const bad = (name, text, part) => badRaw(name, S + text, part);
+const ok = (name, text) => okRaw(name, S + text);
 
 bad('unknown set', '#include Nope<<0>>\n', 'does not exist');
 bad('same index', '#include NKPD<<0>>\n#include NRC<<0>>\n', 'already used');
@@ -64,6 +68,42 @@ ok('general with binding', '#include GENERAL<<0>>\n[GENERAL]\n{\n StorageBuffer 
 ok('general without include', '[GENERAL]\n{\n Texture t<<0 , ShaderRead>>\n}\n');
 ok('spaces and comments', '// hi\n#include   NKPD <<  0 >>\n\n[NKPD]\n{\n\tStorageBuffer   a  <<  ShaderRead  >>   \n}\r\n');
 ok('no spaces around comma', '#include NKPD<<0>>\n[NKPD]\n{\n StorageImage a<<CURRENT,ShaderWrite>>\n}\n');
+
+// [options:...] , the line right after a variable
+const V = '#include NKPD<<0>>\n[NKPD]\n{\n StorageBuffer a<<ShaderRead>>\n';
+ok('option clean', V + ' [options:clean]\n}\n');
+ok('option none indented', V + '\t  [options:none]\n}\n');
+ok('option belongs to the last', V + ' StorageBuffer b<<ShaderRead>>\n[options:clean]\n}\n');
+bad('unknown option', V + '[options:cleen]\n}\n', 'undefined option');
+bad('options not closed', V + '[options:clean\n}\n', 'wrong options line');
+bad('options garbage after', V + '[options:clean]x\n}\n', 'wrong options line');
+bad('options empty', V + '[options:]\n}\n', 'wrong options line');
+bad('option twice', V + '[options:clean]\n[options:clean]\n}\n', 'already set');
+ok('several option lines', V + '[options:clean]\n[options:none]\n}\n');
+bad('option no variable', '#include NKPD<<0>>\n[NKPD]\n{\n[options:clean]\n}\n', 'no variable before');
+bad('option outside brackets', '#include NKPD<<0>>\n[NKPD]\n[options:clean]\n', 'inside of the brackets');
+bad('option no set', '[options:clean]\n', 'has no set');
+bad('option after }', V + '}\n[options:clean]\n', 'has no set');
+bad('option after new set', '#include NKPD<<0>>\n#include NRC<<1>>\n[NKPD]\n{\n StorageBuffer a<<ShaderRead>>\n}\n[NRC]\n{\n[options:clean]\n}\n', 'no variable before');
+
+// options : discard and skip
+ok('option discard and skip', V + '[options:discard]\n[options:skip]\n}\n');
+
+// [stage:...] , required , once , outside of the sets , anywhere in the file
+const B = '#include NKPD<<0>>\n[NKPD]\n{\n StorageBuffer a<<ShaderRead>>\n}\n';
+okRaw('stage compute', '[stage:compute]\n' + B);
+okRaw('stage graphics', '[stage:graphics]\n' + B);
+okRaw('stage raytracing', '[stage:raytracing]\n' + B);
+okRaw('stage transfer', '[stage:transfer]\n' + B);
+okRaw('stage at the end', B + '[stage:compute]\n');
+okRaw('stage between the sets', '#include NKPD<<0>>\n#include NRC<<1>>\n[NKPD]\n{\n StorageBuffer a<<ShaderRead>>\n}\n  [stage:compute]\n[NRC]\n{\n StorageBuffer b<<ShaderRead>>\n}\n');
+badRaw('no stage', B, 'the stage is not defined');
+badRaw('unknown stage', '[stage:compte]\n' + B, 'undefined stage');
+badRaw('stage not closed', '[stage:compute\n' + B, 'wrong stage line');
+badRaw('stage garbage', '[stage:compute]x\n' + B, 'wrong stage line');
+badRaw('stage empty', '[stage:]\n' + B, 'wrong stage line');
+badRaw('stage twice', '[stage:compute]\n[stage:graphics]\n' + B, 'already declared');
+badRaw('stage in the set', '[stage:compute]\n#include NKPD<<0>>\n[NKPD]\n{\n [stage:graphics]\n}\n', 'outside of the sets');
 
 // the position of the error has to point into the line
 const d = validate('#include NKPD<<0>>\n[NKPD]\n{\n StorageBuffer a<<ShaderReed>>\n}\n', known)[0];

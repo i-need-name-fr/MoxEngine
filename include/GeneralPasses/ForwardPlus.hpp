@@ -63,7 +63,7 @@ namespace Passes
             }
 
             bindAutoDescriptorBuffers(cmd , VK_PIPELINE_BIND_POINT_COMPUTE , pipe->layout.get());
-            const auto result = bindBarrier(cmd , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+            const auto result = bindBarrier(cmd);
             MOX_CHECK_RESULT(result)
 
             // forward.hlsl : groupId.xy is the tile , so the grid is TILE_PER_ROW x rows . TILE_SIZE is the same as in LightHub ( ForwardPlusInfo::TILE_SIZE )

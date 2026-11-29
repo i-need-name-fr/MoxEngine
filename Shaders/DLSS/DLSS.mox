@@ -1,3 +1,4 @@
+[stage:compute]
 #include SceneImages<<0>>
 
 [SceneImages]

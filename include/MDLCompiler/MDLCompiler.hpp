@@ -1,6 +1,87 @@
 #pragma once
 
-#include "../MoxFIleReader/FileReader.hpp"
+#include "../Vulkan/vulkanContext/moxContext2.hpp"
+#include <filesystem>
+#include <unordered_map>
+#include <fstream>
+#include <cstdio>
+#include <format>
+#include <algorithm>
+#include <optional>
+
+namespace mox
+{
+    // the data that MDL::Compiler outputs : the sets of a file and the attachments of every set
+
+    inline static const std::string moxUndefinedBehavior = "3094t030fvhj0405";
+
+    #define MOX_GENERAL_SET_DEFAULT_INDEX 0ul
+
+        enum class MDLOptions
+        {   
+            Undefined,
+            None,
+            Clean,
+            Discard,
+            Skip // no barrier for this attachment ( the resource is always in the right state )
+            // thats kinda will be all , since the are no more guess for now
+        };
+
+        // PIPELINE STAGE , NOT SHADER
+        enum class MDLStage
+        {
+            Undefined,
+            Compute,
+            Graphics,
+            Transfer,
+            RayTracing,
+        };
+
+    struct DescriptorAttachment
+    {
+        // source
+        std::string source{moxUndefinedBehavior};
+        std::string name{moxUndefinedBehavior};
+        VkDescriptorType type{};
+        uint32_t pingPongSystem{0};
+        uint32_t pingPongIndex{0};
+        // the access is stored directly as Vulkan flags , VK_ACCESS_2_NONE = undefined
+        VkAccessFlags2 action{VK_ACCESS_2_NONE};
+        std::vector<MDLOptions> options;
+        uint32_t binding{0};
+        // how many descriptors are in this binding , 1 for a simple one , more for an array
+        uint32_t count{1};
+    };
+
+    struct SetData
+    {
+        std::string source{moxUndefinedBehavior};
+        uint32_t index{0};
+        // every attachment belongs to the set which is written above it in the file
+        std::unordered_map<std::string , DescriptorAttachment> attachments{};
+    };
+
+    struct FileData
+    {
+        std::unordered_map<std::string , SetData> sets{};
+        uint8_t containsPingPong{};
+        uint32_t totalBindingUsage{};
+        VkPipelineStageFlags2 stage{};
+    };
+
+    // the old name is kept , since NodePass and DescriptorLayout use DescriptorFile::_moxGeneralSet
+    class DescriptorFile final 
+    {
+    public:
+        inline static const std::string _moxGeneralSet = "GENERAL";
+
+        inline static std::string AttachmentKey(const std::string& name , const uint32_t pingPongRequired , const uint32_t pingPongCurrent) noexcept
+        {
+            if(!pingPongRequired) return name;
+            return name + "@" + std::to_string(pingPongCurrent);
+        }
+    };
+}
 
 
 namespace mox
@@ -41,6 +122,16 @@ namespace MDL
         inline static constexpr std::string_view PPCurrent = "CURRENT";
         inline static constexpr std::string_view PPPrev = "PREV";
 
+        inline static constexpr std::string_view OptionNone = "none";
+        inline static constexpr std::string_view OptionClean = "clean";
+        inline static constexpr std::string_view OptionDiscard = "discard";
+        inline static constexpr std::string_view OptionSkip = "skip";
+
+        inline static constexpr std::string_view StageCompute = "compute";
+        inline static constexpr std::string_view StageGraphics = "graphics";
+        inline static constexpr std::string_view StageRayTracing = "raytracing";
+        inline static constexpr std::string_view StageTransfer = "transfer";
+
         inline static VkDescriptorType TranslateToDescriptorType(const std::string_view name) noexcept
         {
             if(name == StorageBuffer) return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -69,6 +160,40 @@ namespace MDL
             if(name == DepthBoth)   return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
             return VK_ACCESS_2_NONE;   // unknown name
+        }
+
+        inline static const MDLOptions _implTranslateToOption(const std::string option)
+        {
+            if(option == OptionClean) return MDLOptions::Clean;
+            if(option == OptionNone) return MDLOptions::None;
+            if(option == OptionDiscard) return MDLOptions::Discard;
+            if(option == OptionSkip) return MDLOptions::Skip;
+
+            return MDLOptions::Undefined;
+        }
+
+        inline static MDLStage _implTranslateToStage(const std::string_view stage) noexcept
+        {
+            if(stage == StageCompute) return MDLStage::Compute;
+            if(stage == StageGraphics) return MDLStage::Graphics;
+            if(stage == StageRayTracing) return MDLStage::RayTracing;
+            if(stage == StageTransfer) return MDLStage::Transfer;
+
+            return MDLStage::Undefined;
+        }
+
+        inline static VkPipelineStageFlags2 _implTranslateStageToFlags(const MDLStage stage) noexcept
+        {
+            switch(stage)
+            {
+                case MDLStage::Compute: return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                case MDLStage::Graphics: return VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+                case MDLStage::RayTracing: return VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR;
+                case MDLStage::Transfer: return VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+                default: break;
+            }
+
+            return VK_PIPELINE_STAGE_2_NONE;
         }
 
         inline static constexpr uint32_t maxBuffer = 256;
@@ -183,7 +308,8 @@ namespace MDL
 
             uint32_t lineNumber = 0;
             std::optional<std::string> currentOpenedSource{};
-            bool openedBrackets{false};
+            std::optional<std::string> currentBinding{};
+            bool openedBracketForSet{false};
             std::string line{};
 
             FileData data{};
@@ -206,6 +332,7 @@ namespace MDL
             {
                 lineNumber++;
                 while(!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
+                line.erase(0 , line.find_first_not_of(" \t")); // the spaces at the start do not matter too , so an indented [options:...] or { is fine
                 if(line.empty()) continue;
 
                 if(line.starts_with("//")) continue;
@@ -258,26 +385,122 @@ namespace MDL
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the bracket {{ has no set before it , expected : [SetName] and then {{" , fileName , lineNumber));
                     }
 
-                    if(openedBrackets)
+                    if(openedBracketForSet)
                     {
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the bracket {{ is opened twice , the set {} is not closed" , fileName , lineNumber , currentOpenedSource.value()));
                     }
 
-                    openedBrackets = true;
+                    openedBracketForSet = true;
 
                     continue;
                 }
 
                 if(line.starts_with("}"))
                 {
-                    if(!currentOpenedSource || !openedBrackets)
+                    if(!currentOpenedSource || !openedBracketForSet)
                     {
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the bracket }} has no opened set , every }} needs [SetName] and {{ before it" , fileName , lineNumber));
                     }
 
-                    openedBrackets = false;
+                    openedBracketForSet = false;
                     currentOpenedSource.reset();
+                    currentBinding.reset();
 
+                    continue;
+                }
+
+                if(line.starts_with("[stage:"))
+                {
+                    /*
+
+                    [stage:compute] or [stage:graphics] or [stage:raytracing] or [stage:transfer]
+
+                    */
+                    char source[maxBuffer];
+                    int consumed = 0;
+                    if(sscanf(line.c_str() , "[stage:%255[^]]]%n" , source , &consumed) != 1 || line[consumed] != '\0')
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong stage line , expected : [stage:{}] , [stage:{}] , [stage:{}] or [stage:{}] , line -> {}" , fileName , lineNumber , StageCompute , StageGraphics , StageRayTracing , StageTransfer , line));
+                    }
+
+                    const std::string sSource = source;
+                    const MDLStage stage = _implTranslateToStage(sSource);
+                    if(stage == MDLStage::Undefined)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : undefined stage -> {} , expected : {} , {} , {} or {}" , fileName , lineNumber , sSource , StageCompute , StageGraphics , StageRayTracing , StageTransfer));
+                    }
+
+                    if(currentOpenedSource.has_value())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the stage has to be outside of the sets , but the set {} is open" , fileName , lineNumber , currentOpenedSource.value()));
+                    }
+
+                    if(data.stage != VK_PIPELINE_STAGE_2_NONE)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the stage is already declared , it can be only one per file" , fileName , lineNumber));
+                    }
+
+                    data.stage = _implTranslateStageToFlags(stage);
+                    continue;
+                }
+
+                if(line.starts_with("[options:"))
+                {
+                    /*
+
+                    StorageBuffer buffer<<CURRENT>>
+                    [options:clean]
+                    [options:discard]       ( one line for each option , right after the variable )
+
+                    */
+                    char source[maxBuffer];
+                    int consumed = 0;
+                    if(sscanf(line.c_str() , "[options:%255[^]]]%n" , source , &consumed) != 1 || line[consumed] != '\0')
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong options line , expected : [options:{}] , [options:{}] , [options:{}] or [options:{}] , line -> {}" , fileName , lineNumber , OptionClean , OptionNone , OptionDiscard , OptionSkip , line));
+                    }
+
+                    const std::string sSource = source;
+                    const MDLOptions option = _implTranslateToOption(sSource);
+                    if(option == MDLOptions::Undefined)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : undefined option -> {} , expected : {} , {} , {} or {}" , fileName , lineNumber , sSource , OptionClean , OptionNone , OptionDiscard , OptionSkip));
+                    }
+
+                    if(!currentOpenedSource.has_value())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the options line has no set , it has to be inside [SetName] {{ ... }} after a variable" , fileName , lineNumber));
+                    }
+
+                    if(!openedBracketForSet)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the options line has to be inside of the brackets of the set {}" , fileName , lineNumber , currentOpenedSource.value()));
+                    }
+
+                    if(!currentBinding.has_value())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the options line has no variable before it in the set {} , it has to go right after the variable" , fileName , lineNumber , currentOpenedSource.value()));
+                    }
+
+                    const auto set = data.sets.find(currentOpenedSource.value());
+                    if(set == data.sets.end())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : no such set -> {}" , fileName , lineNumber , currentOpenedSource.value()));
+                    }
+
+                    const auto binding = set->second.attachments.find(currentBinding.value());
+                    if(binding == set->second.attachments.end())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : no such attachment -> {} in the set {}" , fileName , lineNumber , currentBinding.value() , currentOpenedSource.value()));
+                    }
+
+                    auto& options = binding->second.options;
+                    if(std::find(options.begin() , options.end() , option) != options.end())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the option {} is already set for the variable {}" , fileName , lineNumber , sSource , binding->second.name));
+                    }
+
+                    if(option != MDLOptions::None) options.push_back(option);
                     continue;
                 }
 
@@ -287,7 +510,7 @@ namespace MDL
                     int consumed = 0;
                     if(sscanf(line.c_str() , "[%255[^]]]%n" , source , &consumed) != 1 || line[consumed] != '\0')
                     {
-                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong set line , expected : [SetName] , line -> {}" , fileName , lineNumber , line));
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong set line , expected : [SetName] or [options], line -> {}" , fileName , lineNumber , line));
                     }
 
                     if(currentOpenedSource)
@@ -318,13 +541,14 @@ namespace MDL
                     }
 
                     currentOpenedSource = sSource;
+                    currentBinding.reset();
 
                     continue;
                 }
 
                 // other lines are about variables
 
-                if(!currentOpenedSource || !openedBrackets)
+                if(!currentOpenedSource || !openedBracketForSet)
                 {
                     MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the variable has no set , it has to be inside [SetName] {{ ... }} , line -> {}" , fileName , lineNumber , line));
                 }
@@ -372,11 +596,18 @@ namespace MDL
                 data.totalBindingUsage++;
 
                 set.attachments.insert({key , descriptor});
+                currentBinding = key; // the options line after this variable belongs to it
             }
 
             if(currentOpenedSource)
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | the set {} is not closed , the file ended without }}" , fileName , currentOpenedSource.value()));
+            }
+
+            // the stage is required : the barriers are made for it , there is no default
+            if(data.stage == VK_PIPELINE_STAGE_2_NONE)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | the stage is not defined , add one of [stage:{}] , [stage:{}] , [stage:{}] , [stage:{}] to the file" , fileName , StageCompute , StageGraphics , StageRayTracing , StageTransfer));
             }
 
             file.close();

@@ -1,3 +1,4 @@
+[stage:compute]
 #include NKPD<<0>>
 #include SceneBuffers<<1>>
 

@@ -1,3 +1,4 @@
+[stage:compute]
 #include VolSource<<0>>
 #include SceneBuffers<<1>>
 #include LightHub<<2>>
