@@ -871,6 +871,7 @@ namespace mox
             generalSettings = GeneralInfo{};
             generalSettings.exposure = 1.6f;
             generalSettings.vignetteStrength = 0.4f;
+            generalSettings.toneMapper = 0u;
             generalSettings.directWeight = 0.5f;
             generalSettings.indirectWeight = 0.5f;
             generalSettings.ambientInIndirect = 1;
@@ -1043,6 +1044,14 @@ namespace mox
             gui::SliderFloat("Exposure correction" , &info.exposure , 0.0f, 10.0f);
             gui::Text("Vignette : the corners of the frame are darker ( 0 : off )");
             gui::SliderFloat("Vignette strength" , &info.vignetteStrength , 0.0f , 1.0f , "%.2f");
+            {
+                gui::Text("Tone mapping : how the HDR light is compressed to the screen");
+                const char *toneMappers[] = {"ACES" , "AgX" , "Khronos PBR Neutral"};
+                int toneMapper = static_cast<int>(info.toneMapper);
+                if(gui::Combo("Tone mapper" , &toneMapper , toneMappers , 3)){
+                    info.toneMapper = static_cast<uint32_t>(toneMapper);
+                }
+            }
             gui::Separator();
             bool normalMapOpenGL = info.normalMapOpenGL != 0u;
             if(gui::Checkbox("Normal maps are OpenGL style" , &normalMapOpenGL)){

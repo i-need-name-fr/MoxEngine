@@ -78,17 +78,13 @@ static const float PI = 3.14159265f;
 
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
 
-// the start of the NKPD training : the countdown ( in seconds , it loses dt every frame ) . while it is above 0 ReBLUR makes the picture ( it settles the hardest pixels ) and the training is off ;
-// at 0 the training starts and trainingIndex begins to count . when the training is switched off the countdown is set to this value again
 #define MOX_TRAINING_START 10.0f
 
-// the ground truth of the training is the MEAN of the raw frames since the start of the accumulation ( the camera stands , see trainingFrames in Core ) : 1 / N noise , no spatial blur .
-// the steps of the training begin only when the mean has at least so many frames ( before that the truth is too noisy )
 #define MOX_TRAINING_MIN_FRAMES 32u
 
-// the WARM UP of the accumulation : the first frames ( the camera stands , the training is on ) the picture is made by the ordinary ReBLUR ( it is smooth , the mean of the raw frames is still rough ) while trainingFrames goes on .
-// after them the accumulation of the ground truth goes on from the history of ReBLUR ( the count of the pixel ) , and the steps of the training begin MOX_TRAINING_MIN_FRAMES frames later
 #define MOX_TRAINING_WARMUP_FRAMES 64u
+
+#define MOX_INDIRECT_JITTER_REQUIRED
 
 #define SHADING_RATE_1x1 0    // без флагов = 1x1
 #define SHADING_RATE_1x2 1    // Vertical2Pixels
@@ -261,6 +257,10 @@ struct GeneralInfo{
     uint32_t ReLAX;
     uint32_t trainingIndex;   // the shader gets here the number of the frames of the accumulation of the ground truth ( 0 : the ordinary ReBLUR ) , see trainingFrames in Core
     float vignetteStrength;   // 0 : no vignette , 1 : the corners are black ( fills the padding before cullView , the size of the struct is the same )
+    uint32_t toneMapper;      // 0 : ACES , 1 : AgX , 2 : Khronos PBR Neutral
+    uint32_t toneMapperPad0;  // the explicit padding : cullView must start at a multiple of 16 in the C++ and in the HLSL version
+    uint32_t toneMapperPad1;
+    uint32_t toneMapperPad2;
 
     alignas(16) glm::mat4 cullView;
     alignas(16) glm::mat4 hizViewProj;
@@ -301,6 +301,10 @@ struct GeneralInfo{
     uint ReLAX;
     uint32_t trainingIndex;
     float vignetteStrength;
+    uint toneMapper;
+    uint toneMapperPad0;
+    uint toneMapperPad1;
+    uint toneMapperPad2;
 
     float4x4 cullView;
     float4x4 hizViewProj;

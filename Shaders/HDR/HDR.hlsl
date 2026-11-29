@@ -34,6 +34,79 @@ float3 ACESFilm(float3 x)
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
+// Khronos PBR Neutral ( https://modelviewer.dev/examples/tone-mapping ) : the colour of a material stays the colour of a material , only the peak is compressed
+float3 NeutralToneMap(float3 color)
+{
+    const float startCompression = 0.8f - 0.04f;
+    const float desaturation = 0.15f;
+
+    const float x = min(color.r , min(color.g , color.b));
+    const float offset = x < 0.08f ? x - 6.25f * x * x : 0.04f;
+    color -= offset;
+
+    const float peak = max(color.r , max(color.g , color.b));
+    if(peak < startCompression) return color;
+
+    const float d = 1.0f - startCompression;
+    const float newPeak = 1.0f - d * d / (peak + d - startCompression);
+    color *= newPeak / peak;
+
+    const float g = 1.0f - 1.0f / (desaturation * (peak - newPeak) + 1.0f);
+    return lerp(color , float3(newPeak , newPeak , newPeak) , g);
+}
+
+float3 agxContrast(const float3 x)
+{
+    const float3 x2 = x * x;
+    const float3 x4 = x2 * x2;
+    return  15.5f * x4 * x2
+          - 40.14f * x4 * x
+          + 31.96f * x4
+          - 6.868f * x2 * x
+          + 0.4298f * x2
+          + 0.1191f * x
+          - 0.00232f;
+}
+
+float3 AgXToneMap(float3 color)
+{
+    const float3x3 sRGBToRec2020 = float3x3(
+        float3(0.6274f , 0.0691f , 0.0164f),
+        float3(0.3293f , 0.9195f , 0.0880f),
+        float3(0.0433f , 0.0113f , 0.8956f));
+    const float3x3 rec2020ToSRGB = float3x3(
+        float3(1.6605f , -0.1246f , -0.0182f),
+        float3(-0.5876f , 1.1329f , -0.1006f),
+        float3(-0.0728f , -0.0083f , 1.1187f));
+    const float3x3 agxInset = float3x3(
+        float3(0.856627153315983f , 0.137318972929847f , 0.11189821299995f),
+        float3(0.0951212405381588f , 0.761241990602591f , 0.0767994186031903f),
+        float3(0.0482516061458583f , 0.101439036467562f , 0.811302368396859f));
+    const float3x3 agxOutset = float3x3(
+        float3(1.1271005818144368f , -0.1413297634984383f , -0.14132976349843826f),
+        float3(-0.11060664309660323f , 1.157823702216272f , -0.11060664309660294f),
+        float3(-0.016493938717834573f , -0.016493938717834257f , 1.2519364065950405f));
+
+    const float agxMinEv = -12.47393f;
+    const float agxMaxEv = 4.026069f;
+
+    color = mul(color , sRGBToRec2020);
+    color = mul(color , agxInset);
+
+    color = max(color , 1e-10f);
+    color = log2(color);
+    color = (color - agxMinEv) / (agxMaxEv - agxMinEv);
+    color = saturate(color);
+
+    color = agxContrast(color);
+
+    color = mul(color , agxOutset);
+    color = pow(max(color , 0.0f) , 2.2f);      // linearize ( the gamma is applied later , like for the other mappers )
+    color = mul(color , rec2020ToSRGB);
+
+    return saturate(color);
+}
+
 [shader("compute")]
 [numthreads(8, 8 ,1)]
 void main(uint3 id : SV_DispatchThreadID , uint localIndex : SV_GroupIndex){
@@ -126,7 +199,11 @@ void main(uint3 id : SV_DispatchThreadID , uint localIndex : SV_GroupIndex){
     float3 bloom = bloomImages[uint3(rid , 0)].xyz * (features.bloomRequired ? bloomBuffer.intensity : 0.0f);
     if(any(!isfinite(bloom))) bloom = 0.0f;
     const float3 hdr = (DLSSImage[id.xy].xyz + bloom) * exposure;
-    float3 aces = ACESFilm(hdr);
+    // 0 : ACES , 1 : AgX , 2 : Khronos PBR Neutral ( all of them return the display linear colour in 0 .. 1 )
+    float3 aces;
+    if(generalBuffer.toneMapper == 1u)      aces = AgXToneMap(hdr);
+    else if(generalBuffer.toneMapper == 2u) aces = saturate(NeutralToneMap(hdr));
+    else                                    aces = ACESFilm(hdr);
 
     float2 ndc = (float2(id.xy) + 0.5f) / float2(width , height) * 2.0f - 1.0f;
     ndc.x *= float(width) / float(height);

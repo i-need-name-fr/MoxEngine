@@ -49,10 +49,15 @@ uint2 uvToDirectPixel(const float2 uv)
 // the seed is salted : it is not the same stream as the seed that the passes use for the reservoirs
 float2 indirectJitter(const uint2 indirectPixel , const uint frameIndex)
 {
+#ifdef MOX_INDIRECT_JITTER_REQUIRED
     uint jitterSeed = initSeed(indirectPixel , frameIndex ^ 0x68E31DA4u);
     const float x = rand(jitterSeed);
     const float y = rand(jitterSeed);
     return float2(x , y);
+#else
+    // no jitter : EVERY pass ( the indirect passes , the denoisers , NKPD , the upsample ) looks at the same pixel of the G buffer
+    return float2(0.0f , 0.0f);
+#endif
 }
 
 // the pixel of the G buffer ( of the last frame ) that the reservoir prevIndirectPixel was made for : the same jitter as the one of the last frame

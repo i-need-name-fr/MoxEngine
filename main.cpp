@@ -11,9 +11,6 @@
 #include <cstdlib>
 #include "include/Core/Core.hpp"
 
-// ---------------------------------------------------------------- the crash is written into the log : an access violation , an abort ( assert of VMA , std::terminate ) do not throw a C++ exception ,
-// so the catch below sees nothing . the handler writes the code , the address and the stack with the NAME OF THE MODULE of every frame ( project.exe , nvoglv64.dll , sl.dlss_g.dll , vulkan-1.dll ... ) :
-// it says whose code died . the log is written at once ( the same file as all the messages )
 static void moxLogCrash(const std::string& title)
 {
     std::string text = "[CRASH] " + title;

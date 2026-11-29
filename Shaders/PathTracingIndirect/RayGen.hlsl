@@ -534,9 +534,7 @@ void main()
 
     uint seed = initSeed(indirectPixel , generalBuffer.frameIndex);
     initNoise(indirectPixel , generalBuffer.frameIndex);
-
     const uint2 directPixel = indirectToDirectPixel(indirectPixel , indirectJitter(indirectPixel , generalBuffer.frameIndex));
-
     GeneralObjectInfo info = (GeneralObjectInfo)0;
     float3 totalIndirect = 0.0f;
     float dHit = 10000.0f;
