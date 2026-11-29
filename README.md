@@ -294,6 +294,12 @@ Added new profiles for HDR and added Jitter macros for indirect pixel pick
 > i decided to make half resolution of **swapchain format** , and for accurate calculation,
 > i added a jitter as an offset for indirect pixel in translation to direct pixel
 
-Recovered ability to divide resolution for indirect image : As a result **10 FPS+** for final Render : RT + NRC + ReSTIR GI 35 FPS . PathTracing + ReSTIR PT + NRC 27-30 FPS.
+Recovered ability to divide resolution for indirect image : As a result **10 FPS+** for final Render:
+
+1. RT + NRC + ReSTIR GI 35 FPS 
+2. PathTracing + ReSTIR PT + NRC 27-30 FPS.
+
+Reminder: its 4k resolution and RTX 5090 OC setup
+
 > we can see such a boost , because hardest part of the render are NKPD and indirect calculation , doesnt matter ResTIR GI or ReSTIR PT
 > Tracing rays is still pretty expensive for GPU
