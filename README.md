@@ -123,7 +123,7 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 </p>
 
 # RENDER RESULTS
-> All the frames are the **Sponza** scene with the fog , the sun and the auto exposure . Both modes use the same denoiser ( **NKPD** ) and DLSS
+> The frames of **PATH TRACING + NRC** and **RAY TRACING without NRC** are the **Sponza** scene with the fog , the sun and the auto exposure . Both modes use the same denoiser ( **NKPD** ) and DLSS . The scene of the last section is **San Miguel**
 > Both modes run at about **16 - 20 FPS** , all the frames are rendered with the **full indirect extent** ( not the half resolution )
 
 ## PATH TRACING + NRC
@@ -178,6 +178,21 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 <p>
   <img src="docs/images/rt_night_3.webp" width="49%">
 </p>
+
+## SAN MIGUEL
+> **San Miguel 2.0** , the low-poly version : about **5.6 million triangles** , **282 materials** , about **1600** separate parts , with the fog and the sun
+
+<p>
+  <img src="docs/images/san_miguel_1.webp" width="49%">
+  <img src="docs/images/san_miguel_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/san_miguel_3.webp" width="49%">
+  <img src="docs/images/san_miguel_4.webp" width="49%">
+</p>
+
+> San Miguel 2.0 : modelled by and © Guillermo M. Leal Llaguno ( [evvisual.com](http://www.evvisual.com/) ) , the 2017 version improved by Morgan McGuire , Guedis Cardenas , Michael Mara ( Williams College ) and Nicholas Hull ( NVIDIA ) . Free for research and educational use with attribution . Taken from [Morgan McGuire's Computer Graphics Archive](https://casual-effects.com/data)
 
 # MVE vs PE2
 > **MVE** ( MoxVulkanEngine ) is the next step after **PE2** . The main idea was to fix the mistakes of PE2 and to make the light *physically more correct*
