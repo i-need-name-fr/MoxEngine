@@ -215,6 +215,54 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
     return smoothstep(0.0f , fadeDistance , query.CommittedRayT());
 }
 
+// the same shadow and rawShadow : 1 - nothing stands on the way to the sun at all , 0 - something does ( the fade does not count in it ) . the light of the sun uses both ( see sunAffect )
+float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance , out float rawShadow){
+    RayDesc ray;
+    ray.Origin = position;
+    ray.Direction = direction;
+    ray.TMax = maxDistance;
+    ray.TMin = 0.001f;
+
+    if(fadeDistance <= 0.0f){
+        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> firstQuery;
+        firstQuery.TraceRayInline(TLAS , RAY_FLAG_NONE , 0xFF , ray);
+        while(firstQuery.Proceed())
+        {
+            if(firstQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
+            {
+                if(checkTransHit(firstQuery.CandidateTriangleBarycentrics() , firstQuery.CandidatePrimitiveIndex() , firstQuery.CandidateInstanceID()))
+                {
+                    firstQuery.CommitNonOpaqueTriangleHit();
+                }
+            }
+        }
+        rawShadow = (firstQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT) ? 0.0f : 1.0f;
+        return rawShadow;
+    }
+
+    RayQuery<RAY_FLAG_NONE> query;
+    query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+    while(query.Proceed())
+    {
+        if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
+        {
+            if(checkTransHit(query.CandidateTriangleBarycentrics() , query.CandidatePrimitiveIndex() , query.CandidateInstanceID()))
+            {
+                query.CommitNonOpaqueTriangleHit();
+            }
+        }
+    }
+
+    if(query.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
+    {
+        rawShadow = 1.0f;
+        return 1.0f;
+    }
+
+    rawShadow = 0.0f;
+    return smoothstep(0.0f , fadeDistance , query.CommittedRayT());
+}
+
 struct HitSurface{
     float3 position;
     float3 normal;
@@ -651,13 +699,17 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed, const float ro
     if(sunBuffer.intensity > 0.0f){
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
+        // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
         float sunShadow = 0.0f;
-        if(skyVisibility > 0.0f){
-            sunShadow = calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f);
+        float sunAffect = 0.0f;
+        if(dot(data.N , L) > 0.0f){
+            float rawShadow;
+            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+            sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
         }
         computeLight(data , L , sunDiffuse , sunSpecular);
         sunDiffuse /= saveAlbedo;
-        result += (sunDiffuse) *  clamp(dot(data.N , L),  0.0f , 1.0f) * sunBuffer.diffuse  * sunShadow;
+        result += (sunDiffuse) *  clamp(dot(data.N , L),  0.0f , 1.0f) * sunBuffer.diffuse  * sunShadow * sunAffect;
         
         const float3 skyV = normalize(x1Pos - data.P);
         const float3 skyF0 = lerp(float3(0.04f , 0.04f , 0.04f) , data.albedo , data.metallic);

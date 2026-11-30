@@ -342,24 +342,24 @@ namespace mox
             }
 
 
-            {
-                Model3::CreateInfo info{};
-                info.color = glm::vec3(0.0f);
-                info.modelPath = "../models/SanMiguel/san_miguel_low_poly.gltf";
-                info.metallic = 0.0f;
-                info.roughness = 1.0f;
-                info.skipBlend = true;
-                info.randomSSS = true;
-                // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
-                // info.skipNodes = {"exterior"};
-                // models[0]->setMatrix(intelSponzaMatrix() , 0);
-                utils::ForgeBluePrint print{};
-                print.mInfo = info;
-                print.name = "SanMiguel";
-                print.type = utils::moxBluePrintModel3;
-                print.eInfo = {};
-                eForge->addBluePrint(print);
-            }
+            // {
+            //     Model3::CreateInfo info{};
+            //     info.color = glm::vec3(0.0f);
+            //     info.modelPath = "../models/SanMiguel/san_miguel_low_poly.gltf";
+            //     info.metallic = 0.0f;
+            //     info.roughness = 1.0f;
+            //     info.skipBlend = true;
+            //     info.randomSSS = true;
+            //     // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
+            //     // info.skipNodes = {"exterior"};
+            //     // models[0]->setMatrix(intelSponzaMatrix() , 0);
+            //     utils::ForgeBluePrint print{};
+            //     print.mInfo = info;
+            //     print.name = "SanMiguel";
+            //     print.type = utils::moxBluePrintModel3;
+            //     print.eInfo = {};
+            //     eForge->addBluePrint(print);
+            // }
 
 
             bool first = true;
@@ -388,7 +388,7 @@ namespace mox
             model = glm::scale(model , glm::vec3(3.0f));
 
             eForge->setMatrixM("sponza" , intelSponzaMatrix() , 0);
-            eForge->setMatrixM("SanMiguel" , model , 0);
+            // eForge->setMatrixM("SanMiguel" , model , 0);
 
             eForge->setMatrixM("curtains" , intelSponzaMatrix() , 0);
             eForge->setMatrixM("ivyGrowth" , intelSponzaMatrix() , 0);

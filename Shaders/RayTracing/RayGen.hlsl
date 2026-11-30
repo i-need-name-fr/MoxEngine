@@ -240,6 +240,35 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
     return smoothstep(0.0f , fadeDistance , shadow.depth);
 }
 
+// the same shadow and rawShadow : 1 - nothing stands on the way to the sun at all , 0 - something does ( the fade does not count in it ) . the light of the sun uses both ( see sunAffect )
+float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance , out float rawShadow){
+    RayDesc ray;
+    ray.Origin = position;
+    ray.Direction = direction;
+    ray.TMax = maxDistance;
+    ray.TMin = 0.001f;
+
+    ShadowRayPayLoad shadow;
+    shadow.inShadow = true;
+    shadow.depth = maxDistance;
+
+    if(fadeDistance <= 0.0f){
+        TraceRay(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
+        rawShadow = shadow.inShadow ? 0.0f : 1.0f;
+        return rawShadow;
+    }
+
+    TraceRay(TLAS, RAY_FLAG_NONE , 0x01 , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
+    if(!shadow.inShadow)
+    {
+        rawShadow = 1.0f;
+        return 1.0f;
+    }
+
+    rawShadow = 0.0f;
+    return smoothstep(0.0f , fadeDistance , shadow.depth);
+}
+
 float3 sampleCone(const float3 axis , const float cosAlpha , inout uint seed){
     const float phi = 2.0f * PI * rand(seed);
     const float rand2 = rand(seed);
@@ -599,15 +628,18 @@ namespace ReSTIRGI{
             float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
             // now we also have to check if the shadow actually hits it , since if not, there is no point at computing the light , since its also the calcualtion
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-            // the shadow of the sun is traced only under the open sky AND if the surface faces the sun , in the other case the sun gives nothing ( 0 )
+            // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
             const float sunNdotL = saturate(dot(data.N , L));
             float sunShadow = 0.0f;
-            if(skyVisibility > 0.0f && sunNdotL > 0.0f){
-                sunShadow = calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f);
+            float sunAffect = 0.0f;
+            if(sunNdotL > 0.0f){
+                float rawShadow;
+                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+                sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
             }
             computeLight(data , L , sunDiffuse , sunSpecular);
             sunDiffuse /= saveAlbedo;
-            result += (sunDiffuse) * sunNdotL * sunBuffer.diffuse  * sunShadow;
+            result += (sunDiffuse) * sunNdotL * sunBuffer.diffuse  * sunShadow * sunAffect;
         }
 
         // the light of the sky : only under the open sky ( skyVisibility > 0 )
@@ -827,17 +859,20 @@ namespace Reflection
 
         // the sun
         const float skyVisibility = skyVisibilityAt(info.P , info.N , seed);
-        if(sunBuffer.intensity > 0.0f && skyVisibility > 0.0f)
+        if(sunBuffer.intensity > 0.0f)
         {
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
             const float sunNdotL = saturate(dot(info.N , L));
             if(sunNdotL > 0.0f)
             {
-                const float sunShadow = calculateSunShadow(rayOrigin , L , 1000.0f , 200.0f);
+                // the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
+                float rawShadow;
+                const float sunShadow = calculateSunShadow(rayOrigin , L , 1000.0f , 200.0f , rawShadow);
+                const float sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
                 float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
                 computeLight(info , L , sunDiffuse , sunSpecular);
-                totalDiffuse += sunDiffuse * sunBuffer.diffuse * sunNdotL * sunShadow;
-                totalSpecular += sunSpecular * sunBuffer.diffuse * sunNdotL * sunShadow;
+                totalDiffuse += sunDiffuse * sunBuffer.diffuse * sunNdotL * sunShadow * sunAffect;
+                totalSpecular += sunSpecular * sunBuffer.diffuse * sunNdotL * sunShadow * sunAffect;
             }
         }
 
@@ -1084,31 +1119,36 @@ void main()
             infoSS.V = normalize(generalBuffer.playerPosition - infoSS.P);
             float3 skyDir;
             const float skyVisibility = skyVisibilityAt(infoSS.P , infoSS.N , load.seed , skyDir);
-            if(sunBuffer.intensity > 0.0f && skyVisibility > 0.0f){
+            if(sunBuffer.intensity > 0.0f){
                 // sun
                 // the direction of the sun is the direction of the LIGHT : the vector to the sun is the opposite one , and it has to be a unit vector
                 const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
-                const float sunNdotL = saturate(dot(infoSS.N , L)); 
+                const float sunNdotL = saturate(dot(infoSS.N , L));
                 const float3 diff = sunBuffer.diffuse;
                 float3 specular = 0.0f;
                 // the weight of the sun in the shadow : the less sky the point sees , the less the sun counts there
                 sunLuminance = luminance(sunBuffer.diffuse) * smoothstep(0.0f, 0.7f , dot(L , infoSS.N)) * skyVisibility;
                 computeLight(info , L , specular);
+
+                float sunAffect = 0.0f;
+
                 // a surface that looks away from the sun is not lit by it whatever is in the way : no rays ( the weight of the sun is 0 there too )
                 if(sunNdotL > 0.0f){
                     const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
-                    float rawShadow = calculateSunShadow(offsetRay(infoSS.P , infoSS.N , generalBuffer.playerPosition) , dir , 1000.0f , 200.0f);
-                    sunShadow = (sunLuminance * rawShadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
+                    float rawShadow;
+                    const float shadow = calculateSunShadow(offsetRay(infoSS.P , infoSS.N , generalBuffer.playerPosition) , dir , 1000.0f , 200.0f , rawShadow);
+                    sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
+                    sunShadow = (sunLuminance * shadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
                     // if(needSpecular) sunShadow = 1.0f;
                 }
                 // however we are doing different diffuse here
                 const float3 F_i = F_fresnel(F0 , sunNdotL);
 
-                const float3 diffuse = (1.0f - F_o) * (1.0f - F_i) / ( PI * c) * info.albedo * sunShadow * diff * sunNdotL; 
+                const float3 diffuse = (1.0f - F_o) * (1.0f - F_i) / ( PI * c) * info.albedo * sunShadow * diff * sunNdotL * sunAffect;
 
                 specular = lerp(0.0f, specular , sunShadow);
                 totalDiffuse += diffuse;
-                totalSpecular += specular * diff * sunNdotL;
+                totalSpecular += specular * diff * sunNdotL * sunAffect;
             }else sunShadow = 1.0f;
 
             // if(skyVisibility > 0.0f)
@@ -1279,7 +1319,7 @@ void main()
         {   
             float3 skyDir;
             const float skyVisibility = skyVisibilityAt(info.P , info.N , load.seed , skyDir);
-            if(sunBuffer.intensity > 0.0f && skyVisibility > 0.0f){
+            if(sunBuffer.intensity > 0.0f){
                 // sun
                 // the direction of the sun is the direction of the LIGHT : the vector to the sun is the opposite one , and it has to be a unit vector
                 const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
@@ -1291,24 +1331,23 @@ void main()
                 sunLuminance = luminance(sunBuffer.diffuse) * smoothstep(0.0f, 0.7f , dot(L , info.N)) * skyVisibility;
                 computeLight(info , L , diffuse , specular);
                 // a surface that looks away from the sun is not lit by it whatever is in the way : no rays ( the weight of the sun is 0 there too )
+
+                float sunAffect = 0.0f;
+
                 if(sunNdotL > 0.0f){
                     sunShadow =0.0f;
                     const float sunCosAlpha = cos(sunBuffer.sourceRadius);
                     const float3 sunOrigin = pos + L * 0.01f;
-                    [unroll]
-                    for(uint i = 0 ; i < 1 ; i++){
-                        const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
-                        float rawShadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , dir , 1000.0f , 200.0f);
-                        rawShadow = (sunLuminance * rawShadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
-                        sunShadow += rawShadow;
-                    }
-
-                    sunShadow /= float(1);
-                    // if(needSpecular) sunShadow = 1.0f;
+                    const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
+                    float rawShadow;
+                    float shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , dir , 1000.0f , 200.0f , rawShadow);
+                    sunAffect = rawShadow == 1.0f || skyVisibility > 0.0f;
+                    shadow = (sunLuminance * shadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
+                    sunShadow += shadow;
                 }
 
-                totalDiffuse += diffuse * diff * sunNdotL * sunShadow;
-                totalSpecular += specular * diff * sunNdotL * sunShadow;
+                totalDiffuse += diffuse * diff * sunNdotL * sunShadow * sunAffect;
+                totalSpecular += specular * diff * sunNdotL * sunShadow * sunAffect;
             }else sunShadow = 1.0f;
 
             // if(skyVisibility > 0.0f)

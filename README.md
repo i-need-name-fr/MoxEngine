@@ -325,3 +325,12 @@ Reminder: its 4k resolution and RTX 5090 OC setup
 
 > we can see such a boost , because hardest part of the render are NKPD and indirect calculation , doesnt matter ResTIR GI or ReSTIR PT
 > Tracing rays is still pretty expensive for GPU
+
+## PATH 30.11.26
+
+Fixed sun light not being calculated if the object is under ground
+> What does it mean: lets make an example , object is in the box and sun's direction is on angle about 45 degrees
+> Problem was that it wont calculate sun affect inside the box , even tho the sun's emission should be in the box , even a little ( box is opened )
+> since the requirement for Sun affect for direct light is **SkyVisible > 0.0f**
+
+[FIX] fixed by replacing check into a sunAffection being a either 0.0f or 1.0f if it satisfies 2 conditions , that the raw shadow is not 0.0f **OR** that sky is visible 

@@ -202,6 +202,35 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
     return smoothstep(0.0f , fadeDistance , shadow.depth);
 }
 
+// the same shadow and rawShadow : 1 - nothing stands on the way to the sun at all , 0 - something does ( the fade does not count in it ) . the light of the sun uses both ( see sunAffect )
+float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance , out float rawShadow){
+    RayDesc ray;
+    ray.Origin = position;
+    ray.Direction = direction;
+    ray.TMax = maxDistance;
+    ray.TMin = 0.001f;
+
+    ShadowRayPayLoad shadow;
+    shadow.inShadow = true;
+    shadow.depth = maxDistance;
+
+    if(fadeDistance <= 0.0f){
+        TraceRay(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
+        rawShadow = shadow.inShadow ? 0.0f : 1.0f;
+        return rawShadow;
+    }
+
+    TraceRay(TLAS, RAY_FLAG_NONE , 0x01 , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
+    if(!shadow.inShadow)
+    {
+        rawShadow = 1.0f;
+        return 1.0f;
+    }
+
+    rawShadow = 0.0f;
+    return smoothstep(0.0f , fadeDistance , shadow.depth);
+}
+
 float3 sampleCone(const float3 axis , const float cosAlpha , inout uint seed){
     const float phi = 2.0f * PI * rand(seed);
     const float rand2 = rand(seed);
@@ -630,13 +659,16 @@ void processSecondaryBounce(inout RayPayLoadSecondary load , in float2 barycentr
         const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
         const float NdotL = saturate(dot(info.N , L));
         float shadow = 0.0f;
-        // the shadow of the sun is traced only under the open sky AND if the surface faces the sun
-        if(skyVisibility > 0.0f && NdotL > 0.0f){
-            shadow = calculateShadows(offsetRay(info.P , info.N , generalBuffer.playerPosition) , L , 1000.0f);
+        float sunAffect = 0.0f;
+        // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
+        if(NdotL > 0.0f){
+            float rawShadow;
+            shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+            sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
         }
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
         computeLight(info , L , sunDiffuse , sunSpecular);
-        load.accumulatedColor += load.throughput * sunDiffuse * diffuse * shadow * NdotL * objectAO;
+        load.accumulatedColor += load.throughput * sunDiffuse * diffuse * shadow * sunAffect * NdotL * objectAO;
         const float3 skyV = normalize(WorldRayDirection());
         const float3 skyF0 = lerp(float3(0.04f , 0.04f , 0.04f) , info.albedo , info.metallic);
         const float skyNdotV = max(dot(info.N , skyV) , 0.0001f);
