@@ -27,6 +27,8 @@ namespace AI
 
         Buffer::pDeviceReadableBuffer JDUGeneral{};
         std::array<Image::pFrameTarget , 2> indirectrPools{};
+        // the history of the net ( ping pong ) : xy = the moments of the luminance , z = the count of the history , w = the hit distance . the same job as variancePool of NKPD
+        std::array<Image::pFrameTarget , 2> historyPools{};
 
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::JDU::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
@@ -93,6 +95,9 @@ namespace AI
 
             indirectrPools[0] = nullptr;
             indirectrPools[1] = nullptr;
+
+            historyPools[0] = nullptr;
+            historyPools[1] = nullptr;
 
             SourceCluster::processDelete();
         }
@@ -206,8 +211,17 @@ namespace AI
 
                     indirectrPools[0] = std::make_shared<Image::FrameTarget>(info);
                     indirectrPools[1] = std::make_shared<Image::FrameTarget>(info);
+
+                    // the history : the moments and the count need the precision of the float32 ( the same format as variancePool of NKPD )
+                    info.imageFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
+                    historyPools[0] = std::make_shared<Image::FrameTarget>(info);
+                    historyPools[1] = std::make_shared<Image::FrameTarget>(info);
                 }
 
+                {
+                    const auto result = _implAddSource(historyPools , "jduHistory");
+                    MOX_CHECK_RESULT(result)
+                }
 
                 {
                     const auto result = _implAddSource(indirectrPools , "indirectPool"); // variancePool_0 , variancePool_1
@@ -235,7 +249,7 @@ namespace AI
                 }
 
                 {
-                    std::vector<DescriptorLayoutData> data(24);
+                    std::vector<DescriptorLayoutData> data(26);
                     data[0]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
 
                     data[1]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
@@ -265,6 +279,9 @@ namespace AI
                     data[22]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
                     data[23]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
 
+                    data[24]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
+                    data[25]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
+
                     DescriptorLayout::CreateInfo info{};
                     info.context = context;
                     info.data =data;
@@ -278,13 +295,15 @@ namespace AI
                 {
                     for(const auto id : {0 , 1})
                     {
-                        std::vector<DescriptorData2> data(24);
+                        std::vector<DescriptorData2> data(26);
                         data[0] = DescriptorData2::createData(JDUGeneral.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0 );
                         inputLayer->addBindings(data , 1);
                         hiddenLayer->addBindings(data , 8);
                         outputLayer->addBindings(data , 15);
                         data[22] = DescriptorData2::createData(indirectrPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0);
                         data[23] = DescriptorData2::createData(indirectrPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0);
+                        data[24] = DescriptorData2::createData(historyPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 24 , 0);
+                        data[25] = DescriptorData2::createData(historyPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 25 , 0);
 
                         DescriptorBuffer2::CreateInfo info{};
                         info.context = context;
