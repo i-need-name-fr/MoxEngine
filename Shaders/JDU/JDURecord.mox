@@ -1,0 +1,21 @@
+[stage:compute]
+#include SceneBuffers<<0>>
+#include SceneImages<<1>>
+#include JDU<<2>>
+
+[JDU]
+{
+    StorageImage indirectPool<<CURRENT , ShaderWrite>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderWrite>>
+    StorageImage indirectFullImage<<ShaderRead>>
+}

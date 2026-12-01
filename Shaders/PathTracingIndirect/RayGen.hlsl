@@ -21,6 +21,9 @@
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
+#define MOX_JDU_INCLUDED 9
+#include "../../include/AI/JDU/JDU.hlsl"
+
 
 #define RT_SHADOW_MISS 0
 #define RT_SHADOW_HIT 0
@@ -577,9 +580,9 @@ void main()
         }
     }
 
-    // the same as RayTracingIndirect : the albedo is applied again after the denoiser ( HDR / PostProcess multiply by albedoImage ) , the distance of the indirect light is never smaller than 2 m ( the radius of the blur )
     const float3 albedoSafe = max(info.albedo , 0.02f);
     indirectImage[indirectPixel] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[indirectPixel] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRPTBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = pt;
+    AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

@@ -49,7 +49,7 @@ namespace Passes
         virtual bool requestExecution() const noexcept override
         {
             const auto features = requestFeatures();
-            return features.NKPD;
+            return features.NKPD && MOX_JDU_TRAINING_REQUIRED; 
         }
 
         virtual ErrorDataOutput<void> executePass(VkCommandBuffer &cmd) noexcept override

@@ -21,7 +21,6 @@ using namespace AI::NKPD;
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
-    // the grid of the signal : the full resolution for the diffuse , the resolution of indirectImage for the indirect light
     const uint2 size = gridSize(push.indirect);
     const uint2 tiles = (size + MOX_NKPD_RESOLUTION_DIVISOR - 1u) / MOX_NKPD_RESOLUTION_DIVISOR;
     const bool insideTile = all(id.xy < tiles);
@@ -36,7 +35,6 @@ void main(uint3 id : SV_DispatchThreadID)
     const NKPDOptimal info = buildNKPDInfo(pixel , push.indirect);
     const float3 ideal = readIdeal(pixel , push.indirect);
 
-    // every net counts its own valid samples ( Adam divides the gradient by it )
     if(valid)
     {
         if(push.indirect) InterlockedAdd(NKPDGeneralIndirect[0].validCount , 1);

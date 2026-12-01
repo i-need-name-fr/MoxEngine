@@ -123,6 +123,7 @@ namespace Source
 
         static constexpr uint32_t multiScatterRoughnessSize = 512;
         Image::pFrameTarget MultiScatterRoughness{nullptr};
+        Image::pFrameTarget indirectFullImage;
 
         MOX_NO_DISCARD VkImageMemoryBarrier2 requestHiZBarrier(const VkPipelineStageFlags2 stage , const VkAccessFlags2 access , const uint32_t mipCount , const uint32_t mipIndex) noexcept
         {
@@ -138,16 +139,16 @@ namespace Source
             const uint32_t id = static_cast<uint32_t>(context->sc->frameIndex % 2);
             const bool firstClear = !historyCleared;
 
-            const std::array<Image::FrameTarget* , 27> images = {
+            const std::array<Image::FrameTarget* , 28> images = {
                 // the current half of the ping pong images
                 positionImage[id].get() , normalImage[id].get() , depthImage[id].get() , diffuseImage[id].get() , diffuseDistance[id].get() ,
                 specularImage[id].get() , specularDistance[id].get() , indirectImage[id].get() , indirectDistance[id].get() ,
                 shadowImage[id].get() , ambientImage[id].get() , HDRImage[id].get() ,
                 // the images without a pair
-                albedoImage.get() , roughnessImage.get() , metallicImage.get() , objectAOImage.get() , fShadowImage.get() , fAmbientImage.get() ,
+                albedoImage.get() , roughnessImage.get() , metallicImage.get() ,indirectFullImage.get() , objectAOImage.get() , fShadowImage.get() , fAmbientImage.get() ,
                 finalImage.get() , motionVector.get() , viewImage.get() , guiImage.get() , guiCleanImage.get() ,
                 // the temporary and the history images
-                tmpDiffuseImage.get() , tmpSpecularImage.get() ,
+                tmpDiffuseImage.get() , tmpSpecularImage.get() , 
                 // the HISTORY images keep the frame counts of the temporal accumulation from frame to frame : they are cleared ONCE ( the first call ) . cleared every frame they were always 0 ,
                 // the counter never grew and the noise was never accumulated
                 firstClear ? diffuseHistoryImage.get() : nullptr , firstClear ? specularHistoryImage.get() : nullptr
@@ -216,6 +217,7 @@ namespace Source
             HiZGenerate = nullptr;
             DLSSImage = nullptr;
             MultiScatterRoughness = nullptr;
+            indirectFullImage = nullptr;
             for(const auto& id : { 0 ,1})
             {
                 positionImage[id] = nullptr;
@@ -279,6 +281,7 @@ namespace Source
                 HDRImage[0] = std::make_shared<Image::FrameTarget>(info);
                 HDRImage[1] = std::make_shared<Image::FrameTarget>(info);
 
+                indirectFullImage = std::make_shared<Image::FrameTarget>(info);
 
                 info.extent = context->sc->extent; // the real extent 
                 DLSSImage = std::make_shared<Image::FrameTarget>(info);
@@ -539,6 +542,11 @@ namespace Source
                     if(!result.has_value()) return result;
                 }
 
+                {
+                    const auto result = _implAddSource(indirectFullImage.get() , "indirectFullImage");
+                    if(!result.has_value()) return result;
+                }
+
 
                 containsPingPong = true;
             }
@@ -579,7 +587,7 @@ namespace Source
                 dbuffers.resize(2);
                 for(const auto& id : {0 , 1})
                 {
-                    std::vector<DescriptorData2> data(44);
+                    std::vector<DescriptorData2> data(45);
                     data[0] = DescriptorData2::createData(positionImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 0 , 0);
                     data[1] = DescriptorData2::createData(positionImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1 , 0);
 
@@ -640,6 +648,8 @@ namespace Source
                     // the output of DLSS ( the real resolution of the window ) , one image , no ping pong
                     data[42] = DescriptorData2::createData(DLSSImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 42 , 0);
                     data[43] = DescriptorData2::createData(rawSignalImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 43 , 0);
+                    data[44] = DescriptorData2::createData(indirectFullImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 44 , 0);
+
                     DescriptorBuffer2::CreateInfo info{};
                     info.context = context;
                     info.data = data;
@@ -660,7 +670,7 @@ namespace Source
         {
             try
             {
-                std::vector<DescriptorLayoutData> data(44);
+                std::vector<DescriptorLayoutData> data(45);
                 for(auto& d : data)
                 {
                     d = {.type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , .count = 1};

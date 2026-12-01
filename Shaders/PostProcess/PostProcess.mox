@@ -27,6 +27,7 @@
     StorageImage indirectDistance<<CURRENT , ShaderRead>>
     StorageImage pixelCheck<<ShaderRead>>
     StorageImage motionVector<<ShaderRead>>
+    StorageImage indirectFullImage<<ShaderRead>>
 }
 
 [VolSource]

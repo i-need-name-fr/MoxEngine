@@ -1,7 +1,7 @@
 #pragma once
 // #include "../../include/AI/JDU/JDU.hlsl"
 
-#if defined(MOX_JDU_INCLUDED) && MOX_JDU_INCLUDED >= 0ul && defined(MOX_SHADER_STRUCTURES) && defined(MOX_NKPD_INCLUDED)
+#if defined(MOX_JDU_INCLUDED) && MOX_JDU_INCLUDED >= 0ul && defined(MOX_SHADER_STRUCTURES)
 
 namespace AI
 {
@@ -58,28 +58,7 @@ void adamStep(inout Parameter p , const float g , const float lr)
     p.w -= lr * m / (sqrt(v) + epsilon);
 }
 
-#if defined(MOX_COOP_VECTOR) && defined(MOX_SCENE_IMAGES_INCLUDED) && defined(MOX_INDIRECT_PIXELS_INCLUDED)
-
-static const uint PIXEL_COUNT = AI::NKPD::PIXEL_COUNT;
-static const uint FEATURE_COUNT = AI::NKPD::FEATURE_COUNT;
-static const uint DATA_COUNT = AI::NKPD::DATA_COUNT;
-static const float POSITION_DIFF_TOLERANCE = 16.0f;
-static const float SURFACE_RANGE_PIXELS = 64.0f;    // the distance on the surface ( the pixels of the footprint ) that is 1.0 for the net
-static const float EDGE_DEPTH_RANGE = 0.1f;        // the relative jump of the depth between the neighbour pixels that is 1.0 for the net ( NKPD_DEPTH_CUTOFF is 0.2 : another surface )
-static const float OFFSET_RANGE_PIXELS = 32.0f;    // the offset ( the pixels of the full resolution ) that is 1.0 for the net : MAX_RADIUS_PIXELS of NKPD
-#if MOX_JDU_TRAINING_REQUIRED
-static const float NORMAL_POWER = 32.0f;     // the training : the softer mask gives the gradient to more neighbours
-#else
-static const float NORMAL_POWER = 128.0f;
-#endif
-
-struct JDUOptimal
-{
-    bool validUV;
-    uint2 prevCoord;
-    uint2 currentCoord;
-};
-
+#if defined(MOX_SCENE_IMAGES_INCLUDED) && defined(MOX_INDIRECT_PIXELS_INCLUDED)
 
 uint2 jduSize()
 {
@@ -92,7 +71,6 @@ uint2 jduSize()
 #endif
 }
 
-// the pixel of the G buffer that the pixel of the grid looks at : the same as indirectToDirectPixel , but the size of the grid is jduSize ( the render must use the same function for the pool )
 uint2 jduToDirectPixel(const uint2 pixel , const float2 jitter01)
 {
     const uint2 dSize = directSize();
@@ -105,7 +83,68 @@ uint2 gPixel(const uint2 pixel)
     return jduToDirectPixel(pixel , indirectJitter(pixel , generalBuffer.frameIndex));
 }
 
-// ---------------------------------------------------------------- the images : the training reads the pool , the inference reads the scene images
+uint2 directToJduPixel(const uint2 directPixel)
+{
+    const uint2 gridSize = jduSize();
+    const float2 uv = (float2(directPixel) + 0.5f) / float2(directSize());
+    return min(uint2(uv * float2(gridSize)) , gridSize - 1u);
+}
+
+void writePoolSample(const uint2 directPixel , const float3 radiance , const float hitDistance)
+{
+#if MOX_JDU_TRAINING_REQUIRED
+    const uint2 pool = directToJduPixel(directPixel);   // the candidate : the block of this pixel
+    if(all(gPixel(pool) == directPixel))
+    {
+        indirectPool[pool] = float4(radiance , 1.0f);
+        jduHistory[pool] = float4(0.0f , 0.0f , 0.0f , hitDistance);   // xyz : JDU writes them itself later in the frame
+    }
+#endif
+}
+
+void writeResult(const uint2 p , const float3 result)
+{
+#if MOX_JDU_TRAINING_REQUIRED
+    indirectPool[p] = float4(result , 1.0f);
+#else
+    indirectImage[p] = float4(result , 1.0f);
+#endif
+}
+
+void writeHistoryCount(const uint2 p , const float count)
+{
+    float4 history = jduHistory[p];
+    history.z = count;
+    jduHistory[p] = history;
+#if !MOX_JDU_TRAINING_REQUIRED
+    diffuseHistoryImage[p] = float4(diffuseHistoryImage[p].r , count , 0.0f , 0.0f);
+#endif
+}
+
+#endif
+
+#if defined(MOX_NKPD_INCLUDED) && defined(MOX_COOP_VECTOR) && defined(MOX_SCENE_IMAGES_INCLUDED) && defined(MOX_INDIRECT_PIXELS_INCLUDED)
+
+static const uint PIXEL_COUNT = AI::NKPD::PIXEL_COUNT;
+static const uint FEATURE_COUNT = AI::NKPD::FEATURE_COUNT;
+static const uint DATA_COUNT = AI::NKPD::DATA_COUNT;
+static const float POSITION_DIFF_TOLERANCE = 16.0f;
+static const float SURFACE_RANGE_PIXELS = 64.0f;    // the distance on the surface ( the pixels of the footprint ) that is 1.0 for the net
+static const float EDGE_DEPTH_RANGE = 0.1f;        // the relative jump of the depth between the neighbour pixels that is 1.0 for the net ( NKPD_DEPTH_CUTOFF is 0.2 : another surface )
+static const float JDU_MAX_ACCUM_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES * 0.5f;
+static const float PRIOR_SIGMA_CELLS = 0.8f;       // the sigma of the prior of the weights : the gaussian by the distance from the pixel to the neighbour , in the cells of the grid
+static const float WEIGHT_EPSILON = 1e-5f;          // the sum of the weights below it : there is no neighbour that fits
+static const float NORMAL_POWER = 64.0f;
+
+struct JDUOptimal
+{
+    bool validUV;
+    uint2 prevCoord;      // the pixel of the full resolution in the last frame ( the reprojection of currentCoord )
+    uint2 currentCoord;   // the pixel of the FULL resolution that the net works for : the centre . the G buffer of the centre is read by it
+    uint2 cell;           // the pixel of the grid of JDU that contains currentCoord : the colour , the history and the counter of the centre lie there
+    uint2 prevCell;       // the same for prevCoord
+};
+
 
 float3 readInput(const uint2 p)
 {
@@ -140,21 +179,33 @@ float readHistoryCount(const uint2 p)
     return prevJduHistory[p].z;
 }
 
-void writeResult(const uint2 p , const float3 result)
+// the count that goes into the history of THIS frame : the same formula as in fillFirstLayerVector . history is what askJDU gives ( it is already 1 when there is no history , so it can not be used without validUV )
+float nextHistoryCount(const JDUOptimal info , const float history)
 {
-#if MOX_JDU_TRAINING_REQUIRED
-    indirectPool[p] = float4(result , 1.0f);
-#else
-    indirectImage[p] = float4(result , 1.0f);
-#endif
+    return info.validUV ? min(history + 1.0f , JDU_MAX_ACCUM_FRAMES) : 1.0f;
 }
 
-float3 readIdeal(const uint2 p)
+void writeHistory(const JDUOptimal info)
+{
+    const float prevCount = readHistoryCount(info.prevCell);
+    const float3 raw = readInput(info.cell);
+    const float varLum = min(luminance(raw) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);
+    const float2 cur = float2(varLum , varLum * varLum);
+    const float2 prevMoments = info.validUV ? prevJduHistory[info.prevCell].xy : cur;
+    const float alpha = info.validUV ? max(1.0f / (prevCount + 1.0f) , 1.0f / JDU_MAX_ACCUM_FRAMES) : 1.0f;
+
+    float4 history = jduHistory[info.cell];
+    history.xy = lerp(prevMoments , cur , alpha);
+    jduHistory[info.cell] = history;
+    writeHistoryCount(info.cell , nextHistoryCount(info , prevCount));
+}
+
+float3 readIdeal(const uint2 directPixel)
 {
 #if MOX_JDU_TRAINING_REQUIRED
-    return indirectImage[gPixel(p)].xyz;
+    return indirectImage[directPixel].xyz;
 #else
-    return indirectImage[p].xyz;
+    return indirectFullImage[directPixel].xyz;
 #endif
 }
 
@@ -170,82 +221,74 @@ AI::NKPD::NKPDBuffers getJDUBuffers()
     return net;
 }
 
-JDUOptimal buildJDUInfo(const uint2 pixel)
+JDUOptimal buildJDUInfo(const uint2 directPixel)
 {
-    const uint2 gridSz = jduSize();
     const uint2 dSize = directSize();
-    const uint2 g = gPixel(pixel);
-
-    // the training has the real motion and the real history ( JDU writes it itself ) : no synthetic motion
-    const float2 uv = (float2(pixel) + 0.5f) / float2(gridSz);
-    const float2 prevUV = uv + motionVector[g];
-
-    const float2 gUV = (float2(g) + 0.5f) / float2(dSize);
-    const float2 gPrevUV = gUV + motionVector[g];
-    const uint2 gPrev = uint2(round(clamp(gPrevUV * float2(dSize) - 0.5f , float2(0.0f , 0.0f) , float2(dSize) - 1.0f)));
+    const float2 uv = (float2(directPixel) + 0.5f) / float2(dSize);
+    const float2 prevUV = uv + motionVector[directPixel];
+    const uint2 prevDirect = uint2(round(clamp(prevUV * float2(dSize) - 0.5f , float2(0.0f , 0.0f) , float2(dSize) - 1.0f)));
 
     JDUOptimal info;
-    info.currentCoord = pixel;
-    info.prevCoord = uint2(round(clamp(prevUV * float2(gridSz) - 0.5f , float2(0.0f , 0.0f) , float2(gridSz) - 1.0f)));
-    info.validUV = !(any(gPrevUV > float2(1.0f , 1.0f)) || any(gPrevUV < float2(0.0f , 0.0f))) && AI::NKPD::checkDisocclusion(g , gPrev);
+    info.currentCoord = directPixel;
+    info.prevCoord = prevDirect;
+    info.cell = directToJduPixel(directPixel);
+    info.prevCell = directToJduPixel(prevDirect);
+    info.validUV = !(any(prevUV > float2(1.0f , 1.0f)) || any(prevUV < float2(0.0f , 0.0f))) && AI::NKPD::checkDisocclusion(directPixel , prevDirect);
     return info;
 }
 
 
 void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out Coop272 firstLayerVector , out float3 radiances[PIXEL_COUNT] , const float stepSize = 1)
 {
-    const uint2 id = info.currentCoord;
-    const uint2 pid = info.prevCoord;
+    const uint2 id = info.currentCoord;     // the pixel of the full resolution : the G buffer of the centre is its own
+    const uint2 cell = info.cell;           // the grid of JDU : the colour , the history
+    const uint2 pcell = info.prevCell;
 
-    const float3 center = readInput(id);
-    const float history = readHistoryCount(pid);
-    const uint2 gId = gPixel(id);
+    const float3 center = readInput(cell);
+    const float history = readHistoryCount(pcell);
+    const uint2 gId = id;
     const float3 cN = normalImage[gId].xyz;
     const float cD = depthImage[gId];
     const float3 cP = positionImage[gId].xyz;
-    const float rawDistance = readHitDistance(id);
-    float distance = rawDistance;
     const uint2 gridSz = jduSize();
     const uint width = gridSz.x;
     const uint height = gridSz.y;
-    const float resolutionScale = float(gridSz.x) / float(directSize().x);
-    distance = min(distance , AI::NKPD::MAX_HIT_DISTANCE);
-    float radius = min(AI::NKPD::ComputeBlurRadius(AI::NKPD::NormalizeHitDistance(distance , cD , 0) , history) , AI::NKPD::MAX_RADIUS_PIXELS) * resolutionScale;
 
     const float motionW = length(motionVector[gId] * float2(width , height));
 
-    const float centerAlpha = info.validUV ? 1.0f / min(history + 1.0f , AI::NKPD::MAX_ACCUM_FRAMES) : 1.0f;
-    const float3 centerPrev = readPrevInput(pid);
+    const float centerAlpha = info.validUV ? 1.0f / min(history + 1.0f , JDU_MAX_ACCUM_FRAMES) : 1.0f;
+    const float3 centerPrev = readPrevInput(pcell);
     const float3 centerAccumulated = lerp(centerPrev , center , centerAlpha);
     const float centerLum = luminance(centerAccumulated);
     const float centerDeviation = info.validUV ? abs(luminance(center) - luminance(centerPrev)) : 0.5f * luminance(center);
 
-    // the size of one pixel of the full resolution in the world at the distance of the centre ( the focal length is in projOnly [ 1 ][ 1 ] )
     const float pixelFootprint = max(2.0f * cD / (abs(generalBuffer.projOnly[1][1]) * float(directSize().y)) , 1e-5f);
     float2 centerMoments = float2(0.0f , 0.0f);
     {
         const float centerVarLum = min(luminance(center) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);
         const float2 centerCur = float2(centerVarLum , centerVarLum * centerVarLum);
-        const float2 centerPrevMoments = info.validUV ? prevJduHistory[pid].xy : centerCur;
-        const float centerMomentAlpha = info.validUV ? max(1.0f / (history + 1.0f) , 1.0f / AI::NKPD::MAX_ACCUM_FRAMES) : 1.0f;
+        const float2 centerPrevMoments = info.validUV ? prevJduHistory[pcell].xy : centerCur;
+        const float centerMomentAlpha = info.validUV ? max(1.0f / (history + 1.0f) , 1.0f / JDU_MAX_ACCUM_FRAMES) : 1.0f;
         centerMoments = lerp(centerPrevMoments , centerCur , centerMomentAlpha);
-        jduHistory[id] = float4(centerMoments , info.validUV ? min(history + 1.0f , AI::NKPD::MAX_ACCUM_FRAMES) : 1.0f , rawDistance);
     }
 
     static const uint stride = FEATURE_COUNT;
     float data[DATA_COUNT] = (float[DATA_COUNT])0;
 
-    uint patternSeed = initSeed(id.xy , generalBuffer.frameIndex);
-    const float patternAngle = rand(patternSeed) * 2.0f * PI;
-    const float2 patternRotation = float2(cos(patternAngle) , sin(patternAngle));
+    const float2 gridPosition = (float2(id) + 0.5f) / float2(directSize()) * float2(width , height) - 0.5f;
+    const int2 baseCell = int2(floor(gridPosition));
+    const float2 fraction = gridPosition - float2(baseCell);
+    const float cellPixels = float(directSize().x) / float(width);
+    const float offsetRange = 2.0f * cellPixels;                   // two cells in the pixels of the full resolution : 1.0 for the net
+    const float planeTolerance = max(0.05f , length(cP - generalBuffer.playerPosition) * 0.02f);
 
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
-        const float2 poisson = PoissonDisk[i];
-        const float2 turned = float2(poisson.x * patternRotation.x - poisson.y * patternRotation.y , poisson.x * patternRotation.y + poisson.y * patternRotation.x);
-        float2 miss = turned * radius * stepSize;
-        int2 samplePos = int2(id.xy) + int2(miss);
+        const int2 window = int2(int(i % 4u) - 1 , int(i / 4u) - 1);     // -1 .. 2
+        const int2 samplePos = baseCell + window;
+        const float2 cellOffset = float2(window) - fraction;             // from the pixel to the neighbour , the cells
+        const float prior = exp(-dot(cellOffset , cellOffset) / (2.0f * PRIOR_SIGMA_CELLS * PRIOR_SIGMA_CELLS));
         if(any(samplePos < int2(0 , 0)) || any(samplePos >= int2(width , height)))
         {
             weights[i] = 0.0f;
@@ -270,7 +313,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         const float pDiff = saturate(0.5f + 0.5f * clamp(dot(P - cP , cN) / POSITION_DIFF_TOLERANCE , -1.0f , 1.0f));
         const float surfaceDistance = length(P - cP) / pixelFootprint;
         const float surfaceNormalized = saturate(log2(1.0f + surfaceDistance) / log2(1.0f + SURFACE_RANGE_PIXELS));
-        const float2 pixelOffset = clamp((float2(gS) - float2(gId)) / OFFSET_RANGE_PIXELS , float2(-1.0f , -1.0f) , float2(1.0f , 1.0f));
+        const float2 pixelOffset = clamp((float2(gS) - float2(gId)) / offsetRange , float2(-1.0f , -1.0f) , float2(1.0f , 1.0f));
         float4 clipPos = mul(generalBuffer.prevViewProj , float4(P , 1.0f));
         float3 pos = clipPos.xyz / clipPos.w;
         float2 prevUV = pos.xy * 0.5f + 0.5f;
@@ -287,7 +330,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         float alpha = 1.0f;
         if(nValid)
         {
-            alpha = 1.0f / min(pHistory + 1.0f , AI::NKPD::MAX_ACCUM_FRAMES);
+            alpha = 1.0f / min(pHistory + 1.0f , JDU_MAX_ACCUM_FRAMES);
         }
 
         const float nRawLum = luminance(nInput);
@@ -299,7 +342,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
             const float varLumIn = min(luminance(nInput) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);   // the cut : no fireflies , lum^2 is far from the float limit
             const float2 curMoments = float2(varLumIn , varLumIn * varLumIn);
             const float2 prevMoments = nValid ? prevJduHistory[prevPixel].xy : curMoments;
-            const float momentAlpha = nValid ? max(1.0f / (pHistory + 1.0f) , 1.0f / AI::NKPD::MAX_ACCUM_FRAMES) : 1.0f;   // 1 / ( count + 1 ) , not lower than 1 / MAX_ACCUM_FRAMES
+            const float momentAlpha = nValid ? max(1.0f / (pHistory + 1.0f) , 1.0f / JDU_MAX_ACCUM_FRAMES) : 1.0f;   // 1 / ( count + 1 ) , not lower than 1 / MAX_ACCUM_FRAMES
             newMoments = lerp(prevMoments , curMoments , momentAlpha);
         }
         const float finalVar = max(newMoments.y - newMoments.x * newMoments.x , 0.0f);
@@ -316,7 +359,8 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         const float relativeDeviation = min(nDeviation / ((nValid ? nPrevLum : nRawLum) + 0.01f) , 4.0f) * 0.25f;
         const float zScore = min(abs(luminance(nInput) - centerLum) / (nDeviation + centerDeviation + 0.05f * centerLum + 0.01f) , 8.0f) * 0.125f;
 
-        weights[i] = (abs(cD - sDepth) / cD > AI::NKPD::NKPD_DEPTH_CUTOFF) ? 0.0f : depthW * normalW;
+        const float planeW = exp(-2.0f * abs(dot(P - cP , cN)) / planeTolerance);     // the neighbour has to lie on the plane of the pixel ( the same as upsampleIndirect )
+        weights[i] = (abs(cD - sDepth) / cD > AI::NKPD::NKPD_DEPTH_CUTOFF) ? 0.0f : depthW * normalW * planeW * prior;
         const float3 nCompressed = AI::NKPD::compressHDR(nInput);
         const float3 pCompressed = AI::NKPD::compressHDR(prevInput);
         data[i * stride] = nCompressed.x;
@@ -331,7 +375,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         data[i * stride + 9] = (nLum - centerLum) / (nLum + centerLum + 0.01f);
         data[i * stride + 10] = surfaceNormalized;             // 2 . ( it was the dot of the normals : normalW is the same dot )
         data[i * stride + 11] = 0.5f + 0.5f * pixelOffset.y;
-        data[i * stride + 12] = saturate(surfaceDistance / SURFACE_RANGE_PIXELS);   // 2 . the linear scale of the slot 10 ( it was the difference of the hit distance )
+        data[i * stride + 12] = prior;                          // the prior of the distance ( 1 = the neighbour is at the pixel )
         data[i * stride + 13] = saturate(sqrt(finalVar) / (newMoments.x + 0.01f) * 0.25f);
         data[i * stride + 14] = relativeDeviation;
         data[i * stride + 15] = zScore;
@@ -344,8 +388,6 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         const float cLum = luminance(center);
         const float pLum = luminance(centerPrev);
 
-        // the edge strength around the point that the centre looks at ( the 4 pixels of the G buffer of the full resolution around it ) : the normal that turns away and the depth that jumps are the borders of the surface , the light changes there
-        // a neighbour that is not a colour pixel ( the sky ) is the silhouette : the strongest edge
         float minNormalDot = 1.0f;
         float maxDepthJump = 0.0f;
         static const int2 edgeOffsets[4] = { int2(1 , 0) , int2(-1 , 0) , int2(0 , 1) , int2(0 , -1) };
@@ -372,7 +414,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         data[c0 + 6] = AI::NKPD::compressHDR(pLum);
         data[c0 + 7] = 1.0f - minNormalDot;   // the edge strength by the normals : 0 = the plane , 1 = the sharp corner / the silhouette ( it was the hit distance )
         data[c0 + 8] = log2(1.0f + motionW) / log2(1.0f + 32.0f);
-        data[c0 + 9] = info.validUV ? min(history + 1.0f , AI::NKPD::MAX_ACCUM_FRAMES) / AI::NKPD::MAX_ACCUM_FRAMES : 0.0f;
+        data[c0 + 9] = info.validUV ? min(history + 1.0f , JDU_MAX_ACCUM_FRAMES) / JDU_MAX_ACCUM_FRAMES : 0.0f;
         data[c0 + 10] = (cLum - pLum) / (cLum + pLum + 0.01f);
         data[c0 + 11] = saturate(min(AI::NKPD::relMSE(center , centerPrev) , 4.0f) * 0.25f);
         data[c0 + 12] = maxDepthJump;         // the edge strength by the depth ( it was the deviation of the centre )
@@ -433,22 +475,20 @@ float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
         wSum += w[i];
     }
 
-    const uint2 id = info.currentCoord;
-    const uint2 pid = info.prevCoord;
-    const float3 center = readInput(id);
-    history = readHistoryCount(pid);   // the reprojected pixel , see fillFirstLayerVector
-    const float3 prev = readPrevInput(pid);
+    const float3 center = readInput(info.cell);
+    history = readHistoryCount(info.prevCell);   // the reprojected cell , see fillFirstLayerVector
+    const float3 prev = readPrevInput(info.prevCell);
     float alpha = 1.0f;
     if(info.validUV)
     {
-        alpha = 1.0f / min(history + 1.0f , AI::NKPD::MAX_ACCUM_FRAMES);
+        alpha = 1.0f / min(history + 1.0f , JDU_MAX_ACCUM_FRAMES);
     }
     else
     {
         history = 1.0f;
     }
 
-    float3 sum = lerp(prev , center , alpha);
+    float3 sum = 0.0f;
 
     [unroll]
     for(uint j = 0 ; j < PIXEL_COUNT ; j++)
@@ -456,7 +496,8 @@ float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
         sum += w[j] * radiances[j];
     }
 
-    float3 filtered = sum / (1.0f + wSum);
+    // the weighted mean of the neighbours ( the weights : the geometry x the prior x the net ) . no neighbour fits : the colour of the cell itself
+    float3 filtered = (wSum > WEIGHT_EPSILON) ? sum / wSum : lerp(prev , center , alpha);
     if(!all(isfinite(filtered))) filtered = all(isfinite(center)) ? center : float3(0.0f , 0.0f , 0.0f);
     return filtered;
 }
@@ -490,16 +531,15 @@ void processBackStep(const AI::NKPD::NKPDBuffers net , const float3 ideal , JDUO
         wSum += weights[i] / (1.0f + exp(-raw));
     }
     const float3 g = 2.0f * (result - ideal) / (result * result + 1e-3f);
-    const bool useStep = valid && all(isfinite(g)) && isfinite(wSum);
+    const bool useStep = valid && all(isfinite(g)) && isfinite(wSum) && wSum > WEIGHT_EPSILON;
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
         const float raw = AI::NKPD::rawOutput(o , i);
         const float s = 1.0f / (1.0f + exp(-raw));
         const float dw_draw = weights[i] * s * (1.0f - s);
-        const float dL_dw = dot(g , radiances[i] - result) / (1.0f + wSum);
+        const float dL_dw = dot(g , radiances[i] - result) / max(wSum , WEIGHT_EPSILON);   // result = sum / wSum : d result / d w = ( c - result ) / wSum
         const float d = dL_dw * dw_draw * (1.0f / 16.0f);
-        // the gradient is fp16 : it is cut , and a value that is not finite is 0
         dOut[i] = (useStep && isfinite(d)) ? clamp(d , -30000.0f , 30000.0f) : 0.0f;
     }
     Coop16 inversedCoop = coop::construct16(float16_t(dOut[0]) , float16_t(dOut[1]) , float16_t(dOut[2]) , float16_t(dOut[3])

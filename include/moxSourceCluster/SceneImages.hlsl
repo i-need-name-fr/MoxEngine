@@ -98,4 +98,7 @@
 
 [[vk::image_format("rgba16f")]]
 [[vk::binding( 43   ,   MOX_SCENE_IMAGES_INCLUDED   )]] RWTexture2D<float4> rawSignalImage;
+
+[[vk::image_format("rgba16f")]]
+[[vk::binding( 44   ,   MOX_SCENE_IMAGES_INCLUDED   )]] RWTexture2D<float4> indirectFullImage;
 #endif

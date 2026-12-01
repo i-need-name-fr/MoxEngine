@@ -7,6 +7,7 @@
 #include SceneReSTIR<<6>>
 #include SharcHeap<<7>>
 #include NRC<<8>>
+#include JDU<<9>>
 
 [stage:raytracing]
 
@@ -61,4 +62,10 @@
     StorageBuffer outputWeightBuffer<<ShaderRead>>
     UniformBuffer outputOffsetBuffer<<ShaderRead>>
     UniformBuffer outputPtrBuffer<<ShaderRead>>
+}
+
+[JDU]
+{
+    StorageImage indirectPool<<CURRENT , ShaderWrite>>
+    StorageImage jduHistory<<CURRENT , ShaderWrite>>
 }

@@ -15,7 +15,6 @@
 #define MOX_BLOOM_SOURCE_INCLUDED 5
 #include "../../include/moxSourceCluster/BloomSource.hlsl"
 
-
 static const float FOG_SKY_DISTANCE = 20000.0f;
 
 float3 ComputePixelRayDirection(uint2 pixelCoord, uint2 screenSize, float4x4 invViewProj , float3 playerPosition)
@@ -159,8 +158,7 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     float3 diffuse = diffuseImage[id.xy].xyz;
-    float3 indirectSignal = upsampleIndirect(id.xy);
-
+    const float3 indirectSignal = features.NKPDTrain ? upsampleIndirect(id.xy) : indirectFullImage[id.xy].xyz;
     // the diffuse light is denoised by the passes of NKPD before this shader ( inferenceDiffuse ) : diffuseImage already has the result
 
     const float3 specular = specularImage[id.xy].xyz;

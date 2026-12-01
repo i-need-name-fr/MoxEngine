@@ -36,3 +36,8 @@
 #include "PathTracingIndirect.hpp"
 #include "NKPDInference.hpp"
 #include "NKPDInferenceDiffuse.hpp"
+#include "JDUTrain.hpp"
+#include "JDUBack.hpp"
+#include "JDURecord.hpp"
+#include "JDUPass.hpp"
+#include "JDUapply.hpp"

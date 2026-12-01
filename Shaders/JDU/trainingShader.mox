@@ -1,0 +1,7 @@
+[stage:compute]
+#include JDU<<0>>
+
+[JDU]
+{
+    StorageBuffer JDUGeneral<<ShaderBoth>>
+}

@@ -19,7 +19,10 @@ namespace AI
             ToOptimal
         };
 
-        inline static const std::string_view Name = "JDU";
+        inline static const std::string Name = "JDU";
+
+        // the learning rate of Adam for the 3 layers ( the default of NeuralBuffer is 1e-4 , NRC 1e-3 ) : 5e-4 , the net is trained for the first time and 30 minutes with 1e-4 moved the weights only by ~20%
+        inline static constexpr float LEARNING_RATE = 5e-4f;
         
         Buffer::pNeuralBuffer<128 , 272 , "JDU_input_Layer"> inputLayer;
         Buffer::pNeuralBuffer<128 , 128 , "JDU_hidden_layer"> hiddenLayer;
@@ -34,12 +37,50 @@ namespace AI
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
 
         using requestAdam = std::function<void(VkCommandBuffer&)>;
-        inline static const std::string requestAdamInputName = "__MOX_JDU_REQUEST_ADAM_INPUT__";
-        inline static const std::string requestAdamHiddenName = "__MOX_JDU_REQUEST_ADAM_HIDDEN__";
-        inline static const std::string requestAdamOutputName = "__MOX_JDU_REQUEST_ADAM_OUTPUT__";
+        // one step of Adam for all the 3 layers
+        inline static const std::string requestAdamName = "__MOX_JDU_REQUEST_ADAM__";
 
         inline static const std::string requestTranslateName = "__MOX_JDU_REQUEST_TRANSLATE_TO_NAME__";
         inline static const std::string requestAnnulmentName = "__MOX_JDU_REQUEST_ANNULMENT__";
+
+        // the first call only : the pool and the history of the net keep their data from frame to frame , the first frame has to start from 0 ( a new image has not got a defined content , a NaN in the history would stay :
+        // lerp keeps it ) . the same as the history images of SceneImages ( cleanImages ) : the transition from UNDEFINED , the clear , the ordinary transition for the passes . it is called every frame , only the first one works
+        void cleanImages(VkCommandBuffer& cmd) noexcept
+        {
+            if(historyCleared || !cmd) return;
+            historyCleared = true;
+
+            const std::array<Image::FrameTarget* , 4> images = {indirectrPools[0].get() , indirectrPools[1].get() , historyPools[0].get() , historyPools[1].get()};
+
+            const auto transition = [&](const bool fromUndefined , const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) -> void
+            {
+                std::array<VkImageMemoryBarrier2 , images.size()> barriers{};
+                uint32_t count = 0;
+                for(Image::FrameTarget* image : images)
+                {
+                    if(!image) continue;
+                    barriers[count] = fromUndefined ? image->translateUndefined(access , stage) : image->translate(access , stage);
+                    count++;
+                }
+
+                if(count == 0) return;
+
+                VkDependencyInfo info{};
+                info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                info.imageMemoryBarrierCount = count;
+                info.pImageMemoryBarriers = barriers.data();
+                vkCmdPipelineBarrier2(cmd , &info);
+            };
+
+            transition(true , VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
+
+            for(Image::FrameTarget* image : images)
+            {
+                if(image) image->clean(cmd);
+            }
+
+            transition(false , VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+        }
 
         explicit JDU(moxContext2* context) : SourceCluster(context , "JDU")
         {
@@ -84,6 +125,8 @@ namespace AI
         }
 
     private:
+
+        bool historyCleared{false};
 
         void processDelete() noexcept override
         {
@@ -154,6 +197,7 @@ namespace AI
                     Buffer::NeuralBuffer<128 , 272 , "JDU_input_Layer">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
+                    info.learningRate = LEARNING_RATE;
 
                     inputLayer = std::make_shared<Buffer::NeuralBuffer<128 , 272 , "JDU_input_Layer">>(info);
                 }
@@ -162,6 +206,7 @@ namespace AI
                     Buffer::NeuralBuffer<128 , 128 , "JDU_hidden_layer">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
+                    info.learningRate = LEARNING_RATE;
 
                     hiddenLayer = std::make_shared<Buffer::NeuralBuffer<128 , 128 , "JDU_hidden_layer">>(info);
                 }
@@ -170,6 +215,7 @@ namespace AI
                     Buffer::NeuralBuffer<16 , 128 , "JDU_output_layer">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
+                    info.learningRate = LEARNING_RATE;
 
                     outputLayer = std::make_shared<Buffer::NeuralBuffer<16 , 128 , "JDU_output_layer">>(info);
                 }
@@ -195,11 +241,21 @@ namespace AI
                     info.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
                     info.context = context;
+                    info.imageUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
                     info.imageType = VK_IMAGE_TYPE_2D;
                     info.viewType = VK_IMAGE_VIEW_TYPE_2D;
                     info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 
-                    info.extent = Source::JDUExtent(context->getResolutionExtent());
+#if MOX_JDU_TRAINING_REQUIRED
+                    // the training : the pool ( the raw signal ) and the history are of the resolution that the net is trained for
+                    const VkExtent2D poolExtent = Source::JDUExtent(context->getResolutionExtent());
+                    const VkExtent2D historyExtent = poolExtent;
+#else
+                    // no training : the pool is not used ( indirectImage is the raw signal ) : one texel . the history lies on the grid of indirectImage ( jduSize of JDU.hlsl )
+                    const VkExtent2D poolExtent = {1u , 1u};
+                    const VkExtent2D historyExtent = Source::indirectExtent(context->getResolutionExtent());
+#endif
+                    info.extent = poolExtent;
 
                     info.clear.float32[0] = 0.0f;
                     info.clear.float32[1] = 0.0f;
@@ -214,6 +270,7 @@ namespace AI
 
                     // the history : the moments and the count need the precision of the float32 ( the same format as variancePool of NKPD )
                     info.imageFormat = VK_FORMAT_R32G32B32A32_SFLOAT;
+                    info.extent = historyExtent;
                     historyPools[0] = std::make_shared<Image::FrameTarget>(info);
                     historyPools[1] = std::make_shared<Image::FrameTarget>(info);
                 }
@@ -295,15 +352,16 @@ namespace AI
                 {
                     for(const auto id : {0 , 1})
                     {
-                        std::vector<DescriptorData2> data(26);
-                        data[0] = DescriptorData2::createData(JDUGeneral.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0 );
+                        std::vector<DescriptorData2> data;
+                        data.reserve(26);
+                        data.push_back(DescriptorData2::createData(JDUGeneral.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0 ));
                         inputLayer->addBindings(data , 1);
                         hiddenLayer->addBindings(data , 8);
                         outputLayer->addBindings(data , 15);
-                        data[22] = DescriptorData2::createData(indirectrPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0);
-                        data[23] = DescriptorData2::createData(indirectrPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0);
-                        data[24] = DescriptorData2::createData(historyPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 24 , 0);
-                        data[25] = DescriptorData2::createData(historyPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 25 , 0);
+                        data.push_back(DescriptorData2::createData(indirectrPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0));
+                        data.push_back(DescriptorData2::createData(indirectrPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0));
+                        data.push_back(DescriptorData2::createData(historyPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 24 , 0));
+                        data.push_back(DescriptorData2::createData(historyPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 25 , 0));
 
                         DescriptorBuffer2::CreateInfo info{};
                         info.context = context;
@@ -328,20 +386,8 @@ namespace AI
             }
 
             {
-                requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamInput(cmd);};
-                const auto result = _implAddFunction(function , requestAdamInputName);
-                MOX_CHECK_RESULT(result)
-            }
-
-            {
-                requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamHidden(cmd);};
-                const auto result = _implAddFunction(function , requestAdamHiddenName);
-                MOX_CHECK_RESULT(result)
-            }
-
-            {
-                requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamOutput(cmd);};
-                const auto result = _implAddFunction(function , requestAdamOutputName);
+                requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdam(cmd);};
+                const auto result = _implAddFunction(function , requestAdamName);
                 MOX_CHECK_RESULT(result)
             }
 
@@ -361,19 +407,11 @@ namespace AI
             outputLayer->annulment(cmd);
         }
 
-        // one pass = the same layer of both nets : every net has its own counters ( the number of the valid samples is its own )
-        [[gnu::hot]] void _implAdamInput(VkCommandBuffer& cmd) noexcept
+        // one step of Adam for all the 3 layers ( JDUGeneral holds the counters : the step and the number of the valid samples )
+        [[gnu::hot]] void _implAdam(VkCommandBuffer& cmd) noexcept
         {
             inputLayer->adamStep(cmd , JDUGeneral.get());
-        }
-
-        [[gnu::hot]] void _implAdamHidden(VkCommandBuffer& cmd) noexcept
-        {
             hiddenLayer->adamStep(cmd , JDUGeneral.get());
-        }
-
-        [[gnu::hot]] void _implAdamOutput(VkCommandBuffer& cmd) noexcept
-        {
             outputLayer->adamStep(cmd , JDUGeneral.get());
         }
 

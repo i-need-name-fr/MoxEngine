@@ -1,0 +1,45 @@
+[stage:compute]
+#include SceneBuffers<<0>>
+#include SceneImages<<1>>
+#include JDU<<2>>
+
+[JDU]
+{
+    StorageBuffer JDUGeneral<<ShaderBoth>>
+    UniformBuffer inputOffsetBuffer<<ShaderRead>>
+    UniformBuffer inputPtrBuffer<<ShaderRead>>
+    StorageBuffer inputWeightBuffer<<ShaderRead>>
+    StorageBuffer inputGradBuffer<<ShaderBoth>>
+    UniformBuffer hiddenOffsetBuffer<<ShaderRead>>
+    UniformBuffer hiddenPtrBuffer<<ShaderRead>>
+    StorageBuffer hiddenWeightBuffer<<ShaderRead>>
+    StorageBuffer hiddenGradBuffer<<ShaderBoth>>
+    UniformBuffer outputOffsetBuffer<<ShaderRead>>
+    UniformBuffer outputPtrBuffer<<ShaderRead>>
+    StorageBuffer outputWeightBuffer<<ShaderRead>>
+    StorageBuffer outputGradBuffer<<ShaderBoth>>
+    StorageImage indirectPool<<CURRENT , ShaderRead>>
+    StorageImage indirectPool<<PREV , ShaderRead>>
+    StorageImage jduHistory<<CURRENT , ShaderBoth>>
+    StorageImage jduHistory<<PREV , ShaderRead>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage positionImage<<PREV , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<PREV , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderRead>>
+    StorageImage indirectImage<<PREV , ShaderRead>>
+    StorageImage indirectDistance<<CURRENT , ShaderRead>>
+    StorageImage depthImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage motionVector<<ShaderRead>>
+    StorageImage indirectFullImage<<ShaderRead>>
+}

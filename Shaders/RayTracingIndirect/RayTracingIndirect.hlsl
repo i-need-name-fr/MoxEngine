@@ -393,6 +393,8 @@ GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDir
 // two pixels in this shader : indirectPixel is a pixel of indirectImage / the reservoirs ( any resolution , see MOX_INDIRECT_DIVISOR_RESOLUTION ) ,
 // directPixel is a pixel of the G buffer ( the full resolution ) . they are never mixed : the sizes are always taken from GetDimensions ( IndirectPixels.hlsl )
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
+#define MOX_JDU_INCLUDED 9
+#include "../../include/AI/JDU/JDU.hlsl"
 
 GeneralObjectInfo infoFromGBuffer(uint2 directPixel){
     GeneralObjectInfo info = (GeneralObjectInfo)0;
@@ -1074,4 +1076,8 @@ void main(uint3 id : SV_DispatchThreadID)
     indirectImage[id.xy] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRGIBuffer[bufferIndex(id.xy , width , height)] = gi;
+
+    // THE TRAINING : the same raw signal and the same distance as in indirectImage / indirectDistance go into the pool of JDU ( one pixel of a block , see writePoolSample ) .
+    // indirectImage is the full resolution in the training , so id.xy == directPixel here
+    AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

@@ -12,6 +12,7 @@
 #include "../moxSourceCluster/VolSource.hpp"
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/BloomSource.hpp"
+#include "../AI/JDU/JDU.hpp"
 // all the passes
 #include "../GeneralPasses/Passes.hpp"
 #include "../moxObject/EntityForge.hpp"
@@ -40,6 +41,7 @@ namespace mox
             Source::pSharcHeap sharc{};
             Source::AI::pNeuralRadianceCache nrc{};
             Source::AI::pNKPD nkpd;
+            Source::AI::pJDU jdu{};
             Source::pBloomSource bloom{};
         } sources;
 
@@ -139,19 +141,29 @@ namespace mox
             ao = nullptr;
             forward = nullptr;
             deferred = nullptr;
+
             nrct = nullptr;
             nrcb = nullptr;
             nrcp1 = nullptr;
             nrcp2 = nullptr;
             nrcp3 = nullptr;
+
             nkpdt = nullptr;
             nkpdb = nullptr;
             nkpdbi = nullptr;
+
+            jdut = nullptr;
+            jdub = nullptr;
+            jdua = nullptr;
+            jdup = nullptr;
+            jdur = nullptr;
+
             nkpdi = nullptr;
             nkpdd = nullptr;
             nkpdp1 = nullptr;
             nkpdp2 = nullptr;
             nkpdp3 = nullptr;
+
             rtI = nullptr;
             ptI = nullptr;
 
@@ -159,6 +171,7 @@ namespace mox
             graph = RenderGraph{};
             recordFunction = {};
             sources.nkpd = nullptr;
+            sources.jdu = nullptr;
             sources.nrc = nullptr;
             step("the sky manager");
             skyManager = nullptr;
@@ -286,6 +299,11 @@ namespace mox
 
                     {
                         sources.nkpd = std::make_shared<Source::AI::NKPD>(context.get());
+                    }
+
+                    {
+                        // the net of the upscale + denoise of the indirect light : the passes of the indirect light write the pool into it ( the training ) , the .mox files do not have conditions , so it always exists
+                        sources.jdu = std::make_shared<Source::AI::JDU>(context.get());
                     }
 
                     {
@@ -454,7 +472,7 @@ namespace mox
                 {
                     SourceCluster* clusters[] = {
                         sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
-                        sources.lights.get() , sources.restir.get() , sources.sharc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.bloom.get()
+                        sources.lights.get() , sources.restir.get() , sources.sharc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get()
                     };
 
                     for(SourceCluster* cluster : clusters)
@@ -699,6 +717,42 @@ namespace mox
                 }
 
                 {
+                    // JDU ( the training only : MOX_JDU_TRAINING_REQUIRED ) : the counters of the step and the backward pass
+                    Passes::JDUTrain::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/JDU/trainingShader";
+                    jdut = std::make_shared<Passes::JDUTrain>(info);
+                }
+
+                {
+                    Passes::JDUBack::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/JDU/backstepShader";
+                    jdub = std::make_shared<Passes::JDUBack>(info);
+                }
+
+                { // apply
+                    Passes::JDUApply::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/JDU/JDUapply";
+                    jdua = std::make_shared<Passes::JDUApply>(info);
+                }
+
+                { // pass
+                    Passes::JDUPass::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/JDU/JDUPass";
+                    jdup = std::make_shared<Passes::JDUPass>(info);
+                }
+
+                { // record
+                    Passes::JDURecord::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/JDU/JDURecord";
+                    jdur = std::make_shared<Passes::JDURecord>(info);
+                }
+
+                {
                     Passes::GUIPass::CreateInfo info{};
                     info.context = ctx;
                     info.path_S = "../Shaders/GUI/GUIPass";
@@ -727,7 +781,7 @@ namespace mox
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdp1.get() , nkpdp2.get() , nkpdp3.get() ,
-                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() ,
+                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
                         volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
@@ -757,7 +811,7 @@ namespace mox
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdp1.get() , nkpdp2.get() , nkpdp3.get() ,
-                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() ,
+                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
                         volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
@@ -1038,6 +1092,13 @@ namespace mox
 
             prevReBLUR = general.ReBLUR;
             prevNKPD = features.NKPD;
+
+#if MOX_JDU_TRAINING_REQUIRED
+            features.NKPD = 1;
+            features.ReBLUR = 0;
+            general.ReBLUR = 0;
+            features.NKPDTrain = 0;
+#endif
         }
 
         void drawSettingsForGeneralData(GeneralInfo &info) noexcept{
@@ -1470,6 +1531,7 @@ namespace mox
             update(cmd);
 
             sources.images->cleanImages(cmd);
+            if(sources.jdu) sources.jdu->cleanImages(cmd);   // the pool and the history of JDU : the first frame only
 
             if(requiredMode == RasterizationRequired){
                 const auto result = graph.executePath(cmd , RasterizationPath);
@@ -1617,6 +1679,13 @@ namespace mox
         Passes::pNKPDApply1 nkpdp1{};
         Passes::pNKPDApply2 nkpdp2{};
         Passes::pNKPDApply3 nkpdp3{};
+
+        Passes::pJDUTrain jdut{};
+        Passes::pJDUBack jdub{};
+
+        Passes::pJDUApply jdua{};
+        Passes::pJDUPass jdup{};
+        Passes::pJDURecord jdur{};
 
         Passes::pGUIPass guiPass{};
 
