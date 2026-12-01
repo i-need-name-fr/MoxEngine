@@ -334,3 +334,17 @@ Fixed sun light not being calculated if the object is under ground
 > since the requirement for Sun affect for direct light is **SkyVisible > 0.0f**
 
 [FIX] fixed by replacing check into a sunAffection being a either 0.0f or 1.0f if it satisfies 2 conditions , that the raw shadow is not 0.0f **OR** that sky is visible 
+
+
+## UPDATE 30.11.26
+Added new denoiser for indirect light
+[PROBLEM]
+> in order to get least amount of noise , the resolution of indirect image should be higher, however
+> it leads to lower FPS , about 19 - 17 ( same as PE2 )
+Denoiser is named as JDU or Joint Denoiser Upscaller. It works as an upscaller for indirect image and as denoiser too
+> such decision was made due to way how to train AI , upscaller requires clean image , otherwise it will scale noise
+> and denoiser will perform better if the resolution is higher , therefore i decided to make a small MLP ( who would guess )
+> but for Upscaller , provides +5% performance based on FPS , now PathTracing has the same amount of FPS as RayTracing
+> To be more specific PathTracing + ReSTIR Surface Scattering + NRC + NKPD + ResTIR PT= RayTracing + ReSTIR GI + NRC + NKPD + ReSTIR Surface Scattering
+
+However JDU still requires to be fixed at some points and trained more. Total time for train is about 1 hour

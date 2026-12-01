@@ -76,9 +76,9 @@ static const float PI = 3.14159265f;
 #define PT_REQUIRED 1
 #define PT_NOT_REQUIRED 0
 
-#define MOX_INDIRECT_DIVISOR_RESOLUTION 1ul
+#define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
 #define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 2ul
-#define MOX_JDU_TRAINING_REQUIRED 1 // 0 if its off , and 1 if its on
+#define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
 
 #define MOX_TRAINING_START 10.0f
 
@@ -87,6 +87,8 @@ static const float PI = 3.14159265f;
 #define MOX_TRAINING_WARMUP_FRAMES 64u  
 
 #define MOX_INDIRECT_JITTER_REQUIRED
+
+#define MOX_AMBIENT_IBL_MULTIPLIER 1.0f
 
 #define SHADING_RATE_1x1 0    // без флагов = 1x1
 #define SHADING_RATE_1x2 1    // Vertical2Pixels

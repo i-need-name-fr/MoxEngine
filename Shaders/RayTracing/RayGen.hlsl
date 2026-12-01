@@ -976,6 +976,7 @@ float2 skyMotionVector(const float3 dir , const uint2 pixel){
 
 float skyVisibilityAt(const float3 P , const float3 N , inout uint seed , out float3 dir)
 {
+    dir = float3(0.0f , 1.0f , 0.0f);   // nothing escaped : a defined direction , not a garbage ( it is multiplied by skyVisibility = 0 , NaN * 0 is NaN )
     const uint sampleCount = features.skyboxSampleCount;
     // no rays : nothing says that the point is covered
     if(sampleCount == 0u) return 1.0f;
@@ -1151,13 +1152,16 @@ void main()
                 totalSpecular += specular * diff * sunNdotL * sunAffect;
             }else sunShadow = 1.0f;
 
-            // if(skyVisibility > 0.0f)
-            // {
-            //     const float3 F0 = lerp(0.04f , info.albedo , info.metallic);
-            //     const float3 kD = (1.0f - F_fresnel(F0 , saturate(dot(info.N , info.V)))) * (1.0f - info.metallic);
-            //     const float3 color = IBL.SampleLevel(txSampler , skyDir , 0).xyz; // otherwise the skybox
-            //     totalDiffuse +=  color * saturate(dot(info.N , skyDir)) * kD * info.albedo;
-            // }
+            // the light of the sky : the direction is the average direction of the rays that have escaped ( skyDir ) , the colour is the sky in this direction , MOX_AMBIENT_IBL_MULTIPLIER ( shaderStructure.h ) is its strength
+            if(skyVisibility > 0.0f)
+            {
+                const float skyNdotL = saturate(dot(skyDir , infoSS.N)) * skyVisibility;
+                float3 skyDiffuse , skySpecular;
+                computeLight(infoSS , skyDir , skyDiffuse , skySpecular);                              // the BRDF : the colour of the sky is not in it
+                const float3 skyColor = IBL.SampleLevel(txSampler , skyDir , 0).xyz * MOX_AMBIENT_IBL_MULTIPLIER;
+                totalDiffuse += skyDiffuse * skyColor * skyNdotL;
+                totalSpecular += skySpecular * skyColor * skyNdotL;
+            }
 
             if(tileLightCount > 0){
 
@@ -1350,15 +1354,16 @@ void main()
                 totalSpecular += specular * diff * sunNdotL * sunShadow * sunAffect;
             }else sunShadow = 1.0f;
 
-            // if(skyVisibility > 0.0f)
-            // {
-            //     const float3 F0 = lerp(0.04f , info.albedo , info.metallic);
-            //     const float3 kD = (1.0f - F_fresnel(F0 , saturate(dot(info.N , info.V)))) * (1.0f - info.metallic);
-            //     const float3 color = IBL.SampleLevel(txSampler , skyDir , 0).xyz; // otherwise the skybox
-            //     totalDiffuse +=  color * saturate(dot(info.N , skyDir)) * kD * info.albedo;
-            // }
+            if(skyVisibility > 0.0f)
+            {
+                const float skyNdotL = saturate(dot(skyDir , info.N)) * skyVisibility;
+                float3 skyDiffuse , skySpecular;
+                computeLight(info , skyDir , skyDiffuse , skySpecular);                              // the BRDF : the colour of the sky is not in it
+                const float3 skyColor = IBL.SampleLevel(txSampler , skyDir , 0).xyz * MOX_AMBIENT_IBL_MULTIPLIER;
+                totalDiffuse += skyDiffuse * skyColor * skyNdotL;
+                totalSpecular += skySpecular * skyColor * skyNdotL;
+            }
 
-            // light here should be chosen by the forward + , not world grid light poses
 
             {
                 // lights
