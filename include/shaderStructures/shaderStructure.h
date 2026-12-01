@@ -77,6 +77,8 @@ static const float PI = 3.14159265f;
 #define PT_NOT_REQUIRED 0
 
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
+#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 2ul
+#define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
 
 #define MOX_TRAINING_START 10.0f
 
@@ -1003,6 +1005,24 @@ namespace AI
         uint32_t BIAS_GRAD_OFFSET;
         uint32_t BIAS_PARAM_INDEX;
     };
+
+    namespace JDU
+    {
+        struct GeneralData
+        {
+    #ifdef __cplusplus
+            uint32_t width;
+            uint32_t height;
+            uint32_t validCount;
+            uint32_t stepCount;
+    #else
+            uint width;
+            uint height;
+            uint validCount;
+            uint stepCount;
+    #endif
+        };
+    }
 
     namespace NRC
     {   
