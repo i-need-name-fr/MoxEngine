@@ -1,0 +1,11 @@
+#include SceneBuffers<<0>>
+#include SceneImages<<1>>
+#include VertexHeap<<2>>
+
+[stage:compute]
+
+[VertexHeap]
+{
+    StorageBuffer slotsBuffer<<ShaderWrite>>
+    StorageBuffer indirectBuffer<<ShaderBoth>>
+}

@@ -316,8 +316,7 @@ Examples
 
 1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
 2. Reservoir ScreenSpace Probes or RSSP , inspired by **Cascade Radiance** combined with **ReSTIR**
-3. Make a AI upscaller for *Indirect Image* which is responsible for *Global Illumination* , since it renders in half resolution
-4. Add sort of optimization for textures with format BC7 or smth like that
+3. Add sort of optimization for textures with format BC7 or smth like that
    
 ## PATCH 29.11.26
 
@@ -337,7 +336,7 @@ Reminder: its 4k resolution and RTX 5090 OC setup
 > we can see such a boost , because hardest part of the render are NKPD and indirect calculation , doesnt matter ResTIR GI or ReSTIR PT
 > Tracing rays is still pretty expensive for GPU
 
-## PATH 30.11.26
+## PATCH 30.11.26
 
 Fixed sun light not being calculated if the object is under ground
 > What does it mean: lets make an example , object is in the box and sun's direction is on angle about 45 degrees
@@ -359,3 +358,7 @@ Denoiser is named as JDU or Joint Denoiser Upscaller. It works as an upscaller f
 > To be more specific PathTracing + ReSTIR Surface Scattering + NRC + NKPD + ResTIR PT= RayTracing + ReSTIR GI + NRC + NKPD + ReSTIR Surface Scattering
 
 However JDU still requires to be fixed at some points and trained more. Total time for train is about 1 hour
+
+## PATCH 03.12.26
+Fixed mesh shading pulling over 20ms
+> problem solved by adding indirect call for meshtasks

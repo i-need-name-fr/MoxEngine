@@ -20,6 +20,7 @@
 #include "Player.hpp"
 #include "PhysicalDevice.hpp"
 #include "LogicalDevice.hpp"
+#include "DeviceFault.hpp"
 #include "SwapChain.hpp"
 #include "vmaAllocator.hpp"
 #include "JobManager.hpp"
@@ -220,6 +221,7 @@ namespace mox{
             loadFunction(instance, getFunctionName("PFN_vkCmdSetAlphaToCoverageEnableEXT"), cmdSetAlphaToCoverageEnableEXT);
             loadFunction(instance, getFunctionName("PFN_vkCmdBindShadersEXT"), cmdBindShadersEXT);
             loadFunction(instance, getFunctionName("PFN_vkCmdDrawMeshTasksEXT"), cmdDrawMeshTasksEXT);
+            loadFunction(instance, getFunctionName("PFN_vkCmdDrawMeshTasksIndirectEXT"), cmdDrawMeshTasksIndirectEXT);
 
             loadFunction(instance, getFunctionName("PFN_vkGetShaderBinaryDataEXT"), getShaderBinaryDataEXT);
             loadFunction(instance, getFunctionName("PFN_vkDestroyShaderEXT"), destroyShaderEXT);
@@ -240,6 +242,7 @@ namespace mox{
             loadFunction(instance, getFunctionName("PFN_vkCmdBeginConditionalRenderingEXT"), cmdBeginConditionalRenderingEXT);
             loadFunction(instance, getFunctionName("PFN_vkCmdEndConditionalRenderingEXT"), cmdEndConditionalRenderingEXT);
             loadFunction(instance, getFunctionName("PFN_vkCmdDrawMeshTasksEXT"), cmdDrawMeshTasksEXT);
+            loadFunction(instance, getFunctionName("PFN_vkCmdDrawMeshTasksIndirectEXT"), cmdDrawMeshTasksIndirectEXT);
 
             loadFunction(instance , getFunctionName("PFN_vkCmdConvertCooperativeVectorMatrixNV") , cmdConvertCooperativeVectorMatrixNV);
             loadFunction(instance , getFunctionName("PFN_vkConvertCooperativeVectorMatrixNV") , convertCooperativeVectorMatrixNV);
@@ -341,7 +344,14 @@ namespace mox{
             uint32_t& id = sc->currentImage;
             // Streamline : the token of this frame ( the index of the frame is the same in all the calls ) , Reflex sleeps , the markers of the simulation
 
-            vkWaitForFences(logicalDevice->device , 1 , &sc->fences[sc->currentImage] , VK_TRUE , UINT64_MAX);
+            {
+                const VkResult waitResult = vkWaitForFences(logicalDevice->device , 1 , &sc->fences[sc->currentImage] , VK_TRUE , UINT64_MAX);
+                if(waitResult == VK_ERROR_DEVICE_LOST)
+                {
+                    DeviceFault::report(logicalDevice->device , waitResult , "the fence of the frame ( processQueueLoop )");
+                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to draw the frame , the device is lost ( see DEVICE FAULT in the log )"});
+                }
+            }
             vkResetFences(logicalDevice->device , 1 , &sc->fences[id]);
             uint32_t nextId;
             acquireNextImageKHR(logicalDevice->device , sc->sc , UINT64_MAX , sc->waitSemaphore[id] , nullptr , &nextId);
@@ -382,6 +392,7 @@ namespace mox{
                 const VkResult result = vkQueueSubmit2(queue , 1 , &submit , sc->fences[id]);
                 stream->marker(sl::PCLMarker::eRenderSubmitEnd);
                 if(result != VK_SUCCESS){
+                    DeviceFault::report(logicalDevice->device , result , "the submit of the frame ( processQueueLoop )");
                     return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to draw the frame , failed to submit , error ID -> {}" , static_cast<int32_t>(result))});
                 }
             }
@@ -401,6 +412,7 @@ namespace mox{
                 const VkResult result = queuePresentKHR(queue , &info);
                 stream->marker(sl::PCLMarker::ePresentEnd);
                 if(result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR && result != VK_ERROR_OUT_OF_DATE_KHR){
+                    DeviceFault::report(logicalDevice->device , result , "the present of the frame ( processQueueLoop )");
                     return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to draw the frame , failed to present , error ID -> {}" , static_cast<int32_t>(result))});
                 }
             }

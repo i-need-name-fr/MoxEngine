@@ -15,9 +15,6 @@ namespace mox{
             det.surface = surface;
             auto details = queueFamilyDetails::queryQueueFamilyDetails(det);
 
-            // family -> how many queues of it are created . the order inside of a family : [ the queues of the engine ( queueCount ) | the queues of StreamForge | the queues of Streamline ]
-            //   graphics family : the engine takes queueCount queues ( also from the present family , the same family in most cases ) , then forgeGraphics for StreamForge , then extraGraphics for SL
-            //   compute only family : forgeCompute for StreamForge first , then extraCompute for SL
             std::map<uint32_t , uint32_t> counts;
             counts[details.graphics.value()] = queueCount + forgeGraphics + extraGraphics;
             counts[details.present.value()] = std::max(counts[details.present.value()] , queueCount);
@@ -190,6 +187,18 @@ namespace mox{
             rayQueryFeature.rayQuery = VK_TRUE;
             rayQueryFeature.pNext    = &rayTracingFeature;
 
+            VkPhysicalDeviceFaultFeaturesEXT faultFeature{};
+            faultFeature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
+            faultFeature.deviceFault = VK_TRUE;
+            faultFeature.deviceFaultVendorBinary = VK_FALSE;
+            faultFeature.pNext = &rayQueryFeature;
+
+            // VK_EXT_device_address_binding_report : the ranges of the addresses go to the debug messenger ( DeviceFault.hpp finds the address of a fault in them )
+            VkPhysicalDeviceAddressBindingReportFeaturesEXT bindingReport{};
+            bindingReport.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT;
+            bindingReport.reportAddressBinding = VK_TRUE;
+            bindingReport.pNext = &faultFeature;
+
             VkPhysicalDeviceFeatures features{};
             features.samplerAnisotropy = VK_TRUE;
             features.fragmentStoresAndAtomics = VK_TRUE;
@@ -203,7 +212,7 @@ namespace mox{
             info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
             info.flags = 0;
             info.pEnabledFeatures= &features;
-            info.pNext = &rayQueryFeature;
+            info.pNext = &bindingReport;
             info.enabledExtensionCount = static_cast<uint32_t>(requiredExt.size());
             info.ppEnabledExtensionNames = requiredExt.data();
             info.pQueueCreateInfos = queues.data();

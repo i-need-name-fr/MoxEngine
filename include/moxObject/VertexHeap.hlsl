@@ -2,6 +2,20 @@
 //  #include "../../include/moxObject/VertexHeap.hlsl"
 #if defined (MOX_VERTEX_HEAP_INCLUDED) && MOX_VERTEX_HEAP_INCLUDED >= 0 && defined(MOX_SHADER_STRUCTURES)
 
+struct VkDrawMeshTasksIndirectCommandEXT
+{
+    uint32_t groupCountX;
+    uint32_t groupCountY;
+    uint32_t groupCountZ;
+};
+
+// one visible meshlet ( the culling writes it into slotsBuffer ) : the same as VisibleMeshlet in VertexHeap.hpp
+struct VisibleMeshlet
+{
+    uint instanceLayoutIndex;
+    uint meshletID;
+};
+
 [[vk::binding(0 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<Vertex> vertices;
 [[vk::binding(1 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<uint> indices;
 [[vk::binding(2 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<LUT> LUT_Buffer;
@@ -13,7 +27,9 @@
 [[vk::binding(8 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<ms::GeometryData> geometryBuffer;
 [[vk::binding(9 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<ms::Meshlet> meshlets;
 [[vk::binding(10 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<ms::MeshletBound> boundBuffer;
-[[vk::binding(11 , MOX_VERTEX_HEAP_INCLUDED)]] RaytracingAccelerationStructure TLAS;
+[[vk::binding(11 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<VkDrawMeshTasksIndirectCommandEXT> indirectBuffer;
+[[vk::binding(12 , MOX_VERTEX_HEAP_INCLUDED)]] RWStructuredBuffer<VisibleMeshlet> slotsBuffer;
+[[vk::binding(13 , MOX_VERTEX_HEAP_INCLUDED)]] RaytracingAccelerationStructure TLAS;
 
 
     #ifdef MOX_TEXTURE_HUB_INCLUDED

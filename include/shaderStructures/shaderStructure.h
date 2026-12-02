@@ -64,21 +64,40 @@ static const float PI = 3.14159265f;
 // the depth of the pipeline of the ray tracing ( the hit , its reflection / GI / shadow ray , the shadow ray of the hit of a reflection : 3 are needed , the rest is a reserve )
 #define MAX_RT_RAY_CAST 8
 #define MAX_LIGHT_SOURCE 200
-// ---------------------------------------------------------------------------
-// Shader binding table layout.
-// These MUST match the order in which the groups are written into the SBT on
-// the C++ side. A wrong index makes TraceRay() dispatch into a shader that
-// expects a different payload type.
-// ---------------------------------------------------------------------------
-// RayTracing pipeline: 3 hit groups, 3 miss shaders
-// the SHADOW hit group is an any hit only ( the bodies of the lamps do not shadow ) : the shadow rays use it as RayContributionToHitGroupIndex
 
 #define PT_REQUIRED 1
 #define PT_NOT_REQUIRED 0
 
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
-#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 2ul
+#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 4ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
+
+#if MOX_JDU_TRAINING_REQUIRED
+    #define MOX_JDU_TRAINING_MOVING_REQUIRED 0
+#endif
+
+#define MOX_JDU_DEBUG 0
+
+/*
+
+#if MOX_JDU_DEBUG
+
+#else
+
+#endif
+
+*/
+
+// 1 : the validation layers of Khronos + the debug messenger ( the checks of every command : the CPU is the slowest part of the frame , the DeviceFault map of the addresses works only with it ) . 0 : off , the real speed
+#define MOX_VALIDATION_REQUIRED 1
+
+// 1 : the time of every pass on the GPU in the log once in a few seconds ( GpuTimers.hpp ) . 0 : no timers
+#define MOX_GPU_TIMERS_REQUIRED 1
+
+// 1 : the tessellation of the meshlets ( LOD 1 .. 4 by the distance , the mesh shader makes up to 192 vertices and 192 triangles , the small meshlets of 32 and 12 are needed ) . 0 : LOD is always 1 , the output of the mesh shader is the size of the meshlet ( 64 and 124 ) : much less memory per group
+#define MOX_TESSELLATION_REQUIRED 0
+
+#define MOX_NKPD_RESOLUTION_DIVISOR 32ul
 
 #define MOX_TRAINING_START 10.0f
 
@@ -87,6 +106,7 @@ static const float PI = 3.14159265f;
 #define MOX_TRAINING_WARMUP_FRAMES 64u  
 
 #define MOX_INDIRECT_JITTER_REQUIRED
+#define MOX_JDU_FORCE_JITTER_REQUIRED 0
 
 #define MOX_AMBIENT_IBL_MULTIPLIER 1.0f
 
@@ -901,14 +921,15 @@ namespace ms
 {
     // general data for meshlets
 
-    // SMALL meshlets for the tessellation : the LOD 4 makes 16 triangles and 15 vertices of every triangle . 12 triangles give 192 triangles and 180 vertices : it fits into the output of the mesh shader ( 192 and 192 , see MESH_OUT_* in meshShader.hlsl ) and into its memory ( 32 KB ) .
-    // meshopt needs the number of the triangles to be a multiple of 4 . before the tessellation it was 124 and 64
+    // the meshlets for the mesh shader : 64 vertices and 124 triangles ( the size that NVIDIA advises ) . the output of the mesh shader is this size : MESH_OUT_* in meshShader.hlsl . meshopt needs the number of the triangles to be a multiple of 4 .
+    // SMALL meshlets ( 32 and 12 ) were made for the tessellation ( MOX_TESSELLATION_REQUIRED ) : the LOD 4 makes 16 triangles and 15 vertices of every triangle , 12 triangles give 192 and 180 . with the tessellation OFF they only make too many groups of the mesh shader
+    // the models have to be loaded again after the change : the meshlets are built at the load
 #ifdef __cplusplus
-    inline static constexpr uint32_t MAX_BOUND_TRIANGLE_COUNT = 12ul;
-    inline static constexpr uint32_t MAX_BOUND_VERTEX_COUNT = 32ul;
+    inline static constexpr uint32_t MAX_BOUND_TRIANGLE_COUNT = 124ul;
+    inline static constexpr uint32_t MAX_BOUND_VERTEX_COUNT = 64ul;
 #else
-    static const uint MAX_BOUND_TRIANGLE_COUNT = 12ul;
-    static const uint MAX_BOUND_VERTEX_COUNT = 32ul;
+    static const uint MAX_BOUND_TRIANGLE_COUNT = 124ul;
+    static const uint MAX_BOUND_VERTEX_COUNT = 64ul;
 #endif
 
     struct GeometryData
@@ -978,7 +999,6 @@ namespace ms
 #define MOX_NRC_HASH_GRID_F 2ul
 #define MOX_NRC_RESOLUTION_DIVISOR 16ul
 
-#define MOX_NKPD_RESOLUTION_DIVISOR 8ul
 namespace AI
 {
     struct Parameter
@@ -1017,12 +1037,40 @@ namespace AI
             uint32_t height;
             uint32_t validCount;
             uint32_t stepCount;
+
+            float loss;           // the sum of the relative MSE of the valid samples of the current window ( the backstep adds it : the float atomic add )
+            uint32_t lossCount;   // how many samples are in the sum
+            float lossReport;     // the mean loss of the LAST full window ( trainingShader makes it every JDU_LOSS_WINDOW steps ) : the CPU only reads it
+            uint32_t lossStep;    // the step of Adam when lossReport was made
+
+            uint32_t catCount[4];         // the samples of the window by the group : 0 = the history is valid ( validUV ) , 1 = there is no history ( disocclusion , out of the screen ) ,
+                                          // 2 = the teacher ( NKPD ) has a long history in this pixel ( sure ) , 3 = it has not ( unsure : its signal is noisy ) . every sample is in one of 0 , 1 and in one of 2 , 3
+            uint32_t catCountReport[4];   // the same for the last full window
     #else
             uint width;
             uint height;
             uint validCount;
             uint stepCount;
+
+            float loss;
+            uint lossCount;
+            float lossReport;
+            uint lossStep;
+
+            uint catCount[4];
+            uint catCountReport[4];
     #endif
+
+            // for the log : the same window and the same samples as the loss
+            float lumSum;         // the sum of the luminance of the ideal ( the scale of the data )
+            float lumReport;      // the mean of it for the last window
+            float baseSum;        // the sum of the loss of the raw cell without the net ( the cell of the pool copied to the pixel ) : what the net has to beat
+            float baseReport;     // the mean of it for the last window
+
+            float catLoss[4];         // the sums of the loss by the group ( see catCount )
+            float catBase[4];         // the sums of the loss of the raw cell by the group
+            float catLossReport[4];   // the means for the last full window
+            float catBaseReport[4];
         };
     }
 
@@ -1090,6 +1138,11 @@ namespace AI
             uint validCount;
             uint stepCount;
     #endif
+
+            float loss;
+            float padding0;
+            float padding1;
+            float padding2;
         };
     }
 
@@ -1109,6 +1162,11 @@ namespace AI
             uint validCount;
             uint stepCount;
     #endif
+
+            float loss;
+            float padding0;
+            float padding1;
+            float padding2;
         };
     }
 }
@@ -1618,15 +1676,42 @@ float LinearizeDepth(float ndcDepth, float near, float far)
     return (near * far) / (far - ndcDepth * (far - near));
 }
 
-static const float2 PoissonDisk[16] = { float2(-0.94201624, -0.39906216), float2( 0.94558609,
-                                         -0.76890725), float2(-0.09418410, -0.92938870),
-                                          float2( 0.34495938, 0.29387760), float2(-0.91588581, 0.45771432),
-                                           float2(-0.81544232, -0.87912464), float2(-0.38277543, 0.27676845),
-                                            float2( 0.97484398, 0.75648379), float2( 0.44323325, -0.97511554),
-                                             float2( 0.53742981, -0.47373420), float2(-0.26496911, -0.41893023),
-                                              float2( 0.79197514, 0.19090188), float2(-0.24188840, 0.99706507),
-                                               float2(-0.81409955, 0.91437590), float2( 0.19984126, 0.78641367),
-                                                float2( 0.14383161, -0.14100790) };
+// the first 16 points are the classic set ( ReBLUR , ReLAX and NKPD use them as before ) , the other 112 : best candidate , min distance 0.15 . 128 : room for the windows of JDU / NKPD bigger than 16
+static const float2 PoissonDisk[128] =
+{
+    float2(-0.94201624 , -0.39906216) , float2( 0.94558609 , -0.76890725) , float2(-0.09418410 , -0.92938870) , float2( 0.34495938 ,  0.29387760) ,
+    float2(-0.91588581 ,  0.45771432) , float2(-0.81544232 , -0.87912464) , float2(-0.38277543 ,  0.27676845) , float2( 0.97484398 ,  0.75648379) ,
+    float2( 0.44323325 , -0.97511554) , float2( 0.53742981 , -0.47373420) , float2(-0.26496911 , -0.41893023) , float2( 0.79197514 ,  0.19090188) ,
+    float2(-0.24188840 ,  0.99706507) , float2(-0.81409955 ,  0.91437590) , float2( 0.19984126 ,  0.78641367) , float2( 0.14383161 , -0.14100790) ,
+    float2(-0.76995030 ,  0.03334056) , float2( 0.99145847 , -0.25728352) , float2( 0.58503672 ,  0.63571208) , float2(-0.50198370 ,  0.66126889) ,
+    float2( 0.14528056 , -0.59877792) , float2(-0.02610386 ,  0.47886495) , float2( 0.54969885 , -0.10319117) , float2(-0.61109255 , -0.55852042) ,
+    float2(-0.23530751 , -0.05382868) , float2(-0.45488795 , -0.98754770) , float2( 0.67356179 ,  0.97663236) , float2( 0.04699267 ,  0.16487539) ,
+    float2(-0.54601090 , -0.20740433) , float2(-0.34627210 , -0.71158125) , float2( 0.73906057 , -0.99213868) , float2( 0.99974939 ,  0.44842058) ,
+    float2(-0.18433001 ,  0.72159239) , float2( 0.82249761 , -0.49318129) , float2(-0.52955124 ,  0.97549420) , float2(-0.66385475 ,  0.33076140) ,
+    float2( 0.39659641 ,  0.99416633) , float2(-0.99132694 , -0.12597534) , float2( 0.60191467 , -0.74237843) , float2( 0.18158003 , -0.88441169) ,
+    float2(-0.00155701 , -0.36871201) , float2(-0.99476043 , -0.66884060) , float2(-0.99786852 ,  0.72707015) , float2( 0.60368971 ,  0.37134172) ,
+    float2( 0.28221884 , -0.38002132) , float2(-0.99922247 ,  0.17292685) , float2( 0.02335064 ,  0.99428919) , float2( 0.80935777 , -0.07360393) ,
+    float2(-0.50472818 ,  0.05249048) , float2( 0.31073044 ,  0.55199417) , float2(-0.09742415 , -0.67166376) , float2( 0.31797671 ,  0.03762778) ,
+    float2( 0.98316466 ,  0.99436598) , float2(-0.76069015 ,  0.67950420) , float2( 0.37709636 , -0.64738250) , float2(-0.30354930 ,  0.51698530) ,
+    float2(-0.78606637 , -0.22401915) , float2( 0.56912943 ,  0.13280991) , float2( 0.71759809 , -0.28495077) , float2(-0.58918849 , -0.79257541) ,
+    float2( 0.99865875 ,  0.07149182) , float2(-0.15334317 ,  0.29190502) , float2( 0.81947308 ,  0.58925667) , float2( 0.99634859 , -0.98608562) ,
+    float2(-0.36444811 ,  0.82756924) , float2( 0.34659874 , -0.17068750) , float2( 0.42782443 ,  0.79088930) , float2(-0.98927868 , -0.99284448) ,
+    float2(-0.47559889 , -0.40327855) , float2( 0.15342287 ,  0.36656272) , float2( 0.76335541 ,  0.78998655) , float2( 0.01531968 ,  0.67931681) ,
+    float2(-0.06303970 , -0.16892793) , float2(-0.81578914 , -0.58365299) , float2(-0.34714832 , -0.21934923) , float2(-0.49138759 ,  0.46363293) ,
+    float2(-0.64983600 , -0.99805248) , float2( 0.79275968 ,  0.37803383) , float2(-0.98569133 ,  0.99738808) , float2( 0.99819848 , -0.56446171) ,
+    float2(-0.28524955 , -0.89855907) , float2(-0.73426677 , -0.40731754) , float2(-0.81684548 ,  0.21678378) , float2(-0.25887810 ,  0.13610682) ,
+    float2(-0.62944746 ,  0.81731290) , float2( 0.96514070 ,  0.25637156) , float2( 0.21104778 ,  0.99162452) , float2( 0.49903432 , -0.28487099) ,
+    float2( 0.78715459 , -0.67938997) , float2(-0.07164101 ,  0.02461096) , float2(-0.67973708 ,  0.51226363) , float2( 0.06176790 , -0.75649214) ,
+    float2( 0.47797385 ,  0.49917840) , float2( 0.13810297 ,  0.55550573) , float2(-0.64383103 ,  0.15130950) , float2(-0.09730829 ,  0.87124456) ,
+    float2( 0.34721925 , -0.82922128) , float2( 0.21654582 ,  0.17319825) , float2(-0.37772964 , -0.55078759) , float2( 0.59648491 ,  0.80158472) ,
+    float2(-0.11395660 , -0.50308510) , float2( 0.11577093 ,  0.01952345) , float2( 0.79563922 , -0.84240845) , float2( 0.06113533 , -0.99939875) ,
+    float2(-0.62872453 , -0.06281241) , float2( 0.97240365 , -0.09944579) , float2(-0.99281386 , -0.82770353) , float2( 0.95933631 , -0.41171918) ,
+    float2( 0.59408654 , -0.90882590) , float2(-0.93086527 ,  0.02611991) , float2(-0.17392117 , -0.28328076) , float2(-0.74172055 , -0.73483902) ,
+    float2( 0.67427117 ,  0.01073617) , float2( 0.83258347 ,  0.95241592) , float2( 0.67713169 , -0.55895587) , float2(-0.42056345 , -0.08185404) ,
+    float2( 0.13731708 , -0.44080542) , float2( 0.00256287 ,  0.32002156) , float2( 0.68309658 ,  0.50457329) , float2(-0.33950362 ,  0.66463710) ,
+    float2( 0.22184309 , -0.73274040) , float2(-0.23454298 , -0.60355922) , float2( 0.05400347 ,  0.83651108) , float2(-0.68284558 ,  0.99240639) ,
+    float2(-0.15046783 ,  0.57242242) , float2( 0.38877478 , -0.49752885) , float2( 0.29266822 , -0.99983401) , float2(-0.99860229 ,  0.32401897)
+};
 
 #endif
 

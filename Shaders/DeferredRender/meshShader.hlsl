@@ -55,13 +55,20 @@ static const uint TASK_GROUP_SIZE = 32;
 // the size of the OUTPUT of the mesh shader ( the arrays of the vertices , the indices and the primitives , sClip ) . it is NOT the size of the meshlet ( ms::MAX_BOUND_* is for building of the meshlets in Entity ) :
 // the tessellation makes more vertices and triangles than the meshlet has . LOD 4 of a meshlet of 12 triangles : 12 * 15 = 180 vertices , 12 * 16 = 192 triangles .
 // 192 vertices * ~128 bytes + 192 primitives stay under the 32 KB of the output ( maxMeshOutputMemorySize )
+#if MOX_TESSELLATION_REQUIRED
 static const uint MESH_OUT_VERTICES = 192;
 static const uint MESH_OUT_PRIMITIVES = 192;
+#else
+// without the tessellation the output is exactly the meshlet : the memory of the group is the memory that it needs ( before it was 192 for every meshlet , even for 12 vertices )
+static const uint MESH_OUT_VERTICES = ms::MAX_BOUND_VERTEX_COUNT;
+static const uint MESH_OUT_PRIMITIVES = ms::MAX_BOUND_TRIANGLE_COUNT;
+#endif
 
+// the same as in taskShader.hlsl : the data of EVERY meshlet of the group
 struct Payload
 {
-    uint layoutIndex;
-    uint32_t LOD;
+    uint layoutIndex[TASK_GROUP_SIZE];
+    uint32_t LOD[TASK_GROUP_SIZE];
     uint meshletID[TASK_GROUP_SIZE];
 };
 
@@ -194,9 +201,6 @@ void displacedFrame(const float3 position , const float amplitude , const float3
     outBitangent = cross(outNormal , outTangent) * handedness;
 }
 
-// add Tesselation
-// will be only 4 levels and hardcoded 
-// the dislocation of position will be based of roughness
 uint vIndex(uint i , uint j , uint n) { return i * (n + 1) - (i * (i - 1)) / 2 + j; }
 
 [shader("mesh")]
@@ -208,25 +212,24 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
     {   
         initNoise(uint2(id.xy)  , generalBuffer.frameIndex);
 
+        const uint layoutIndex = load.layoutIndex[gid];
+        const uint32_t LOD = load.LOD[gid];
         const ms::Meshlet m = meshlets[load.meshletID[gid]];
 
-        // Entity.hpp : m.indexCount = meshopt triangle_count , the NUMBER OF THE TRIANGLES ( not of the indices )
         uint32_t T = m.indexCount;
-        // triangle count in this stage contains how much traingles does the meshlet has
-        // LOD 1 : the meshlet as it is ( its own vertices are shared by the triangles ) . LOD > 1 : every triangle makes its own pack of vertices and triangles
-        const uint vCount = (load.LOD == 1) ? m.vertexCount : T * verticesPerTriangle(load.LOD);
-        const uint pCount = T * trianglesPerTriangle(load.LOD);
+        const uint vCount = (LOD == 1) ? m.vertexCount : T * verticesPerTriangle(LOD);
+        const uint pCount = T * trianglesPerTriangle(LOD);
 
         SetMeshOutputCounts(vCount, pCount);
-        const MeshData mesh = meshBuffer[instanceLayoutBuffer[load.layoutIndex].meshDataIndex];
-        if(load.LOD == 1)
+        const MeshData mesh = meshBuffer[instanceLayoutBuffer[layoutIndex].meshDataIndex];
+        if(LOD == 1)
         {
             if(gtid < m.vertexCount)
             {
                 // now we process each vertex of the meshlet
                 VsInput input = (VsInput)0;
                 const Vertex v = vertices[mVertices[m.firstVertex + gtid] + mesh.firstVertex];
-                const float roughness  = calcRoughness(load.layoutIndex , v.UV , 0.0f);
+                const float roughness  = calcRoughness(layoutIndex , v.UV , 0.0f);
                 const float4x4 displacementModel = instanceBuffer[mesh.instanceIndex];
                 const float displacementScale = max(length(float3(displacementModel[0][0] , displacementModel[1][0] , displacementModel[2][0])) ,
                                                     max(length(float3(displacementModel[0][1] , displacementModel[1][1] , displacementModel[2][1])) ,
@@ -241,7 +244,7 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
                 input.bitangent = v.bitangent;
                 input.tangent = v.tangent;
                 input.uv = v.UV;
-                const VsOutput processed = processVertex(load.layoutIndex , input);
+                const VsOutput processed = processVertex(layoutIndex , input);
                 output[gtid] = processed;
                 sClip[gtid] = processed.clipPos;
             }
@@ -257,6 +260,7 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
                 
             }
         }
+#if MOX_TESSELLATION_REQUIRED
         else
         {
             if(gtid < m.indexCount)
@@ -271,11 +275,11 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
                     inputVertices[k] = vertices[mVertices[m.firstVertex + localIndex] + mesh.firstVertex];
                 }
 
-                const uint verticesCount = verticesPerTriangle(load.LOD);
+                const uint verticesCount = verticesPerTriangle(LOD);
                 uint32_t slot = 0;
-                const uint trianglesCount = trianglesPerTriangle(load.LOD);   // n²
+                const uint trianglesCount = trianglesPerTriangle(LOD);   // n²
                 const uint pBase = gtid * trianglesCount;     
-                const float n = float(load.LOD);
+                const float n = float(LOD);
 
                 // the amplitude is set in the WORLD units ( a part of the radius of the box , it is in the world space ) , but the displacement is made in the space of the model : divide by the scale of the instance
                 const float4x4 displacementModel = instanceBuffer[mesh.instanceIndex];
@@ -300,7 +304,7 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
                         v.bitangent = normalize(inputVertices[0].bitangent * wA + inputVertices[1].bitangent * wB + inputVertices[2].bitangent * wC);
                         v.UV = inputVertices[0].UV * wA + inputVertices[1].UV * wB + inputVertices[2].UV * wC;
 
-                        const float roughness  = calcRoughness(load.layoutIndex , v.UV , 0.0f);
+                        const float roughness  = calcRoughness(layoutIndex , v.UV , 0.0f);
 
                         const float amplitude = roughness * displacementWorld;
                         const float offset = displacementHeight(v.position);   // -1 .. 1 , depends only on the position
@@ -309,14 +313,14 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
                         input.position = v.position + v.normal * (offset * amplitude);
                         displacedFrame(v.position , amplitude , v.normal , v.tangent , v.bitangent , input.normal , input.tangent , input.bitangent);
                         input.uv = v.UV;
-                        const VsOutput processed = processVertex(load.layoutIndex , input);
+                        const VsOutput processed = processVertex(layoutIndex , input);
                         output[gtid * verticesCount + slot] = processed;
                         sClip[gtid * verticesCount + slot] = processed.clipPos;
                         slot++;
                     }
                 }
 
-                const uint N = load.LOD;
+                const uint N = LOD;
                 const uint vBase = gtid * verticesCount;
                 uint tria = 0;
                 [loop]
@@ -343,6 +347,7 @@ void main(uint3 id : SV_DispatchThreadID , uint gtid : SV_GroupThreadID, uint gi
                 }
             }
         }
+#endif
     }
     // 
 }

@@ -30,6 +30,13 @@ namespace mox
     };
 
     #define MOX_MAX_INSTANCE_COUNT 9999ul
+
+    // one visible meshlet : the culling pass ( indirectPass.hlsl ) writes it into slotsBuffer , the task / mesh shader reads it by the group of the indirect draw
+    struct VisibleMeshlet
+    {
+        std::uint32_t instanceLayoutIndex;   // the index in instanceLayoutBuffer
+        std::uint32_t meshletID;             // the index in meshlets / boundBuffer ( the offset of the geometry is already in it )
+    };
     
 namespace Source
 {
@@ -51,6 +58,13 @@ namespace Source
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false> meshletIndexBuffer{nullptr};
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false> meshletBoundBuffer{nullptr};
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false> geometryBuffer{nullptr};
+        // 3 commands of VkDrawMeshTasksIndirectCommandEXT :
+        //   [ 0 ] the DRAW : { the groups of the task shader = ceil( visible / TASK_GROUP_SIZE ) , 1 , 1 } , vkCmdDrawMeshTasksIndirectEXT reads it
+        //   [ 1 ] the COUNT : groupCountX = how many meshlets are in slotsBuffer ( the culling adds into it , the task shader reads it ) , groupCountY = how many groups of the culling have finished ( the last one makes [ 0 ] from the count ) , groupCountZ = the visible instances
+        //   [ 2 ] the REPORT for the CPU : the last group of the culling writes it every frame , annulmentIndirect does NOT touch it : X = the visible meshlets , Y = the visible instances , Z = the meshlets that did not fit ( an overflow )
+        inline static Buffer::pDeviceReadableBuffer indirectBuffer{};
+        inline static Buffer::pDeviceReadableBuffer slotsBuffer{};      // the list of the visible meshlets ( VisibleMeshlet ) : the culling writes into the slot that InterlockedAdd of the counter gives
+        inline static std::uint32_t slotsCapacity = 0;                  // how many VisibleMeshlet slotsBuffer holds : the culling must not write more
         inline static pTLAS2 tlas{nullptr};
 
         inline static std::vector<pBLAS2> blases{};
@@ -140,6 +154,8 @@ namespace Source
                 MeshBuffer = _implCreateDynamic<MeshData>(dynamicUsage);
                 instanceBuffer = _implCreateDynamic<glm::mat4>(dynamicUsage);
                 LUT_buffer = _implCreateDynamic<LUT>(dynamicUsage);
+                indirectBuffer = _implCreateIndirect();
+                slotsBuffer = _implCreateSlots();
 
                 _implRecord(LUT_buffer , luts);
                 _implRecord(MeshBuffer , meshs);
@@ -185,6 +201,45 @@ namespace Source
             allowToRecord = false;
 
             return {};
+        }
+
+        inline static void annulmentIndirect(VkCommandBuffer& cmd) noexcept
+        {
+            std::lock_guard<std::recursive_mutex> guard(heapMutex);
+            if(!cmd || !indirectBuffer) return;
+
+            std::array<VkDrawMeshTasksIndirectCommandEXT , 2> commands{{{0u , 1u , 1u} , {0u , 0u , 0u}}};   // [ 0 ] the draw , [ 1 ] the count ( X ) and the finished groups ( Y ) : both 0
+            indirectBuffer->updateBufferCmd(cmd , std::span<VkDrawMeshTasksIndirectCommandEXT>(commands) , VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT , VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+        }
+
+        struct VisibleStats
+        {
+            std::uint32_t meshlets;     // the visible meshlets ( they are drawn )
+            std::uint32_t instances;    // the visible instances
+            std::uint32_t overflow;     // the meshlets that did not fit into slotsBuffer : > 0 is a bug of the size
+            std::uint32_t capacity;     // the slots : the meshlets of ALL the instances together
+            std::uint32_t layouts;      // the instances of the layout
+        };
+
+        MOX_NO_DISCARD inline static VisibleStats getVisibleStats() noexcept
+        {
+            std::lock_guard<std::recursive_mutex> guard(heapMutex);
+            VisibleStats stats{};
+            stats.capacity = slotsCapacity;
+            stats.layouts = static_cast<std::uint32_t>(instanceLayout.size());
+            if(!indirectBuffer) return stats;
+            const auto commands = indirectBuffer->getBuffetData<VkDrawMeshTasksIndirectCommandEXT>(3);
+            stats.meshlets = commands[2].groupCountX;
+            stats.instances = commands[2].groupCountY;
+            stats.overflow = commands[2].groupCountZ;
+            return stats;
+        }
+
+        // the number of the slots of slotsBuffer : the culling pass gets it as a limit ( a push constant ) , a write beyond it is not allowed
+        MOX_NO_DISCARD inline static std::uint32_t getSlotsCapacity() noexcept
+        {
+            std::lock_guard<std::recursive_mutex> guard(heapMutex);
+            return slotsCapacity;
         }
 
         inline static void Update(VkCommandBuffer& cmd) noexcept
@@ -237,6 +292,9 @@ namespace Source
             meshletVertexBuffer = nullptr;
             meshletIndexBuffer=  nullptr;
             geometryBuffer = nullptr;
+            indirectBuffer = nullptr;
+            slotsBuffer = nullptr;
+            slotsCapacity = 0;
         }
 
         MOX_NO_DISCARD inline static uint32_t getMaxGeometry() noexcept
@@ -253,6 +311,8 @@ namespace Source
     protected:
 
         // getOffset , vertex , indices , meshet .... 
+        const std::filesystem::path currentDir = std::filesystem::path(std::source_location::current().file_name()).parent_path();
+
 
         inline static uint32_t vertexOffset() noexcept
         {
@@ -524,6 +584,41 @@ namespace Source
             return std::make_shared<Buffer::GeneralBuffer2<Buffer::BufferType::Device , false>>(info , Buffer::translateToSpan(data));
         }
 
+        // ONE command for the indirect draw : INDIRECT_BUFFER_BIT is what lets vkCmdDrawMeshTasksIndirectEXT read it
+        inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , true> _implCreateIndirect()
+        {
+            Buffer::GeneralBuffer2<Buffer::BufferType::Device , true>::CreateInfo info{};
+            info.context = context;
+            info.size = sizeof(VkDrawMeshTasksIndirectCommandEXT) * 3;
+            info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+
+            // the start state is valid : 0 groups ( the draw that reads an unwritten buffer could have any number of groups ) . every frame annulmentIndirect does the same
+            std::array<VkDrawMeshTasksIndirectCommandEXT , 3> start{{{0u , 1u , 1u} , {0u , 0u , 0u} , {0u , 0u , 0u}}};
+            return std::make_shared<Buffer::GeneralBuffer2<Buffer::BufferType::Device , true>>(info , static_cast<void*>(start.data()));
+        }
+
+        // the list of the visible meshlets : it can not be more than the meshlets of ALL the instances together ( every instance of the layout has the meshlets of its geometry ) . the exact upper bound of the scene
+        inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , true> _implCreateSlots()
+        {
+            std::uint64_t total = 0;
+            for(const auto& layout : instanceLayout)
+            {
+                if(layout.meshDataIndex >= meshs.size()) continue;
+                const std::uint32_t geometryIndex = meshs[layout.meshDataIndex].geometryIndex;
+                if(geometryIndex >= geometries.size()) continue;
+                total += geometries[geometryIndex].meshletCount;
+            }
+            slotsCapacity = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>(total , 1ull) , std::numeric_limits<std::uint32_t>::max()));
+
+            Buffer::GeneralBuffer2<Buffer::BufferType::Device , true>::CreateInfo info{};
+            info.context = context;
+            info.size = static_cast<VkDeviceSize>(sizeof(VisibleMeshlet)) * slotsCapacity;
+            info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
+            engineLogger(ErrorDataType{MOX_ERROR_TYPE_NONE , std::format("VertexHeap : slotsBuffer holds {} visible meshlets , {} bytes" , slotsCapacity , info.size)});
+            return std::make_shared<Buffer::GeneralBuffer2<Buffer::BufferType::Device , true>>(info);
+        }
+
         template<typename T>
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , true> _implCreateDynamic(const VkBufferUsageFlags usage)
         {
@@ -558,7 +653,7 @@ namespace Source
                     const char* name;
                 };
 
-                const std::array<Slot , 11> slots = {{
+                const std::array<Slot , 13> slots = {{
                     {vertexBuffer.get() , "vertices"},              // 0
                     {indicesBuffer.get() , "indices"},              // 1
                     {LUT_buffer.get() , "LUT_Buffer"},              // 2
@@ -569,7 +664,9 @@ namespace Source
                     {meshletIndexBuffer.get() , "mIndices"},        // 7
                     {geometryBuffer.get() , "geometryBuffer"},      // 8
                     {meshletBuffer.get() , "meshlets"},             // 9
-                    {meshletBoundBuffer.get() , "boundBuffer"}      // 10
+                    {meshletBoundBuffer.get() , "boundBuffer"},      // 10
+                    {indirectBuffer.get() , "indirectBuffer"},      // 11
+                    {slotsBuffer.get() , "slotsBuffer"}            // 12
                 }};
 
                 for(const auto& slot : slots)
@@ -580,7 +677,7 @@ namespace Source
                     }
                 }
 
-                // the TLAS is the binding after the last buffer ( 11 in VertexHeap.hlsl )
+                // the TLAS is the binding after the last buffer ( 13 in VertexHeap.hlsl )
                 constexpr uint32_t tlasBinding = static_cast<uint32_t>(std::tuple_size_v<decltype(slots)>);
 
                 if(!tlas || !tlas->pAS)

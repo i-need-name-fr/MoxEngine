@@ -11,6 +11,7 @@ typedef Coop<272> Coop272;   // the input of NKPD : 16 neighbours x 16 features 
 typedef Coop<128> Coop128;
 typedef Coop<256> Coop256;   // the input of NKPD : 16 neighbours x 16 features
 typedef Coop<176> Coop176;   // the input of NKPD : 16 neighbours x 11 features
+typedef Coop<48> Coop48;     // the output of JDU : 36 weights ( the window 6 x 6 ) + 12 unused ( the size has to be a multiple of 16 )
 typedef Coop<192> Coop192;   // the input of NKPD : 16 neighbours x 12 features
 
 static const uint ATOMIC_SCOPE_DEVICE = 1u;          // the memory scope : the whole device ( 2 : the workgroup , 3 : the subgroup )
@@ -147,6 +148,13 @@ Coop192 construct192(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 ,
                     float16_t a160 , float16_t a161 , float16_t a162 , float16_t a163 , float16_t a164 , float16_t a165 , float16_t a166 , float16_t a167 , float16_t a168 , float16_t a169 , float16_t a170 , float16_t a171 , float16_t a172 , float16_t a173 , float16_t a174 , float16_t a175 ,
                     float16_t a176 , float16_t a177 , float16_t a178 , float16_t a179 , float16_t a180 , float16_t a181 , float16_t a182 , float16_t a183 , float16_t a184 , float16_t a185 , float16_t a186 , float16_t a187 , float16_t a188 , float16_t a189 , float16_t a190 , float16_t a191);
 
+[[vk::ext_capability(5394)]]
+[[vk::ext_extension("SPV_NV_cooperative_vector")]]
+[[vk::ext_instruction(80)]]
+Coop48 construct48(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , float16_t a4 , float16_t a5 , float16_t a6 , float16_t a7 , float16_t a8 , float16_t a9 , float16_t a10 , float16_t a11 , float16_t a12 , float16_t a13 , float16_t a14 , float16_t a15 ,
+                   float16_t a16 , float16_t a17 , float16_t a18 , float16_t a19 , float16_t a20 , float16_t a21 , float16_t a22 , float16_t a23 , float16_t a24 , float16_t a25 , float16_t a26 , float16_t a27 , float16_t a28 , float16_t a29 , float16_t a30 , float16_t a31 ,
+                   float16_t a32 , float16_t a33 , float16_t a34 , float16_t a35 , float16_t a36 , float16_t a37 , float16_t a38 , float16_t a39 , float16_t a40 , float16_t a41 , float16_t a42 , float16_t a43 , float16_t a44 , float16_t a45 , float16_t a46 , float16_t a47);
+
 // one component with the number written in the code ( OpCompositeExtract ) : the index is a literal , it cannot be a variable
 template<typename V>
 [[vk::ext_instruction(81)]]
@@ -272,6 +280,11 @@ Coop192 splat192(const float16_t v)
     return construct192(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
 }
 
+Coop48 splat48(const float16_t v)
+{
+    return construct48(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
+}
+
 static const float16_t FP16_SAFE_LIMIT = float16_t(30000.0f);
 
 Coop64 clampFinite(Coop64 z)
@@ -292,6 +305,11 @@ Coop128 clampFinite(Coop128 z)
 Coop192 clampFinite(Coop192 z)
 {
     return clamp<Coop192>(z , splat192(-FP16_SAFE_LIMIT) , splat192(FP16_SAFE_LIMIT));
+}
+
+Coop48 clampFinite(Coop48 z)
+{
+    return clamp<Coop48>(z , splat48(-FP16_SAFE_LIMIT) , splat48(FP16_SAFE_LIMIT));
 }
 
 Coop16 clampFinite(Coop16 z)

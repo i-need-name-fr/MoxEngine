@@ -97,6 +97,12 @@ namespace mox
                               << " , presented last second = " << state.numFramesActuallyPresented
                               << " , max generated = " << state.numFramesToGenerateMax
                               << " , vsync support = " << (state.bIsVsyncSupportAvailable == sl::Boolean::eTrue) << "\n";
+                    if(timeInt % 10 == 0)
+                    {
+                        #if MOX_JDU_TRAINING_REQUIRED
+                            sources.jdu->logLoss();
+                        #endif
+                    }
                 }
             }
         }
@@ -120,6 +126,7 @@ namespace mox
             }
 
             step("the passes");
+            mindirect = nullptr;
             guiPass = nullptr;
             rt = nullptr;
             pt = nullptr;
@@ -169,6 +176,9 @@ namespace mox
 
             step("the graph");
             graph = RenderGraph{};
+#if MOX_GPU_TIMERS_REQUIRED
+            gpuTimers.reset();   // the query pool : the device is alive still , the GPU is idle
+#endif
             recordFunction = {};
             sources.nkpd = nullptr;
             sources.jdu = nullptr;
@@ -340,24 +350,31 @@ namespace mox
         MOX_NO_DISCARD ErrorDataOutput<void> createModels() noexcept
         {
 
-            {
-                Model3::CreateInfo info{};
-                info.color = glm::vec3(0.0f);
-                info.modelPath = "../models/IntelSponza/Main/NewSponza_Main_glTF_003.gltf";
-                info.metallic = 0.0f;
-                info.roughness = 1.0f;
-                info.skipBlend = true;
-                info.randomSSS = true;
-                // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
-                // info.skipNodes = {"exterior"};
-                // models[0]->setMatrix(intelSponzaMatrix() , 0);
-                utils::ForgeBluePrint print{};
-                print.mInfo = info;
-                print.name = "sponza";
-                print.type = utils::moxBluePrintModel3;
-                print.eInfo = {};
-                eForge->addBluePrint(print);
-            }
+
+        #if MOX_JDU_DEBUG
+        #else
+        {
+            Model3::CreateInfo info{};
+            info.color = glm::vec3(0.0f);
+            info.modelPath = "../models/IntelSponza/Main/NewSponza_Main_glTF_003.gltf";
+            info.metallic = 0.0f;
+            info.roughness = 1.0f;
+            info.skipBlend = true;
+            info.randomSSS = true;
+            // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
+            // info.skipNodes = {"exterior"};
+            // models[0]->setMatrix(intelSponzaMatrix() , 0);
+            utils::ForgeBluePrint print{};
+            print.mInfo = info;
+            print.name = "sponza";
+            print.type = utils::moxBluePrintModel3;
+            print.eInfo = {};
+            eForge->addBluePrint(print);
+        }
+        #endif
+
+
+
 
 
             // {
@@ -404,8 +421,10 @@ namespace mox
             glm::mat4 model(1.0f);
             model = glm::translate(model , glm::vec3(100.0f ,10.0f, 0.0f));
             model = glm::scale(model , glm::vec3(3.0f));
-
+            #if MOX_JDU_DEBUG
+            #else
             eForge->setMatrixM("sponza" , intelSponzaMatrix() , 0);
+            #endif
             // eForge->setMatrixM("SanMiguel" , model , 0);
 
             eForge->setMatrixM("curtains" , intelSponzaMatrix() , 0);
@@ -534,6 +553,13 @@ namespace mox
                     info.directory = "../Shaders/PathTracing/";
                     info.moxName = "pathTracing";
                     pt = std::make_shared<Passes::PathTracing>(info);
+                }
+
+                {
+                    Passes::mIndirectPass::CreateInfo info{};
+                    info.context = context.get();
+                    info.path_S = "../Shaders/DeferredRender/indirectPass";
+                    mindirect = std::make_shared<Passes::mIndirectPass>(info);
                 }
 
                 {
@@ -776,7 +802,7 @@ namespace mox
                 
                 {
                     NodePass* order[] = {
-                        deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
@@ -807,7 +833,7 @@ namespace mox
 
                 {
                     NodePass* order[] = {
-                        deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdp1.get() , nkpdp2.get() , nkpdp3.get() ,
@@ -836,6 +862,13 @@ namespace mox
 
         void update(VkCommandBuffer& cmd)
         {
+
+            #if MOX_JDU_TRAINING_REQUIRED && defined(MOX_JDU_TRAINING_MOVING_REQUIRED) && MOX_JDU_TRAINING_MOVING_REQUIRED 
+
+                context->user->position = glm::mix(glm::vec3(-17.1 , 30.9 , 10) , glm::vec3(-17.1 , 30.9 , -10) , std::pow(glm::cos(glm::radians(glfwGetTime() * 10.0f)) , 2));
+
+            #endif
+
             GeneralFeatures& features = featureSettings;
             // features : R did nothing
             features.currentMode = context->user->currentMode;
@@ -1514,6 +1547,11 @@ namespace mox
             engineLogger(result);
         }
 
+#if MOX_GPU_TIMERS_REQUIRED
+        // the time of the passes on the GPU ( GpuTimers.hpp ) : it is made at the first frame ( the context is ready ) , the graph only keeps the pointer
+        std::unique_ptr<GpuTimers> gpuTimers{};
+#endif
+
         void recordCmd(VkCommandBuffer& cmd , const uint32_t index) noexcept{
             {
                 VkCommandBufferBeginInfo info{};
@@ -1529,6 +1567,27 @@ namespace mox
                 }
             }
             update(cmd);
+
+#if MOX_GPU_TIMERS_REQUIRED
+            if(!gpuTimers)
+            {
+                GpuTimers::CreateInfo timersInfo{};
+                timersInfo.device = context->logicalDevice->device;
+                timersInfo.physicalDevice = context->physicalDevice->device;
+                timersInfo.slots = static_cast<uint32_t>(context->sc->frames_in_flight);
+                gpuTimers = std::make_unique<GpuTimers>(timersInfo);
+                graph.setTimers(gpuTimers.get());
+                gpuTimers->setExtra([]() -> std::string
+                {
+                    const auto stats = Source::VertexHeap::getVisibleStats();
+                    const double share = stats.capacity ? 100.0 * static_cast<double>(stats.meshlets) / static_cast<double>(stats.capacity) : 0.0;
+                    std::string text = std::format("visible meshlets {} of {} ( {:.1f}% ) , instances {} of {}" , stats.meshlets , stats.capacity , share , stats.instances , stats.layouts);
+                    if(stats.overflow > 0) text += std::format(" , OVERFLOW of the slots {}" , stats.overflow);
+                    return text;
+                });
+            }
+            gpuTimers->beginFrame(cmd , index);
+#endif
 
             sources.images->cleanImages(cmd);
             if(sources.jdu) sources.jdu->cleanImages(cmd);   // the pool and the history of JDU : the first frame only
@@ -1630,6 +1689,10 @@ namespace mox
                 vkCmdPipelineBarrier2(cmd , &info);
             }
 
+#if MOX_GPU_TIMERS_REQUIRED
+            gpuTimers->endFrame(cmd);
+#endif
+
             const auto result = vkEndCommandBuffer(cmd);
         }
 
@@ -1638,6 +1701,7 @@ namespace mox
         utils::pEntityForge eForge{};
         utils::pSkyManager skyManager{};
 
+        Passes::pmIndirectPass mindirect{};
         Passes::pmDeferredPass deferred{};
         Passes::pForwardPlus forward{};
         Passes::pAmbientOcclusion ao{};

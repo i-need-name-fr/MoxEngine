@@ -11,6 +11,8 @@
 #include <iostream>
 #include <vector>
 #include "../../logger/logger.hpp"
+#include "DeviceFault.hpp"
+#include "../../shaderStructures/shaderStructure.h"   // MOX_VALIDATION_REQUIRED
 #include <utility>
 
 // BEFORE StreamlineContext.hpp : that header includes this one back , and has to see these pointers
@@ -19,10 +21,11 @@
 
 namespace mox{
 
-    #ifdef NDEBUG
-        const bool enableValidations = false;
-    #else
+    // the validation layers and the debug messenger : MOX_VALIDATION_REQUIRED of shaderStructure.h ( 1 = on : every command is checked on the CPU , the frame is slow ; 0 = off : the real speed )
+    #if MOX_VALIDATION_REQUIRED
         const bool enableValidations = true;
+    #else
+        const bool enableValidations = false;
     #endif
 
     const std::vector<const char*> validationLayers = {"VK_LAYER_KHRONOS_validation"};
@@ -48,9 +51,10 @@ namespace mox{
         VK_EXT_MESH_SHADER_EXTENSION_NAME,
         VK_NV_COOPERATIVE_VECTOR_EXTENSION_NAME,
         VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME,
+        VK_EXT_DEVICE_FAULT_EXTENSION_NAME,
+        // the ranges of the virtual addresses of every object go to the debug messenger : the address of a fault is found in them ( DeviceFault.hpp )
+        VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME,
 
-        // Streamline : the list that slGetFeatureRequirements gave for DLSS_G and Reflex ( PCL asks for nothing ) . VK_KHR_push_descriptor is in the list above already ,
-        // a name must not be here twice . VK_KHR_buffer_device_address must NOT be together with VK_EXT_buffer_device_address ( VUID-VkDeviceCreateInfo-ppEnabledExtensionNames-03328 )
         VK_NV_OPTICAL_FLOW_EXTENSION_NAME,
         VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
         VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
@@ -61,7 +65,6 @@ namespace mox{
         VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME,
         VK_NV_LOW_LATENCY_2_EXTENSION_NAME,
         VK_NV_LOW_LATENCY_EXTENSION_NAME,
-        // the two of Windows are written as text : their macros exist only when VK_USE_PLATFORM_WIN32_KHR is defined before vulkan.h
         "VK_KHR_external_memory_win32",
         "VK_KHR_external_semaphore_win32",
         "VK_EXT_buffer_device_address"
@@ -117,6 +120,7 @@ namespace mox{
     inline PFN_vkCmdEndConditionalRenderingEXT cmdEndConditionalRenderingEXT = nullptr;
     
     inline PFN_vkCmdDrawMeshTasksEXT cmdDrawMeshTasksEXT = nullptr;
+    inline PFN_vkCmdDrawMeshTasksIndirectEXT cmdDrawMeshTasksIndirectEXT = nullptr;
     inline PFN_vkCmdConvertCooperativeVectorMatrixNV cmdConvertCooperativeVectorMatrixNV = nullptr;
     // the HOST version : with dstData = nullptr it returns the size of the matrix in a layout ( no command buffer )
     inline PFN_vkConvertCooperativeVectorMatrixNV convertCooperativeVectorMatrixNV = nullptr;
@@ -144,7 +148,15 @@ namespace mox{
 
 
     inline VKAPI_ATTR VkBool32 VKAPI_CALL debugUtilsMessengerCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity , VkDebugUtilsMessageTypeFlagsEXT flag  , const VkDebugUtilsMessengerCallbackDataEXT* pMessage, void* user){
+        // the bindings of the virtual addresses : only into the table of DeviceFault ( there are thousands of them , they are not printed )
+        if(flag & VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT){
+            DeviceFault::onAddressBinding(pMessage);
+            return VK_FALSE;
+        }
+        // INFO is asked for only because of the bindings above ( the driver sends them as INFO ) : the other INFO messages are not printed , as before
+        if(severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT) return VK_FALSE;
         std::cout << pMessage->pMessage << '\n';
+        engineLogger(pMessage->pMessage);
         return VK_FALSE;
     }
 
@@ -189,13 +201,15 @@ namespace mox{
             info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
             info.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
                                 VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |
-                                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+                                VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT |
+                                VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT;
             info.pfnUserCallback = debugUtilsMessengerCallback;
             info.pUserData = nullptr;
             info.flags = 0;
             info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
                             VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT |
-                            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+                            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                            VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT;
         }
             
         

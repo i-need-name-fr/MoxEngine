@@ -31,6 +31,7 @@
 
 [SceneImages]
 {
+    StorageImage diffuseHistoryImage<<ShaderRead>>
     StorageImage positionImage<<CURRENT , ShaderRead>>
     StorageImage positionImage<<PREV , ShaderRead>>
     StorageImage normalImage<<CURRENT , ShaderRead>>

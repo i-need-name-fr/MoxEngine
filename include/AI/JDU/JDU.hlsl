@@ -9,7 +9,7 @@ namespace JDU
 {
 [[vk::binding(  0   ,   MOX_JDU_INCLUDED    )]] RWStructuredBuffer<AI::JDU::GeneralData> JDUGeneral;
 
-// the net : 272 -> 128 -> 128 -> 16 . the input layer : 272 -> 128 ( 16 neighbours x 16 numbers + 16 numbers of the centre )
+// the net : 272 -> 128 -> 128 -> 48 . the input layer : 272 -> 128 ( the window 6 x 6 : 36 neighbours x 7 numbers + 16 numbers of the centre = 268 , 4 zeros )
 [[vk::binding(  1   ,   MOX_JDU_INCLUDED    )]] RWStructuredBuffer<float> inputGradBuffer;
 [[vk::binding(  2   ,   MOX_JDU_INCLUDED    )]] RWStructuredBuffer<float> inputWeightBuffer;
 [[vk::binding(  3   ,   MOX_JDU_INCLUDED    )]] ConstantBuffer<AI::OffsetData> inputOffsetBuffer;
@@ -27,7 +27,7 @@ namespace JDU
 [[vk::binding(  13  ,   MOX_JDU_INCLUDED    )]] ConstantBuffer<AI::ptrData> hiddenPtrBuffer;
 [[vk::binding(  14  ,   MOX_JDU_INCLUDED    )]] RWStructuredBuffer<AI::Parameter> hiddenParamBuffer;
 
-// the output layer : 128 -> 16 ( one weight per neighbour )
+// the output layer : 128 -> 48 ( one weight per neighbour : 36 of 48 are used , the matrix has to be a multiple of 16 )
 [[vk::binding(  15  ,   MOX_JDU_INCLUDED    )]] RWStructuredBuffer<float> outputGradBuffer;
 [[vk::binding(  16  ,   MOX_JDU_INCLUDED    )]] RWStructuredBuffer<float> outputWeightBuffer;
 [[vk::binding(  17  ,   MOX_JDU_INCLUDED    )]] ConstantBuffer<AI::OffsetData> outputOffsetBuffer;
@@ -125,16 +125,21 @@ void writeHistoryCount(const uint2 p , const float count)
 
 #if defined(MOX_NKPD_INCLUDED) && defined(MOX_COOP_VECTOR) && defined(MOX_SCENE_IMAGES_INCLUDED) && defined(MOX_INDIRECT_PIXELS_INCLUDED)
 
-static const uint PIXEL_COUNT = AI::NKPD::PIXEL_COUNT;
-static const uint FEATURE_COUNT = AI::NKPD::FEATURE_COUNT;
-static const uint DATA_COUNT = AI::NKPD::DATA_COUNT;
+static const uint WINDOW = 6;                                           // the window of the neighbours : 6 x 6 cells of the grid ( -2 .. 3 from the cell BELOW the pixel : 3 cells on each side )
+static const uint PIXEL_COUNT = WINDOW * WINDOW;                        // 36 neighbours
+static const uint OUTPUT_COUNT = 48;                                    // the size of the output of the net : PIXEL_COUNT rounded up to 16
+static const uint FEATURE_COUNT = 7;                                    // the numbers of a neighbour : colour ( 3 ) , the distance to the real sample , the noise ( variance ) , the difference of the luminance with the centre , the change in time
+static const uint CONTEXT_COUNT = AI::NKPD::CONTEXT_COUNT;              // 16 numbers of the centre
+static const uint DATA_COUNT = AI::NKPD::DATA_COUNT;                    // 272 : the input of the net ( FEATURE_COUNT * PIXEL_COUNT + CONTEXT_COUNT = 268 are used , the rest are zeros )
 static const float POSITION_DIFF_TOLERANCE = 16.0f;
 static const float SURFACE_RANGE_PIXELS = 64.0f;    // the distance on the surface ( the pixels of the footprint ) that is 1.0 for the net
 static const float EDGE_DEPTH_RANGE = 0.1f;        // the relative jump of the depth between the neighbour pixels that is 1.0 for the net ( NKPD_DEPTH_CUTOFF is 0.2 : another surface )
-static const float JDU_MAX_ACCUM_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES * 0.5f;
-static const float PRIOR_SIGMA_CELLS = 0.8f;       // the sigma of the prior of the weights : the gaussian by the distance from the pixel to the neighbour , in the cells of the grid
+static const float JDU_MAX_ACCUM_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES / 4.0f;
+static const float PRIOR_RADIUS_CELLS = 3.0f;      // the radius of the tent of the prior of the weights ( the cells of the grid ) : 1.0 = the exact bilinear ( 4 cells ) . the window is 6 x 6 , the cells are up to 3 cells away : 3.0 keeps some weight for all of them , the net cuts the far ones itself
 static const float WEIGHT_EPSILON = 1e-5f;          // the sum of the weights below it : there is no neighbour that fits
 static const float NORMAL_POWER = 64.0f;
+static const float JDU_TEACHER_CONFIDENT_COUNT = 8.0f;   // the teacher ( NKPD ) has at least this count of the history in the pixel : its signal can be trusted
+static const float JDU_TEACHER_UNSURE_WEIGHT = 0.25f;    // the weight of the sample for the gradient when the teacher is NOT sure ( its signal is noisy : 1 = as the others , 0 = the sample is not used ) . the loss of the log is not weighted
 
 struct JDUOptimal
 {
@@ -143,6 +148,9 @@ struct JDUOptimal
     uint2 currentCoord;   // the pixel of the FULL resolution that the net works for : the centre . the G buffer of the centre is read by it
     uint2 cell;           // the pixel of the grid of JDU that contains currentCoord : the colour , the history and the counter of the centre lie there
     uint2 prevCell;       // the same for prevCoord
+    float3 prevColor;     // the history of the centre : the result of the last frame , BILINEAR ( 4 cells of the grid , the weights by the real position of the pixel that the cell looked at , every cell is checked by the geometry )
+    float prevCount;      // the count of the history ( the same weights )
+    float2 prevMoments;   // the moments of the luminance ( the same weights )
 };
 
 
@@ -187,11 +195,11 @@ float nextHistoryCount(const JDUOptimal info , const float history)
 
 void writeHistory(const JDUOptimal info)
 {
-    const float prevCount = readHistoryCount(info.prevCell);
+    const float prevCount = info.prevCount;
     const float3 raw = readInput(info.cell);
     const float varLum = min(luminance(raw) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);
     const float2 cur = float2(varLum , varLum * varLum);
-    const float2 prevMoments = info.validUV ? prevJduHistory[info.prevCell].xy : cur;
+    const float2 prevMoments = info.validUV ? info.prevMoments : cur;
     const float alpha = info.validUV ? max(1.0f / (prevCount + 1.0f) , 1.0f / JDU_MAX_ACCUM_FRAMES) : 1.0f;
 
     float4 history = jduHistory[info.cell];
@@ -221,6 +229,11 @@ AI::NKPD::NKPDBuffers getJDUBuffers()
     return net;
 }
 
+uint2 prevGPixel(const uint2 cell)
+{
+    return jduToDirectPixel(cell , indirectJitter(cell , generalBuffer.frameIndex - 1u));
+}
+
 JDUOptimal buildJDUInfo(const uint2 directPixel)
 {
     const uint2 dSize = directSize();
@@ -234,9 +247,67 @@ JDUOptimal buildJDUInfo(const uint2 directPixel)
     info.cell = directToJduPixel(directPixel);
     info.prevCell = directToJduPixel(prevDirect);
     info.validUV = !(any(prevUV > float2(1.0f , 1.0f)) || any(prevUV < float2(0.0f , 0.0f))) && AI::NKPD::checkDisocclusion(directPixel , prevDirect);
+    info.prevColor = float3(0.0f , 0.0f , 0.0f);
+    info.prevCount = 0.0f;
+    info.prevMoments = float2(0.0f , 0.0f);
+
+    if(info.validUV)
+    {
+        const uint2 gSize = jduSize();
+        const float cellPixels = float(dSize.x) / float(gSize.x);
+        const float2 prevPoint = prevUV * float2(dSize);                       // the reprojected point , the pixels of the full resolution
+        const int2 baseCell = int2(floor(prevUV * float2(gSize) - 0.5f));
+        const float3 cP = positionImage[directPixel].xyz;
+        const float3 cN = normalImage[directPixel].xyz;
+        const float planeLimit = max(AI::NKPD::DISOCCLUSION_MIN_DISTANCE , length(cP - generalBuffer.playerPosition) * AI::NKPD::DISOCCLUSION_RELATIVE);
+
+        float weightSum = 0.0f;
+        float3 color = float3(0.0f , 0.0f , 0.0f);
+        float count = 0.0f;
+        float2 moments = float2(0.0f , 0.0f);
+
+        [unroll]
+        for(uint tap = 0 ; tap < 4 ; tap++)
+        {
+            const int2 offset = int2(int(tap & 1u) , int(tap >> 1u));
+            const uint2 cell = uint2(clamp(baseCell + offset , int2(0 , 0) , int2(gSize) - 1));
+            const uint2 pg = prevGPixel(cell);                                  // where this cell REALLY looked in the last frame ( the jitter )
+
+            const float2 distance = abs((float2(pg) + 0.5f) - prevPoint) / (1.5f * cellPixels);
+            const float weight = saturate(1.0f - distance.x) * saturate(1.0f - distance.y);
+
+            const float4 prevPosition = prevPositionImage[pg];
+            const bool fits = prevPosition.w != 0.0f && abs(dot(prevPosition.xyz - cP , cN)) <= planeLimit && dot(cN , prevNormalImage[pg].xyz) >= 0.7f;
+            const float w = fits ? weight : 0.0f;
+
+            const float4 h = prevJduHistory[cell];
+            color += w * readPrevInput(cell);
+            count += w * h.z;
+            moments += w * h.xy;
+            weightSum += w;
+        }
+
+        if(weightSum > 1e-4f)
+        {
+            const float inv = 1.0f / weightSum;
+            info.prevColor = color * inv;
+            info.prevCount = count * inv;
+            info.prevMoments = moments * inv;
+        }
+        else
+        {
+            info.validUV = false;   // none of the 4 cells is the same surface : there is no history
+        }
+    }
     return info;
 }
 
+
+float jduRawOutput(const Coop48 o , const uint i)
+{
+    const float raw = float(coop::extractDynamic(o , i));
+    return isfinite(raw) ? clamp(raw , -20.0f , 20.0f) : 0.0f;
+}
 
 void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out Coop272 firstLayerVector , out float3 radiances[PIXEL_COUNT] , const float stepSize = 1)
 {
@@ -245,7 +316,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
     const uint2 pcell = info.prevCell;
 
     const float3 center = readInput(cell);
-    const float history = readHistoryCount(pcell);
+    const float history = info.prevCount;
     const uint2 gId = id;
     const float3 cN = normalImage[gId].xyz;
     const float cD = depthImage[gId];
@@ -257,7 +328,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
     const float motionW = length(motionVector[gId] * float2(width , height));
 
     const float centerAlpha = info.validUV ? 1.0f / min(history + 1.0f , JDU_MAX_ACCUM_FRAMES) : 1.0f;
-    const float3 centerPrev = readPrevInput(pcell);
+    const float3 centerPrev = info.prevColor;
     const float3 centerAccumulated = lerp(centerPrev , center , centerAlpha);
     const float centerLum = luminance(centerAccumulated);
     const float centerDeviation = info.validUV ? abs(luminance(center) - luminance(centerPrev)) : 0.5f * luminance(center);
@@ -267,7 +338,7 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
     {
         const float centerVarLum = min(luminance(center) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);
         const float2 centerCur = float2(centerVarLum , centerVarLum * centerVarLum);
-        const float2 centerPrevMoments = info.validUV ? prevJduHistory[pcell].xy : centerCur;
+        const float2 centerPrevMoments = info.validUV ? info.prevMoments : centerCur;
         const float centerMomentAlpha = info.validUV ? max(1.0f / (history + 1.0f) , 1.0f / JDU_MAX_ACCUM_FRAMES) : 1.0f;
         centerMoments = lerp(centerPrevMoments , centerCur , centerMomentAlpha);
     }
@@ -279,22 +350,24 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
     const int2 baseCell = int2(floor(gridPosition));
     const float2 fraction = gridPosition - float2(baseCell);
     const float cellPixels = float(directSize().x) / float(width);
-    const float offsetRange = 2.0f * cellPixels;                   // two cells in the pixels of the full resolution : 1.0 for the net
+    const float offsetRange = 0.5f * float(WINDOW) * cellPixels;   // half of the window ( 3 cells ) in the pixels of the full resolution : 1.0 for the net
     const float planeTolerance = max(0.05f , length(cP - generalBuffer.playerPosition) * 0.02f);
 
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
-        const int2 window = int2(int(i % 4u) - 1 , int(i / 4u) - 1);     // -1 .. 2
+        const int2 window = int2(int(i % WINDOW) - 2 , int(i / WINDOW) - 2);     // -2 .. 3
+        const uint base = i * stride;
         const int2 samplePos = baseCell + window;
         const float2 cellOffset = float2(window) - fraction;             // from the pixel to the neighbour , the cells
-        const float prior = exp(-dot(cellOffset , cellOffset) / (2.0f * PRIOR_SIGMA_CELLS * PRIOR_SIGMA_CELLS));
+        const float2 tent = saturate(1.0f - abs(cellOffset) / PRIOR_RADIUS_CELLS);   // dx , dy : the distance from the pixel to the cell by the axes , in the cells
+        const float prior = tent.x * tent.y;                                         // the bilinear base : smooth by the position , the net only corrects it ( sigmoid <= 1 )
         if(any(samplePos < int2(0 , 0)) || any(samplePos >= int2(width , height)))
         {
             weights[i] = 0.0f;
             radiances[i] = 0.0f;
             [unroll]
-            for(uint k = 0 ; k < FEATURE_COUNT ; k++) data[i * stride + k] = 0.0f;
+            for(uint k = 0 ; k < FEATURE_COUNT ; k++) data[base + k] = 0.0f;
             continue;
         }
 
@@ -305,14 +378,11 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
             weights[i] = 0.0f;
             radiances[i] = 0.0f;
             [unroll]
-            for(uint k = 0 ; k < FEATURE_COUNT ; k++) data[i * stride + k] = 0.0f;
+            for(uint k = 0 ; k < FEATURE_COUNT ; k++) data[base + k] = 0.0f;
             continue;
         }
 
         const float3 P = positionImage[gS].xyz;
-        const float pDiff = saturate(0.5f + 0.5f * clamp(dot(P - cP , cN) / POSITION_DIFF_TOLERANCE , -1.0f , 1.0f));
-        const float surfaceDistance = length(P - cP) / pixelFootprint;
-        const float surfaceNormalized = saturate(log2(1.0f + surfaceDistance) / log2(1.0f + SURFACE_RANGE_PIXELS));
         const float2 pixelOffset = clamp((float2(gS) - float2(gId)) / offsetRange , float2(-1.0f , -1.0f) , float2(1.0f , 1.0f));
         float4 clipPos = mul(generalBuffer.prevViewProj , float4(P , 1.0f));
         float3 pos = clipPos.xyz / clipPos.w;
@@ -357,28 +427,17 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
         float normalW = pow(saturate(dot(sNormal , cN)) , NORMAL_POWER);
 
         const float relativeDeviation = min(nDeviation / ((nValid ? nPrevLum : nRawLum) + 0.01f) , 4.0f) * 0.25f;
-        const float zScore = min(abs(luminance(nInput) - centerLum) / (nDeviation + centerDeviation + 0.05f * centerLum + 0.01f) , 8.0f) * 0.125f;
 
         const float planeW = exp(-2.0f * abs(dot(P - cP , cN)) / planeTolerance);     // the neighbour has to lie on the plane of the pixel ( the same as upsampleIndirect )
         weights[i] = (abs(cD - sDepth) / cD > AI::NKPD::NKPD_DEPTH_CUTOFF) ? 0.0f : depthW * normalW * planeW * prior;
         const float3 nCompressed = AI::NKPD::compressHDR(nInput);
-        const float3 pCompressed = AI::NKPD::compressHDR(prevInput);
-        data[i * stride] = nCompressed.x;
-        data[i * stride + 1] = nCompressed.y;
-        data[i * stride + 2] = nCompressed.z;
-        data[i * stride + 3] = pCompressed.x;
-        data[i * stride + 4] = pCompressed.y;
-        data[i * stride + 5] = pCompressed.z;
-        data[i * stride + 6] = normalW;
-        data[i * stride + 7] = 0.5f + 0.5f * pixelOffset.x;   // 3 . the real offset ( it was the random pattern of NKPD )
-        data[i * stride + 8] = pDiff;                          // 1 . ( it was the hit distance )
-        data[i * stride + 9] = (nLum - centerLum) / (nLum + centerLum + 0.01f);
-        data[i * stride + 10] = surfaceNormalized;             // 2 . ( it was the dot of the normals : normalW is the same dot )
-        data[i * stride + 11] = 0.5f + 0.5f * pixelOffset.y;
-        data[i * stride + 12] = prior;                          // the prior of the distance ( 1 = the neighbour is at the pixel )
-        data[i * stride + 13] = saturate(sqrt(finalVar) / (newMoments.x + 0.01f) * 0.25f);
-        data[i * stride + 14] = relativeDeviation;
-        data[i * stride + 15] = zScore;
+        data[base + 0] = nCompressed.x;
+        data[base + 1] = nCompressed.y;
+        data[base + 2] = nCompressed.z;
+        data[base + 3] = saturate(length(pixelOffset) * 0.70710678f);             
+        data[base + 4] = saturate(sqrt(finalVar) / (newMoments.x + 0.01f) * 0.25f);                              // the noise of the neighbour ( the variance of the history )
+        data[base + 5] = (nLum - centerLum) / (nLum + centerLum + 0.01f);   // the difference of the luminance with the centre
+        data[base + 6] = relativeDeviation;                                  // the change in time : |the luminance now - the luminance of the last frame| / the last one ( 0.5 where there is no history )
 
         radiances[i] = nInput;
     }
@@ -426,11 +485,10 @@ void fillFirstLayerVector(JDUOptimal info , out float weights[PIXEL_COUNT] , out
     firstLayerVector = AI::NKPD::makeFirstLayerVector(data);
 }
 
-// ---------------------------------------------------------------- forward : the copy of forwardNKPD
 
 float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
                   out Coop272 x , out Coop128 z1 , out Coop128 h1 , out Coop128 z2 , out Coop128 h2 ,
-                  out Coop16 o , out float weights[PIXEL_COUNT] , out float3 radiances[PIXEL_COUNT] ,
+                  out Coop48 o , out float weights[PIXEL_COUNT] , out float3 radiances[PIXEL_COUNT] ,
                   out float history , const float stepSize = 1.0f)
 {
     Coop272 input;
@@ -458,9 +516,9 @@ float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
     hiddenResult = coop::leakyRelu(hiddenResult);
     h2 = hiddenResult;
 
-    Coop16 outputResult = coop::matMulAdd<Coop16>(hiddenResult , AI::NKPD::NP_F16 , pOutputWeights.Get().data , 0 , AI::NKPD::NP_F16 ,
+    Coop48 outputResult = coop::matMulAdd<Coop48>(hiddenResult , AI::NKPD::NP_F16 , pOutputWeights.Get().data , 0 , AI::NKPD::NP_F16 ,
                                                   pOutputWeights.Get().data , int(net.outputOffset.BIAS_OFFSET) , AI::NKPD::NP_F16 ,
-                                                  16 , 128 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 128 * 2 , 0);
+                                                  48 , 128 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 128 * 2 , 0);
 
     outputResult = coop::clampFinite(outputResult);
     o = outputResult;
@@ -470,14 +528,14 @@ float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
-        const float raw = AI::NKPD::rawOutput(outputResult , i);
+        const float raw = jduRawOutput(outputResult , i);
         w[i] = weights[i] / (1.0f + exp(-raw));
         wSum += w[i];
     }
 
     const float3 center = readInput(info.cell);
-    history = readHistoryCount(info.prevCell);   // the reprojected cell , see fillFirstLayerVector
-    const float3 prev = readPrevInput(info.prevCell);
+    history = info.prevCount;   // the bilinear history of the reprojected point , see buildJDUInfo
+    const float3 prev = info.prevColor;
     float alpha = 1.0f;
     if(info.validUV)
     {
@@ -496,7 +554,6 @@ float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
         sum += w[j] * radiances[j];
     }
 
-    // the weighted mean of the neighbours ( the weights : the geometry x the prior x the net ) . no neighbour fits : the colour of the cell itself
     float3 filtered = (wSum > WEIGHT_EPSILON) ? sum / wSum : lerp(prev , center , alpha);
     if(!all(isfinite(filtered))) filtered = all(isfinite(center)) ? center : float3(0.0f , 0.0f , 0.0f);
     return filtered;
@@ -506,7 +563,7 @@ float3 forwardJDU(const AI::NKPD::NKPDBuffers net , JDUOptimal info ,
 float3 askJDU(JDUOptimal info , out float history , const float stepSize = 1.0f)
 {
     Coop272 x ; Coop128 z1 ; Coop128 h1 ; Coop128 z2 ; Coop128 h2 ;
-    Coop16 o ;
+    Coop48 o ;
     float weights[PIXEL_COUNT];
     float3 radiances[PIXEL_COUNT];
     return forwardJDU(getJDUBuffers() , info , x , z1 , h1 , z2 , h2 , o , weights , radiances , history , stepSize);
@@ -516,7 +573,7 @@ float3 askJDU(JDUOptimal info , out float history , const float stepSize = 1.0f)
 void processBackStep(const AI::NKPD::NKPDBuffers net , const float3 ideal , JDUOptimal info , const bool valid , out float3 result , const float stepSize = 1.0f)
 {
     Coop272 x ; Coop128 z1 ; Coop128 h1 ; Coop128 z2 ; Coop128 h2 ;
-    Coop16 o ;
+    Coop48 o ;
     float weights[PIXEL_COUNT];
     float3 radiances[PIXEL_COUNT];
     float history;
@@ -527,25 +584,49 @@ void processBackStep(const AI::NKPD::NKPDBuffers net , const float3 ideal , JDUO
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
-        const float raw = AI::NKPD::rawOutput(o , i);
+        const float raw = jduRawOutput(o , i);
         wSum += weights[i] / (1.0f + exp(-raw));
     }
     const float3 g = 2.0f * (result - ideal) / (result * result + 1e-3f);
     const bool useStep = valid && all(isfinite(g)) && isfinite(wSum) && wSum > WEIGHT_EPSILON;
+    const bool teacherSure = diffuseHistoryImage[info.currentCoord].g >= JDU_TEACHER_CONFIDENT_COUNT;
+    const float sampleWeight = teacherSure ? 1.0f : JDU_TEACHER_UNSURE_WEIGHT;
+    if(useStep)
+    {
+        const float3 dr = result - ideal;
+        const float lossValue = min(dot(dr * dr / (result * result + 1e-3f) , float3(1.0f , 1.0f , 1.0f)) * (1.0f / 3.0f) , 100.0f);
+        const float3 rawCell = readInput(info.cell);
+        const float3 db = rawCell - ideal;
+        const float baseValue = min(dot(db * db / (rawCell * rawCell + 1e-3f) , float3(1.0f , 1.0f , 1.0f)) * (1.0f / 3.0f) , 100.0f);
+        atomicAddFloat(JDUGeneral[0].loss , 1u , 0u , lossValue);
+        atomicAddFloat(JDUGeneral[0].baseSum , 1u , 0u , baseValue);
+        atomicAddFloat(JDUGeneral[0].lumSum , 1u , 0u , min(luminance(ideal) , 1000.0f));
+        InterlockedAdd(JDUGeneral[0].lossCount , 1);
+        const uint group = info.validUV ? 0u : 1u;
+        atomicAddFloat(JDUGeneral[0].catLoss[group] , 1u , 0u , lossValue);
+        atomicAddFloat(JDUGeneral[0].catBase[group] , 1u , 0u , baseValue);
+        InterlockedAdd(JDUGeneral[0].catCount[group] , 1);
+        const uint teacherGroup = teacherSure ? 2u : 3u;
+        atomicAddFloat(JDUGeneral[0].catLoss[teacherGroup] , 1u , 0u , lossValue);
+        atomicAddFloat(JDUGeneral[0].catBase[teacherGroup] , 1u , 0u , baseValue);
+        InterlockedAdd(JDUGeneral[0].catCount[teacherGroup] , 1);
+    }
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
-        const float raw = AI::NKPD::rawOutput(o , i);
+        const float raw = jduRawOutput(o , i);
         const float s = 1.0f / (1.0f + exp(-raw));
         const float dw_draw = weights[i] * s * (1.0f - s);
         const float dL_dw = dot(g , radiances[i] - result) / max(wSum , WEIGHT_EPSILON);   // result = sum / wSum : d result / d w = ( c - result ) / wSum
-        const float d = dL_dw * dw_draw * (1.0f / 16.0f);
+        const float d = dL_dw * dw_draw * (1.0f / 16.0f) * sampleWeight;
         dOut[i] = (useStep && isfinite(d)) ? clamp(d , -30000.0f , 30000.0f) : 0.0f;
     }
-    Coop16 inversedCoop = coop::construct16(float16_t(dOut[0]) , float16_t(dOut[1]) , float16_t(dOut[2]) , float16_t(dOut[3])
-                                          , float16_t(dOut[4]) , float16_t(dOut[5]) , float16_t(dOut[6]) , float16_t(dOut[7])
-                                          , float16_t(dOut[8]) , float16_t(dOut[9]) , float16_t(dOut[10]) , float16_t(dOut[11])
-                                          , float16_t(dOut[12]) , float16_t(dOut[13]) , float16_t(dOut[14]) , float16_t(dOut[15]));
+    Coop48 inversedCoop = coop::construct48(float16_t(dOut[0]) , float16_t(dOut[1]) , float16_t(dOut[2]) , float16_t(dOut[3]) , float16_t(dOut[4]) , float16_t(dOut[5]) , float16_t(dOut[6]) , float16_t(dOut[7]) ,
+                                            float16_t(dOut[8]) , float16_t(dOut[9]) , float16_t(dOut[10]) , float16_t(dOut[11]) , float16_t(dOut[12]) , float16_t(dOut[13]) , float16_t(dOut[14]) , float16_t(dOut[15]) ,
+                                            float16_t(dOut[16]) , float16_t(dOut[17]) , float16_t(dOut[18]) , float16_t(dOut[19]) , float16_t(dOut[20]) , float16_t(dOut[21]) , float16_t(dOut[22]) , float16_t(dOut[23]) ,
+                                            float16_t(dOut[24]) , float16_t(dOut[25]) , float16_t(dOut[26]) , float16_t(dOut[27]) , float16_t(dOut[28]) , float16_t(dOut[29]) , float16_t(dOut[30]) , float16_t(dOut[31]) ,
+                                            float16_t(dOut[32]) , float16_t(dOut[33]) , float16_t(dOut[34]) , float16_t(dOut[35]) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) ,
+                                            float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f) , float16_t(0.0f));   // 36 weights , the other 12 are not used : no gradient
 
     const AI::NKPD::BufPtr pInputWeights = AI::NKPD::BufPtr(net.inputPtr.pWeightBuffer);
     const AI::NKPD::BufPtr pHiddenWeights = AI::NKPD::BufPtr(net.hiddenPtr.pWeightBuffer);
@@ -557,7 +638,7 @@ void processBackStep(const AI::NKPD::NKPDBuffers net , const float3 ideal , JDUO
 
     coop::outerProduct(pOutputGrads.Get().data , 0 , inversedCoop , h2 , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , AI::NKPD::NP_F16 , 128 * 2);
 
-    Coop128 layer2 = coop::matMul<Coop128>(inversedCoop , AI::NKPD::NP_F16 , pOutputWeights.Get().data , int(net.outputOffset.TRAINING_W_OFFSET) , AI::NKPD::NP_F16 , 128 , 16 , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , true , 128 * 2 , 0);
+    Coop128 layer2 = coop::matMul<Coop128>(inversedCoop , AI::NKPD::NP_F16 , pOutputWeights.Get().data , int(net.outputOffset.TRAINING_W_OFFSET) , AI::NKPD::NP_F16 , 128 , 48 , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , true , 128 * 2 , 0);
     Coop128 gate2 = coop::leakyReluGate(z2);
     Coop128 dz2 = coop::mul(layer2 , gate2);
     coop::outerProduct(pHiddenGrads.Get().data , 0 , dz2 , h1 , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , AI::NKPD::NP_F16 , 128 * 2);

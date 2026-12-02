@@ -21,30 +21,52 @@ namespace AI
 
         inline static const std::string Name = "JDU";
 
-        // the learning rate of Adam for the 3 layers ( the default of NeuralBuffer is 1e-4 , NRC 1e-3 ) : 5e-4 , the net is trained for the first time and 30 minutes with 1e-4 moved the weights only by ~20%
-        inline static constexpr float LEARNING_RATE = 5e-4f;
+        inline static constexpr float LEARNING_RATE = 1e-4f;   
         
         Buffer::pNeuralBuffer<128 , 272 , "JDU_input_Layer"> inputLayer;
         Buffer::pNeuralBuffer<128 , 128 , "JDU_hidden_layer"> hiddenLayer;
-        Buffer::pNeuralBuffer<16 , 128 ,"JDU_output_layer"> outputLayer;
+        Buffer::pNeuralBuffer<48 , 128 ,"JDU_output_layer"> outputLayer;
 
         Buffer::pDeviceReadableBuffer JDUGeneral{};
         std::array<Image::pFrameTarget , 2> indirectrPools{};
-        // the history of the net ( ping pong ) : xy = the moments of the luminance , z = the count of the history , w = the hit distance . the same job as variancePool of NKPD
         std::array<Image::pFrameTarget , 2> historyPools{};
 
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::JDU::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
 
         using requestAdam = std::function<void(VkCommandBuffer&)>;
-        // one step of Adam for all the 3 layers
         inline static const std::string requestAdamName = "__MOX_JDU_REQUEST_ADAM__";
 
         inline static const std::string requestTranslateName = "__MOX_JDU_REQUEST_TRANSLATE_TO_NAME__";
         inline static const std::string requestAnnulmentName = "__MOX_JDU_REQUEST_ANNULMENT__";
 
-        // the first call only : the pool and the history of the net keep their data from frame to frame , the first frame has to start from 0 ( a new image has not got a defined content , a NaN in the history would stay :
-        // lerp keeps it ) . the same as the history images of SceneImages ( cleanImages ) : the transition from UNDEFINED , the clear , the ordinary transition for the passes . it is called every frame , only the first one works
+        void logLoss() noexcept
+        {
+            const auto data = JDUGeneral->getBuffetDataSingular<::AI::JDU::GeneralData>();
+            if(data.lossStep == 0 || data.lossStep == lastLossStep) return;   // there is no full window yet , or it is in the log already
+            lastLossStep = data.lossStep;
+
+            const float gain = data.baseReport > 0.0f ? data.lossReport / data.baseReport : 0.0f;
+
+            // the same by the groups : 0 , 1 = the history of the pixel is valid / there is none ( the disocclusion ) ; 2 , 3 = the teacher ( NKPD ) has a long history in the pixel ( sure ) / has not ( unsure ) .
+            // for every group : the share of the samples and net / raw . a sample is in one of 0 , 1 and in one of 2 , 3
+            const float totalHistory = static_cast<float>(data.catCountReport[0] + data.catCountReport[1]);
+            const float totalTeacher = static_cast<float>(data.catCountReport[2] + data.catCountReport[3]);
+            const auto groupGain = [&](const int group) -> float
+            {
+                return data.catBaseReport[group] > 0.0f ? data.catLossReport[group] / data.catBaseReport[group] : 0.0f;
+            };
+            const auto groupShare = [&](const int group , const float total) -> float
+            {
+                return total > 0.0f ? 100.0f * static_cast<float>(data.catCountReport[group]) / total : 0.0f;
+            };
+
+            engineLogger(std::format("[ JDU ] step {:>7} | loss {:.5f} | raw cell {:.5f} | net / raw {:.2f} | ideal lum {:.4f} | with history {:.0f}% : {:.2f} | no history {:.0f}% : {:.2f} | teacher sure {:.0f}% : {:.2f} | teacher unsure {:.0f}% : {:.2f}" ,
+                data.lossStep , data.lossReport , data.baseReport , gain , data.lumReport ,
+                groupShare(0 , totalHistory) , groupGain(0) , groupShare(1 , totalHistory) , groupGain(1) ,
+                groupShare(2 , totalTeacher) , groupGain(2) , groupShare(3 , totalTeacher) , groupGain(3)));
+        }
+
         void cleanImages(VkCommandBuffer& cmd) noexcept
         {
             if(historyCleared || !cmd) return;
@@ -69,7 +91,7 @@ namespace AI
                 info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
                 info.imageMemoryBarrierCount = count;
                 info.pImageMemoryBarriers = barriers.data();
-                vkCmdPipelineBarrier2(cmd , &info);
+                vkCmdPipelineBarrier2(cmd , &info); 
             };
 
             transition(true , VK_ACCESS_2_TRANSFER_WRITE_BIT , VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT);
@@ -127,6 +149,8 @@ namespace AI
     private:
 
         bool historyCleared{false};
+        std::uint32_t lossFrames{0};      // the frames since the last look at the loss
+        std::uint32_t lastLossStep{0};    // the step of the last loss that is in the log
 
         void processDelete() noexcept override
         {
@@ -196,7 +220,11 @@ namespace AI
                 {
                     Buffer::NeuralBuffer<128 , 272 , "JDU_input_Layer">::CreateInfo info{};
                     info.context = context;
-                    info.needsToWriteFile = true;
+                    #if MOX_JDU_DEBUG
+                        info.needsToWriteFile = false;
+                    #else
+                        info.needsToWriteFile = true;
+                    #endif
                     info.learningRate = LEARNING_RATE;
 
                     inputLayer = std::make_shared<Buffer::NeuralBuffer<128 , 272 , "JDU_input_Layer">>(info);
@@ -205,19 +233,27 @@ namespace AI
                 {
                     Buffer::NeuralBuffer<128 , 128 , "JDU_hidden_layer">::CreateInfo info{};
                     info.context = context;
-                    info.needsToWriteFile = true;
+                    #if MOX_JDU_DEBUG
+                        info.needsToWriteFile = false;
+                    #else
+                        info.needsToWriteFile = true;
+                    #endif
                     info.learningRate = LEARNING_RATE;
 
                     hiddenLayer = std::make_shared<Buffer::NeuralBuffer<128 , 128 , "JDU_hidden_layer">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<16 , 128 , "JDU_output_layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<48 , 128 , "JDU_output_layer">::CreateInfo info{};
                     info.context = context;
-                    info.needsToWriteFile = true;
+                    #if MOX_JDU_DEBUG
+                        info.needsToWriteFile = false;
+                    #else
+                        info.needsToWriteFile = true;
+                    #endif
                     info.learningRate = LEARNING_RATE;
 
-                    outputLayer = std::make_shared<Buffer::NeuralBuffer<16 , 128 , "JDU_output_layer">>(info);
+                    outputLayer = std::make_shared<Buffer::NeuralBuffer<48 , 128 , "JDU_output_layer">>(info);
                 }
 
                 {
@@ -413,6 +449,13 @@ namespace AI
             inputLayer->adamStep(cmd , JDUGeneral.get());
             hiddenLayer->adamStep(cmd , JDUGeneral.get());
             outputLayer->adamStep(cmd , JDUGeneral.get());
+
+            static constexpr std::uint32_t LOOK_AT_LOSS_EVERY_FRAMES = 120;
+            if(++lossFrames >= LOOK_AT_LOSS_EVERY_FRAMES)
+            {
+                lossFrames = 0;
+                logLoss();
+            }
         }
 
         // all the 3 layers change the layout of the weights and gradients ( the same as NRC , but 3 layers )

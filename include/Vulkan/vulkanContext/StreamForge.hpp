@@ -9,6 +9,7 @@
 #include <vector>
 #include <array>
 #include "JobManager.hpp"
+#include "DeviceFault.hpp"
 
 namespace mox
 {
@@ -234,7 +235,8 @@ namespace mox
         {
             if(!lane.submitted) return;
 
-            vkWaitForFences(device , 1 , &lane.fence , VK_TRUE , UINT64_MAX);
+            const VkResult waitResult = vkWaitForFences(device , 1 , &lane.fence , VK_TRUE , UINT64_MAX);
+            DeviceFault::report(device , waitResult , "the fence of a lane of StreamForge");
             vkResetFences(device , 1 , &lane.fence);
 
             if(!lane.inFlight.empty())
@@ -301,7 +303,6 @@ namespace mox
             return cmds;
         }
 
-        // vkQueueSubmit2 : the stages of the semaphores are written per semaphore . wait / signal can be null
         [[nodiscard]] ErrorDataOutput<void> _implSubmit(Lane& lane , std::vector<VkCommandBuffer>&& cmds , const VkSemaphore wait , const VkSemaphore signal) noexcept
         {
             std::vector<VkCommandBufferSubmitInfo> cmdInfos(cmds.size());
@@ -335,6 +336,7 @@ namespace mox
             const auto result = vkQueueSubmit2(lane.queue , 1 , &info , lane.fence);
             if(result != VK_SUCCESS)
             {
+                DeviceFault::report(device , result , "the submit of a lane of StreamForge");
                 vkFreeCommandBuffers(device , lane.pool , static_cast<uint32_t>(cmds.size()) , cmds.data());
                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_FAILED_CREATION , std::format("failed to submit Queue , error ID -> {}" , static_cast<int32_t>(result))});
             }
@@ -344,7 +346,6 @@ namespace mox
             return {};
         }
 
-        // ------------------------------------------------------------------ add job : the stream with the fewest jobs . only the list is changed , a stream that is on the GPU is not touched
 
         void _implAddJob(const StreamType type , const StreamForgeFunctionType& function) noexcept
         {

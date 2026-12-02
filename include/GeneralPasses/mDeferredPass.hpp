@@ -120,6 +120,14 @@ namespace Passes
                 vkCmdPipelineBarrier2(cmd , &depthDep);
             }
 
+            {
+                std::array<VkBufferMemoryBarrier2 , 2> barriers{};
+                barriers[0] = Source::VertexHeap::indirectBuffer->translateBuffer(VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT , VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT);
+                barriers[1] = Source::VertexHeap::slotsBuffer->translateBuffer(VK_ACCESS_2_SHADER_STORAGE_READ_BIT , VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT);
+                const auto dep = TypicalDependency<2>(barriers.data());
+                vkCmdPipelineBarrier2(cmd , &dep);
+            }
+
             // now the Dynamic Render
 
             shaders[0] = nullptr;
@@ -143,12 +151,10 @@ namespace Passes
                 vkCmdBeginRendering(cmd , &info);
             }
 
-            const std::uint32_t x = (Source::VertexHeap::getMaxGeometry() + TASK_GROUP_SIZE - 1) / TASK_GROUP_SIZE;
-            const std::uint32_t y = (Source::VertexHeap::getInstanceLayoutSize());
-
-            if(x > 0 && y > 0)
+            // ONE indirect draw : the groups of the task shader are in the command indirectBuffer[ 0 ] ( ceil( visible meshlets / TASK_GROUP_SIZE ) , 1 , 1 ) , the GPU has made it
+            if(Source::VertexHeap::indirectBuffer)
             {
-                cmdDrawMeshTasksEXT(cmd , x , y , 1);
+                cmdDrawMeshTasksIndirectEXT(cmd , Source::VertexHeap::indirectBuffer->buffer , 0 , 1 , sizeof(VkDrawMeshTasksIndirectCommandEXT));
             }
 
             vkCmdEndRendering(cmd);

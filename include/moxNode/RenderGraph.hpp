@@ -1,6 +1,7 @@
 #pragma once
 
 #include "NodePass.hpp"
+#include "GpuTimers.hpp"
 
 namespace mox
 {
@@ -62,6 +63,12 @@ namespace mox
             return _implExecutePath(cmd , path);
         }
 
+        // the time of every pass on the GPU ( see GpuTimers.hpp ) : the pointer is not owned , nullptr = no timers
+        void setTimers(GpuTimers* newTimers) noexcept
+        {
+            timers = newTimers;
+        }
+
     private:
 
         void processCopy(RenderGraph&& input) noexcept
@@ -70,7 +77,10 @@ namespace mox
             graphs = std::move(input.graphs);
             generalBuffer = std::move(input.generalBuffer);
             clusters = std::move(input.clusters);
+            timers = input.timers;
         }
+
+        GpuTimers* timers{nullptr};
 
         void processDelete() noexcept
         {
@@ -307,7 +317,9 @@ namespace mox
 
                 if(pass->requestExecution())
                 {
+                    if(timers) timers->passBegin(cmd , pass->getPassName());
                     const auto result = pass->executePass(cmd);
+                    if(timers) timers->passEnd(cmd);
                     if(!result.has_value()) return result;
                 }
             }

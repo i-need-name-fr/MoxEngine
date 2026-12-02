@@ -1,5 +1,5 @@
 #pragma once
-
+#include "mIndirectPass.hpp"
 #include "mDeferredPass.hpp"
 #include "mRTPass.hpp"
 #include "ForwardPlus.hpp"
