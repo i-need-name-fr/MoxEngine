@@ -43,6 +43,7 @@ namespace mox
             Source::AI::pNKPD nkpd;
             Source::AI::pJDU jdu{};
             Source::pBloomSource bloom{};
+            Source::pRSP rsp{};
         } sources;
 
 
@@ -165,6 +166,9 @@ namespace mox
             jdup = nullptr;
             jdur = nullptr;
 
+            rspUpdate = nullptr;
+            rspTrace = nullptr;
+
             nkpdi = nullptr;
             nkpdd = nullptr;
             nkpdp1 = nullptr;
@@ -198,6 +202,8 @@ namespace mox
             sources.images = nullptr;
             sources.buffers = nullptr;
             sources.bloom = nullptr;
+
+            sources.rsp = nullptr;
 
             step("the context ( the swapchain , the queues , Streamline , the device )");
             context = nullptr;
@@ -314,6 +320,10 @@ namespace mox
                     {
                         // the net of the upscale + denoise of the indirect light : the passes of the indirect light write the pool into it ( the training ) , the .mox files do not have conditions , so it always exists
                         sources.jdu = std::make_shared<Source::AI::JDU>(context.get());
+                    }
+
+                    {
+                        sources.rsp = std::make_shared<Source::RSP>(context.get());
                     }
 
                     {
@@ -491,7 +501,8 @@ namespace mox
                 {
                     SourceCluster* clusters[] = {
                         sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
-                        sources.lights.get() , sources.restir.get() , sources.sharc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get()
+                        sources.lights.get() , sources.restir.get() , sources.sharc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
+                        sources.rsp.get()
                     };
 
                     for(SourceCluster* cluster : clusters)
@@ -799,10 +810,25 @@ namespace mox
                     info.path_S = "../Shaders/RayTracingIndirect/RayTracingIndirect";
                     rtI = std::make_shared<Passes::RayTracingIndirect>(info);
                 }
+
+                {
+                    Passes::RSPTracePass::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/RSP/probeRT";
+                    rspTrace = std::make_shared<Passes::RSPTracePass>(info);
+                }
+
+                {
+                    Passes::RSPUpdate::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/RSP/updatePositions";
+                    rspUpdate = std::make_shared<Passes::RSPUpdate>(info);
+                }
                 
                 {
                     NodePass* order[] = {
-                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get()
+                        , rspUpdate.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
@@ -995,6 +1021,7 @@ namespace mox
             featureSettings.NKPD = false;
             featureSettings.NKPDTrain = false;
             featureSettings.bloomRequired = 1u;
+            featureSettings.RSP = false;
 
             featureSettings.lowCount = 0.65f;
             featureSettings.highCount = 0.90f;
@@ -1459,6 +1486,7 @@ namespace mox
                             info.ReSTIRGI = !info.ReSTIRGI;
                             info.NRCFull = false;
                             info.SHaRC = false;
+                            info.RSP = false;
                         }
                     }
                     gui::Separator();
@@ -1477,6 +1505,7 @@ namespace mox
                             info.SHaRC = !info.SHaRC;
                             info.ReSTIRGI = false;
                             info.NRCFull = false;
+                            info.RSP = false;
                         }
                     }
 
@@ -1489,6 +1518,18 @@ namespace mox
                             info.NRCFull = !info.NRCFull;
                             info.NRC = false;
                             info.SHaRC = false;
+                        }
+                    }
+                    gui::EndDisabled();
+
+                    gui::Separator();
+                    gui::BeginDisabled(!info.RT);
+                    {
+                        if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
+                        {
+                            info.RSP = !info.RSP;
+                            info.SHaRC = false;
+                            info.ReSTIRGI = false;
                         }
                     }
                     gui::EndDisabled();
@@ -1746,10 +1787,12 @@ namespace mox
 
         Passes::pJDUTrain jdut{};
         Passes::pJDUBack jdub{};
-
         Passes::pJDUApply jdua{};
         Passes::pJDUPass jdup{};
         Passes::pJDURecord jdur{};
+
+        Passes::pRSPUpdate rspUpdate{};
+        Passes::pRSPTracePass rspTrace{};
 
         Passes::pGUIPass guiPass{};
 

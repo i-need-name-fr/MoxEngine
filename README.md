@@ -7,15 +7,15 @@ For example :
 2. PE1 (personalEngine)
 
 # BY THE NUMBERS
-About **45 000 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **49 000 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 106 | ~28 700 |
-| HLSL | 92 | ~15 800 |
-| MDL ( *.mox* ) | 38 | ~1 100 |
+| C++ ( header only engine ) | 112 | ~30 400 |
+| HLSL | 97 | ~17 400 |
+| MDL ( *.mox* ) | 41 | ~1 200 |
 
-38 passes , 13 source clusters , 76 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 72 commits
+39 passes , 41 pipelines , 14 source clusters , 80 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 74 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -362,3 +362,28 @@ However JDU still requires to be fixed at some points and trained more. Total ti
 ## PATCH 03.12.26
 Fixed mesh shading pulling over 20ms
 > problem solved by adding indirect call for meshtasks
+
+## UPDATE 04.12.26
+Added RSP as a new Ray Tracing GI alternative
+
+[IDEA] : RSP - **Reservoir Screen Probes** is hand made idea of making *Global Illumination*.
+RSP has been inspired by early copied **Cascade Radiance** ( PE2 ) and **Diffuse Directional Global Illumination** ( PE1 )
+However both of these features had problems , which i took in mind.
+
+# PROBLEM WITH CASCADE RADIANCE
+Problem of Cascade radiance is pretty simple , its hard to build in 3D , since the idea of making cascades belongs to 2D ( CSM as an example )
+> By saying 2D i mean we are looking from 3rd person at where does the player stand
+So i made RSP in *Screen Space* , each probe has *position* and *normal* from **Deferred Render Buffer**
+
+# SOLUTIONS
+RSP not only fixes problem with locating the probes in world space , but also fixes problem with **Temporal Accumulation**
+> Thats why there are Reservoirs required
+
+[TESTS] : RSP can only be used in RayTracing ( maybe in rasterization later , when i will decide to add it ).
+However the difference between ReSTIR GI and RSP is about *10 FPS* and *5 FPS* at hard scenes
+I didnt test how much different it is from SHaRC with Reservoirs , but i can say that the idea of RSP works pretty good
+
+## NOTE
+RSP is still raw, there are black dots due to lack of spatial accumulation within probes ( there is only temporal + spatial for directions )
+But i dont really want to add that , i will figure out what can i do to fix those dots
+> They appear only at detailed models , like clothes . Buildings or other huge models are not affected by black dots

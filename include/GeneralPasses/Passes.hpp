@@ -41,3 +41,6 @@
 #include "JDURecord.hpp"
 #include "JDUPass.hpp"
 #include "JDUapply.hpp"
+
+#include "RSPUpdate.hpp"
+#include "RSPTracePass.hpp"

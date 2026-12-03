@@ -806,7 +806,7 @@ namespace ReSTIRSSS
         c.update(a , w_c , a.M , rand(seed));   
 
         const float g_sel = gaussianProfile(sigma , length(c.position - info.P));
-        c.W = c.weightSum / (float(c.M) * max(luminance(c.radiance * g_sel) , 1e-8f));
+        c.W = c.weightSum / ( max(luminance(c.radiance * g_sel) , 1e-8f));
         c.valid = 1;
         if(!isfinite(c.W) || !all(isfinite(c.radiance))) return a;
         return c;

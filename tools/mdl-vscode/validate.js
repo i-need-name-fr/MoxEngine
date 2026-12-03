@@ -21,7 +21,7 @@ const GENERAL_INDEX = 0;
 // the sets which exist in the engine even if the scan of the sources finds nothing
 const DEFAULT_SETS = [
     GENERAL, 'AtmoScat', 'BloomSource', 'LightHub', 'SceneBuffers', 'SceneImages', 'SceneReSTIR',
-    'SharcHeap', 'TextureHub', 'VolSource', 'VertexHeap', 'NKPD', 'NRC',
+    'SharcHeap', 'TextureHub', 'VolSource', 'VertexHeap', 'NKPD', 'NRC', 'JDU', 'RSP',
 ];
 
 const IDENT = /^[A-Za-z_]\w*$/;

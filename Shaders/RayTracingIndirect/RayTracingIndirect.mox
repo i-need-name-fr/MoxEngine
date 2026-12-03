@@ -9,6 +9,7 @@
 #include SharcHeap<<7>>
 #include NRC<<8>>
 #include JDU<<9>>
+#include RSP<<10>>
 
 [SceneBuffers]
 {
@@ -67,6 +68,13 @@
     StorageBuffer outputWeightBuffer<<ShaderRead>>
     UniformBuffer outputOffsetBuffer<<ShaderRead>>
     UniformBuffer outputPtrBuffer<<ShaderRead>>
+}
+
+[RSP]
+{
+    UniformBuffer RSPGeneral<<ShaderRead>>
+    StorageBuffer reservoirBuffer<<CURRENT , ShaderRead>>
+    StorageBuffer probeBuffer<<CURRENT , ShaderRead>>
 }
 
 [JDU]

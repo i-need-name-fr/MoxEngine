@@ -64,6 +64,7 @@ bad('too many tokens', '#include NKPD<<0>>\n[NKPD]\n{\n StorageBuffer a<<CURRENT
 bad('garbage line', '#include NKPD<<0>>\n[NKPD]\n{\n hello\n}\n', 'undefined format');
 
 ok('ping pong pair', '#include NKPD<<0>>\n[NKPD]\n{\n StorageImage a<<CURRENT , ShaderWrite>>\n StorageImage a<<PREV , ShaderRead>>\n}\n');
+ok('RSP : the ping pong reservoirs', '#include RSP<<0>>\n[RSP]\n{\n StorageBuffer reservoirBuffer<<CURRENT , ShaderBoth>>\n StorageBuffer reservoirBuffer<<PREV , ShaderRead>>\n StorageBuffer probeBuffer<<ShaderBoth>>\n UniformBuffer RSPGeneral<<ShaderRead>>\n}\n');
 ok('general with binding', '#include GENERAL<<0>>\n[GENERAL]\n{\n StorageBuffer a<<0 , ShaderRead>>\n StorageImage b<<1 , CURRENT , ShaderBoth>>\n}\n');
 ok('general without include', '[GENERAL]\n{\n Texture t<<0 , ShaderRead>>\n}\n');
 ok('spaces and comments', '// hi\n#include   NKPD <<  0 >>\n\n[NKPD]\n{\n\tStorageBuffer   a  <<  ShaderRead  >>   \n}\r\n');

@@ -18,13 +18,15 @@
 #define MOX_NRC_INCLUDED 8
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
+#define MOX_RSP_INCLUDED 10
+#include "../../include/moxSourceCluster/RSP.hlsl"
 
-struct [raypayload] HitRayPayLoad{
+struct HitRayPayLoad{
     bool   didHit ;
     float3 worldPos ;
     float3 normal ;
     float3 albedo ;
-    float  roughness : write(caller,closesthit , miss) : read(caller,closesthit , miss);
+    float  roughness;
     float  metallic ;
     uint   LUT_index ;
     bool   sameLUT ;
@@ -1023,6 +1025,23 @@ namespace ReSTIRGI{
     }
 }
 
+namespace RSP
+{
+    float3 sampleRSP(GeneralObjectInfo info , out float distance)
+    {
+        distance = 0.0f;
+        float pdf;
+        float3 L;
+        // float3 askRSP(const float3 D , const float3 P , const float3 N , out float distance)
+        sampleDiffuseDirection(float2(randNoise() , randNoise()) , info.N ,  L , pdf);
+        float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);            
+
+        float3 result = askRSP(L , info.P , info.N , distance);
+
+        return result * fcos  / max(pdf, 1e-4f);
+    }
+}
+
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -1070,6 +1089,10 @@ void main(uint3 id : SV_DispatchThreadID)
             totalIndirect = AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
             dHit = 10.0f;
         }
+        else if(features.RSP)
+        {
+            totalIndirect = RSP::sampleRSP(info , dHit);
+        }   
     }
 
     const float3 albedoSafe = max(info.albedo , 0.02f);

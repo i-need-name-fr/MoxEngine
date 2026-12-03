@@ -631,10 +631,6 @@ struct ForwardPlusInfo{
 // the shadow after the bilateral filter ( 1 = lit , darker = in the shadow , red = more than 1 ) : the number that PostProcess multiplies the direct light by
 #define SHADOW_MODE 8
 
-// the stages of the light , one by one ( HDR.hlsl shows them instead of the lit picture ) : where does the signal become black ?
-//   DIFFUSE_MODE  : diffuseImage * albedo ( after RayGen and the denoisers , before PostProcess ) , SPECULAR_MODE : specularImage
-//   HDR_RAW_MODE  : HDRImage ( the sum of PostProcess ) without the exposure and the tone mapping
-//   OBJECT_AO_MODE: the occlusion map of the materials ( objectAOImage ) : the direct light is multiplied by it , 0 makes everything black
 #define DIFFUSE_MODE 9
 #define SPECULAR_MODE 10
 #define HDR_RAW_MODE 11
@@ -697,6 +693,7 @@ struct GeneralFeatures{
     float highCount;
     // the dust : the volume of Volumentric is made as DUST ( no fog : only the light of the sun and the lamps in the air , added to the picture ) . it replaces the fog while it is on
     uint32_t dustMode;
+    uint32_t RSP;
 #else
 
     uint AO;
@@ -749,6 +746,7 @@ struct GeneralFeatures{
     float lowCount;
     float highCount;
     uint dustMode;
+    uint32_t RSP;
 #endif
 };
 
@@ -1213,13 +1211,136 @@ namespace Sharc
 #endif
 }
 
+#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 2ul
+#define MOX_RSP_PROBE_BUILD_SIZE 4ul
+#define MOX_RSP_PROBE_SPACING (MOX_INDIRECT_DIVISOR_RESOLUTION * MOX_RSP_PROBE_RESOLUTION_DIVISOR * MOX_RSP_PROBE_BUILD_SIZE)
+#define MOX_RSP_RAY_CAST_REQUIRED 4ul
+#define MOX_RSP_SPATIAL_DIRECTION 2ul
+
+#define MOX_RSP_MAX_LUM 10.0f
+
+#define MOX_RSP_MAX_M 32ul
+
+#define MOX_RSP_NORMAL_W_REQUIRED 0
+#define MOX_RSP_PLANE_W_REQUIRED 1       // the distance of the point from the plane of the probe
+#define MOX_RSP_TEXEL_W_REQUIRED 0       // the tent of the texels around the direction ( the kernel )
+#define MOX_RSP_DIRECTION_W_REQUIRED 0   // the cosine between the direction and the direction of the texel
+#define MOX_RSP_CONFIDENCE_REQUIRED 1    // the result is darkened where the weights are small ( weightSum / idealSum )
+
+#define MOX_RSP_MISS_WEIGHT 0.5f
+
+// how fast the hit distance of a reservoir returns from the nearest one to the current one ( 0 = it only gets smaller , 1 = it is the current one ) : per update
+#define MOX_RSP_DISTANCE_RETURN 0.1f
+
+// the least share of the light that a candidate takes in a reservoir ( 1 / M falls with the history , this is the floor : the history never freezes ) . 0.03 .. 0.05 = about 20 .. 30 frames
+#define MOX_RSP_MIN_HISTORY 0.04f
+
+#define MOX_RSP_OUTLIER_MIN_M 4u
+#define MOX_RSP_OUTLIER_K 3.0f
+#define MOX_RSP_OUTLIER_ADD 0.1f
+
+#define MOX_RSP_LOSE_BLEND 0.1f
+
+namespace RSP
+{   
+    struct RSPGeneralInfo
+    {
+        uint32_t atlasWidth;
+        uint32_t atlasHeight;
+        uint32_t probesPerX;
+        uint32_t probesPerY;
+    };
+
+    struct Probe
+    {
+#ifdef __cplusplus
+        alignas(16) glm::vec3 position;
+        alignas(16) glm::vec3 normal;
+#else
+        float3 position;
+        float3 normal;
+#endif
+        uint32_t valid;
+    };
+
+    struct Reservoir
+    {
+#ifdef __cplusplus
+        alignas(16) glm::vec4 radiance;
+#else
+        float4 radiance;
+#endif
+        float weightSum;
+        float W;
+        uint32_t M;
+        uint32_t didHit;
+
+#ifndef __cplusplus
+        void update(Reservoir a , const float canW , const float quality , const float randNum)
+        {
+            const float w = canW * (a.didHit ? 1.0f : MOX_RSP_MISS_WEIGHT);
+            const bool noHistory = (M == 0u);
+
+            const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
+            const float lumOld = dot(radiance.xyz , lumK);
+            const float lumNew = dot(a.radiance.xyz , lumK);
+            const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
+
+            if(M > 0u)
+            {
+                const float noise = rsqrt(max(float(M) , 1.0f));                
+                const float t = smoothstep(noise , noise + 0.35f , d);          
+                const float k = lerp(1.0f , 1.0f / float(M) , t);               
+                weightSum *= k;
+                M = max(1u , uint(float(M) * k + 0.5f));
+            }
+
+            const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
+            const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_RSP_MIN_HISTORY) , MOX_RSP_LOSE_BLEND * d * quality));
+
+            float3 candidate = a.radiance.xyz;
+            if(M >= MOX_RSP_OUTLIER_MIN_M)
+            {
+                const float maxLum = lumOld * MOX_RSP_OUTLIER_K + MOX_RSP_OUTLIER_ADD;
+                if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
+            }
+            radiance.xyz = lerp(radiance.xyz , candidate , alpha);
+
+            M = min(M + a.M , MOX_RSP_MAX_M);
+            weightSum += w;
+            if(noHistory)
+            {
+                radiance.w = a.radiance.w;
+                didHit = a.didHit;
+            }
+            else if(weightSum > 0.0f && weightSum * randNum < w)
+            {
+                if(didHit && a.didHit)
+                {
+                    radiance.w = lerp(min(radiance.w , a.radiance.w) , a.radiance.w , MOX_RSP_DISTANCE_RETURN);
+                }
+                else if(a.didHit)
+                {
+                    radiance.w = a.radiance.w;   // the history was the sky : the hit wins
+                }
+                else if(!didHit)
+                {
+                    radiance.w = a.radiance.w;   // both are the sky : the sky distance of the candidate
+                }
+                didHit = didHit || a.didHit;
+            }
+        }
+#endif
+
+    };
+}
+
 #ifdef __cplusplus
     inline static uint32_t TILE_SIZE = 16;
 #endif
 
 #ifndef __cplusplus
 
-// variable are independent. Never derive two values from the same seed value.
 
 static const uint  AP_WIDTH  = 32; // screen X
 static const uint  AP_HEIGHT = 32; // screen Y
@@ -1237,8 +1358,6 @@ static const float  BETA_MIE_SCAT      = 4.0e-5;
 static const float  BETA_MIE_ABS       = 4.4e-6;
 static const uint   AP_STEPS = 20;
 
-// the z depth ( meters ) that the froxel volume of the fog covers , the slices are spread logarithmically between these two . fogCalc ( writes the slices ) and
-// PostProcess ( reads them ) have to use the same numbers
 static const float FOG_NEAR = 0.01f;
 static const float FOG_FAR  = 200.0f;
 
@@ -1246,12 +1365,8 @@ static const uint SKY_VIEW_STEPS = 32;
 
 static const float OFFSET_PER_CASCADE = 10.0f;
 
-// the temporal accumulation of the shadow is NOT endless : the second channel of the shadow image is the number of the frames that the pixel has gathered ( 1 .. MAX_SHADOW_FRAME ) ,
-// the weight of the new frame is 1 / ( the number + 1 ) , so after MAX_SHADOW_FRAME frames the old ones fade out
 static const uint MAX_SHADOW_FRAME = 12u;
 
-// a history that is far from this frame ( the camera has jerked , the shadow behind the pixel is another one ) must not stay : the difference up to this value is the noise of
-// the rays and does not matter , above it the number of the frames is cut down , and at the difference 1 the history is thrown away completely ( the new frame has the weight 1 )
 static const float SHADOW_HISTORY_TOLERANCE = 0.35f;
 
 struct GeneralObjectInfo{
@@ -1279,27 +1394,20 @@ float3 offsetRay(float3 P , float3 N , float3 origin){
     return P + N * scale;
 }
 
-// the shadow of a lamp does not end at its radius with a jump : it fades out between lightRadius and lightRadius * ( 1 + fade ) , where fade is
-// GeneralFeatures::lightShadowFade ( ImGui : the shadow part of the features ) . 1 inside of the radius , 0 at the end of the fade . Forward+ puts a lamp
-// into the lists of the tiles with the same enlarged radius ( ForwardPlusInfo::lightShadowFade ) , so the lamp is there where its fading shadow still counts
 float lightShadowReach(const float distance , const float lightRadius , const float fade){
     const float outerRadius = lightRadius * (1.0f + max(fade , 0.0f));
-    // no fade : the shadow ends at the radius ( smoothstep with equal edges divides by zero )
     if(outerRadius <= lightRadius) return (distance <= lightRadius) ? 1.0f : 0.0f;
     return 1.0f - smoothstep(lightRadius , outerRadius , distance);
 }
 
 float luminance(float3 color) { return dot(color, float3(0.2126, 0.7152, 0.0722)); }
 
-// a radiance that is safe to store and to filter : NaN and Inf ( a division by 0 somewhere ) become 0 , they would be smeared by the filters and the history , and the rest is
-// limited to [ 0 , maxValue ] ( one very bright ray is a firefly : it is spread over the neighbours and comes back through the cache )
 float3 sanitizeRadiance(const float3 color , const float maxValue){
     const float3 finite = float3(isfinite(color.x) ? color.x : 0.0f , isfinite(color.y) ? color.y : 0.0f , isfinite(color.z) ? color.z : 0.0f);
     return clamp(finite , 0.0f , maxValue);
 }
 
 
-// rand() returns [0,1) so this can never produce activeLightCount().
 
 uint bufferIndex(uint2 pixel , uint width , uint height){
     const uint2 clamped = min(pixel , uint2(width - 1u , height - 1u));
@@ -1313,8 +1421,6 @@ uint rngNext(inout uint state){
     return (word >> 22u) ^ word;
 }
 
-// returns [0,1) - never exactly 1.0, so uint(rand() * count) can never index
-// one element past the end of an array.
 float rand(inout uint state){
     return float(rngNext(state)) * (1.0f / 4294967296.0f);
 }
@@ -1325,10 +1431,6 @@ uint initSeed(uint2 pixel, uint frameIndex){
     return seed;
 }
 
-// randNoise : the numbers for the DIRECTIONS ( the error is mostly high frequency in the picture and evenly spread in time , so the denoisers and the
-// temporal accumulation have less to remove than with white noise ) . It is NOT for the choices of a reservoir ( rand * weightSum < w ) : those must stay
-// random , the neighbours are not allowed to repeat each other there
-// every invocation starts with initNoise( pixel , frameIndex ) . the state is private to the entry point : a hit shader has to call it itself
 static uint2 g_noisePixel = uint2(0u , 0u);
 static uint g_noiseFrame = 0u;
 static uint g_noiseDimension = 0u;

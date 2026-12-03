@@ -1,0 +1,23 @@
+[stage:compute]
+#include SceneImages<<0>>
+#include RSP<<1>>
+#include SceneBuffers<<2>>
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+}
+
+[RSP]
+{
+    UniformBuffer RSPGeneral<<ShaderRead>>
+    StorageBuffer probeBuffer<<CURRENT , ShaderWrite>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
