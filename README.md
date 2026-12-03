@@ -32,6 +32,12 @@ This engine by that time contains such features as :
 10. Volumetric fog ( froxels )
 11. Atmosphere scattering ( LUT based )
 12. IBL ( diffuse irradiance of the sky )
+13. JDU - Joint Denoiser Upscaler , a small MLP on Cooperative Vector that denoises and upscales the indirect light
+14. ReSTIR Surface Scattering ( subsurface scattering with reservoirs )
+15. RSP - Reservoir Screen Probes , own idea of Global Illumination ( Ray Tracing only )
+16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
+17. GPU timers for every pass
+18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
 
 > One of the main goals was to imitate popular algorimth for Global Illumination
 Personally i like the idea of Reservoirs ( ReSTIR family ) , since they can easily used to perform
@@ -44,6 +50,7 @@ Which is Responsible for denoising a little the output result by making it stabl
 2. NRC
 3. ReSTIR PT
 4. Reservoir Radiance Caching ( the idea based on SHaRC )
+5. RSP ( Reservoir Screen Probes , own idea , Ray Tracing only )
 
 ## Workthough all these features
 
@@ -380,7 +387,8 @@ RSP not only fixes problem with locating the probes in world space , but also fi
 > Thats why there are Reservoirs required
 
 [TESTS] : RSP can only be used in RayTracing ( maybe in rasterization later , when i will decide to add it ).
-However the difference between ReSTIR GI and RSP is about *10 FPS* and *5 FPS* at hard scenes
+RSP is faster than ReSTIR GI by about *10 FPS* ( about *5 FPS* at hard scenes ) , but the picture is a little worse : it differs from the image of ReSTIR GI by about **3 - 5%**
+> So RSP gives a higher FPS in exchange for a slightly lower quality of the picture
 I didnt test how much different it is from SHaRC with Reservoirs , but i can say that the idea of RSP works pretty good
 
 ## NOTE
