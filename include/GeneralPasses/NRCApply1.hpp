@@ -126,7 +126,7 @@ namespace Passes
             }
 
             {
-                const auto result = cSources[Source::AI::NeuralRadianceCache::Name].source->requestFunction<Source::AI::NeuralRadianceCache::requestAdam>(Source::AI::NeuralRadianceCache::requestAdamInputName);
+                const auto result = cSources[Source::AI::NeuralRadianceCache::Name].source->requestFunction<Source::AI::NeuralRadianceCache::requestAdam>(Source::AI::NeuralRadianceCache::requestAdamName);
                 MOX_CHECK_RESULT(result)
 
                 adam = result.value();

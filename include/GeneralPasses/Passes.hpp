@@ -3,44 +3,37 @@
 #include "mDeferredPass.hpp"
 #include "mRTPass.hpp"
 #include "ForwardPlus.hpp"
-#include "AmbientOcclusion.hpp"
+#include "../moxNode/ComputeNode.hpp"
+#include "../moxSourceCluster/RSP.hpp"
 
 // the light
 #include "RayTracing.hpp"
 #include "PathTracing.hpp"
-#include "SHaRCPass.hpp"
 
 // the denoisers
 #include "BF.hpp"
-#include "ReBLUR.hpp"
-#include "ReLAX.hpp"
+// ReBLUR and ReLAX are ComputeNode too ( see Core.hpp ) : ReBLUR has the push constant ( 0 : the diffuse signal , 1 : the indirect one )
+namespace mox
+{
+namespace Passes
+{
+    using ReBLURNode = ComputeNodeT<std::uint32_t>;
+    using pReBLURNode = std::shared_ptr<ReBLURNode>;
+}
+}
 
-#include "EVUpdatePass.hpp"
-#include "HDRAE.hpp"
-#include "HDR.hpp"
 #include "Volumentric.hpp"
 #include "PostProcess.hpp"
 #include "DLSSPass.hpp"
 #include "GUIPass.hpp"
 #include "NRCTrain.hpp"
 #include "NRCBack.hpp"
-#include "NRCApply1.hpp"
-#include "NRCApply2.hpp"
-#include "NRCApply3.hpp"
+#include "NRCApply.hpp"
 #include "NKPDTrain.hpp"
 #include "NKPDBack.hpp"
-#include "NKPDApply1.hpp"
-#include "NKPDApply2.hpp"
-#include "NKPDApply3.hpp"
+#include "NKPDApply.hpp"
 #include "RayTracingIndirect.hpp"
 #include "PathTracingIndirect.hpp"
-#include "NKPDInference.hpp"
-#include "NKPDInferenceDiffuse.hpp"
 #include "JDUTrain.hpp"
 #include "JDUBack.hpp"
-#include "JDURecord.hpp"
-#include "JDUPass.hpp"
 #include "JDUapply.hpp"
-
-#include "RSPUpdate.hpp"
-#include "RSPTracePass.hpp"

@@ -9,7 +9,9 @@ namespace mox
 {
 namespace Passes
 {
-    class NKPDApply2 : public NodePass
+    // the optimizer of NKPD : ONE pass for all the layers of both nets ( it was NKPDApply1 , 2 and 3 : a layer each ) . there is no shader here : Adam of every layer
+    // is NeuralBuffer::adamStep ( processAdam.hlsl ) , it makes its own barriers . then the weights go back to the optimal layout and the gradients are cleared
+    class NKPDApply : public NodePass
     {
     public:
 
@@ -19,9 +21,9 @@ namespace Passes
             moxContext2* _Nonnull context;
         };
 
-        SetTypicalOperators(NKPDApply2)
+        SetTypicalOperators(NKPDApply)
 
-        explicit NKPDApply2(const CreateInfo& info) : NodePass(info.context , "NKPDApply2")
+        explicit NKPDApply(const CreateInfo& info) : NodePass(info.context , "NKPDApply")
         {
             const std::filesystem::path fileMOX = info.path_S + ".mox";
             const auto result = initFile(fileMOX);
@@ -52,12 +54,13 @@ namespace Passes
             const auto result = bindBarrier(cmd);
             MOX_CHECK_RESULT(result)
 
-            // Adam of the layer 1 ( NeuralBuffer::adamStep , processAdam.hlsl ) : it makes its own barriers
             adam(cmd);
+            translate(cmd , Source::AI::NKPD::TranslateType::ToOptimal);
+            annulment(cmd);
             return {};
         }
 
-        ~NKPDApply2() noexcept
+        ~NKPDApply() noexcept
         {
             processDelete();
         }
@@ -70,16 +73,19 @@ namespace Passes
         Source::AI::NKPD::requestTranslate translate{};
         Source::AI::NKPD::requestAnnulment annulment{};
         Source::AI::NKPD::requestAdam adam{};
-        
+
         void processDelete() noexcept override
         {
             pipe = nullptr;
             inputData = {};
             requestFeatures = {};
+            translate = {};
+            annulment = {};
+            adam = {};
             NodePass::processDelete();
         }
 
-        void processCopy(NKPDApply2&& input) noexcept
+        void processCopy(NKPDApply&& input) noexcept
         {
             pipe = std::move(input.pipe);
             inputData = input.inputData;
@@ -88,8 +94,6 @@ namespace Passes
 
         MOX_NO_DISCARD ErrorDataOutput<void> _implCreatePipe() noexcept
         {
-            moxContext2* context = inputData.context;
-
             try
             {
                 pipe = std::make_shared<ShaderPipe2>(inputData.context);
@@ -98,8 +102,8 @@ namespace Passes
             }
             catch(std::exception &e)
             {
-                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create Pipe or shader for NKPDApply2 pass , please check the ,logs above");
-            } 
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create Pipe for NKPDApply pass , please check the ,logs above");
+            }
 
             {
                 const auto result = cSources[Source::SceneBuffers::Name].source->requestFunction<Source::SceneBuffers::RequestFeaturesFunctionType>(Source::SceneBuffers::RequestFeaturesFunctionName);
@@ -123,16 +127,16 @@ namespace Passes
             }
 
             {
-                const auto result = cSources[Source::AI::NKPD::Name].source->requestFunction<Source::AI::NKPD::requestAdam>(Source::AI::NKPD::requestAdamHiddenName);
+                const auto result = cSources[Source::AI::NKPD::Name].source->requestFunction<Source::AI::NKPD::requestAdam>(Source::AI::NKPD::requestAdamName);
                 MOX_CHECK_RESULT(result)
 
                 adam = result.value();
             }
 
             return {};
-        }        
+        }
     };
 
-    MOX_DECLARE_PTR_STRUCTURE(NKPDApply2)
+    MOX_DECLARE_PTR_STRUCTURE(NKPDApply)
 }
 }

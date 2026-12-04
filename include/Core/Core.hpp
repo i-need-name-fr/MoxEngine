@@ -152,9 +152,7 @@ namespace mox
 
             nrct = nullptr;
             nrcb = nullptr;
-            nrcp1 = nullptr;
-            nrcp2 = nullptr;
-            nrcp3 = nullptr;
+            nrcApply = nullptr;
 
             nkpdt = nullptr;
             nkpdb = nullptr;
@@ -171,9 +169,7 @@ namespace mox
 
             nkpdi = nullptr;
             nkpdd = nullptr;
-            nkpdp1 = nullptr;
-            nkpdp2 = nullptr;
-            nkpdp3 = nullptr;
+            nkpdApply = nullptr;
 
             rtI = nullptr;
             ptI = nullptr;
@@ -371,9 +367,6 @@ namespace mox
             info.roughness = 1.0f;
             info.skipBlend = true;
             info.randomSSS = true;
-            // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
-            // info.skipNodes = {"exterior"};
-            // models[0]->setMatrix(intelSponzaMatrix() , 0);
             utils::ForgeBluePrint print{};
             print.mInfo = info;
             print.name = "sponza";
@@ -530,10 +523,13 @@ namespace mox
                 }
 
                 {
-                    Passes::AmbientOcclusion::CreateInfo info{};
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "AmbientOcclusion";
                     info.path_S = "../Shaders/AmbientOcclusion/AmbientOcclusion";
-                    ao = std::make_shared<Passes::AmbientOcclusion>(info);
+                    info.dispatchExtent = ComputeNode::groupsFor(ctx->getResolutionExtent());
+                    info.condition = [](const GeneralFeatures& f){return f.AO != AO_NOT_REQUIRED;};
+                    ao = std::make_shared<ComputeNode>(info);
                 }
 
                 {
@@ -544,10 +540,16 @@ namespace mox
                 }
 
                 {
-                    Passes::SHaRCPass::CreateInfo info{};
+                    const VkExtent2D res = ctx->getResolutionExtent();
+                    const VkExtent2D tiles = {(res.width + MOX_SHARC_RESOLUTION_DIVISOR - 1u) / MOX_SHARC_RESOLUTION_DIVISOR , (res.height + MOX_SHARC_RESOLUTION_DIVISOR - 1u) / MOX_SHARC_RESOLUTION_DIVISOR};
+
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "SHaRCPass";
                     info.path_S = "../Shaders/SHaRC/SHaRCPass";
-                    sharcPass = std::make_shared<Passes::SHaRCPass>(info);
+                    info.dispatchExtent = ComputeNode::groupsFor(tiles);
+                    info.condition = [](const GeneralFeatures& f){return f.SHaRC != 0;};
+                    sharcPass = std::make_shared<ComputeNode>(info);
                 }
 
                 {
@@ -581,37 +583,43 @@ namespace mox
                 }
 
                 {
-                    Passes::ReBLUR<false , ShaderType::temporal>::CreateInfo t{};
-                    t.context = ctx;
-                    t.path_S = "../Shaders/denoiser/ReBLUR_temporal";
-                    reblurt = std::make_shared<Passes::ReBLUR<false , ShaderType::temporal>>(t);
+                    const VkExtent3D diffuseGroups = Passes::ReBLURNode::groupsFor(ctx->getResolutionExtent());
+                    const VkExtent3D indirectGroups = Passes::ReBLURNode::groupsFor(Source::indirectExtent(ctx->getResolutionExtent()));
 
-                    Passes::ReBLUR<false , ShaderType::Spatial>::CreateInfo s{};
-                    s.context = ctx;
-                    s.path_S = "../Shaders/denoiser/ReBLUR_spatial";
-                    reblurs = std::make_shared<Passes::ReBLUR<false , ShaderType::Spatial>>(s);
+                    const auto makeReBLUR = [&](const char* name , const char* path , const bool indirect) -> Passes::pReBLURNode
+                    {
+                        Passes::ReBLURNode::CreateInfo info{};
+                        info.context = ctx;
+                        info.NodeName = name;
+                        info.path_S = path;
+                        info.dispatchExtent = indirect ? indirectGroups : diffuseGroups;
+                        info.condition = indirect ? Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.NKPDTrain != 0;})
+                                                  : Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.ReBLUR != 0;});
+                        info.push = indirect ? 1u : 0u;
+                        return std::make_shared<Passes::ReBLURNode>(info);
+                    };
 
-                    Passes::ReBLUR<true , ShaderType::temporal>::CreateInfo ti{};
-                    ti.context = ctx;
-                    ti.path_S = "../Shaders/denoiser/ReBLUR_temporal";
-                    reblurt_indirect = std::make_shared<Passes::ReBLUR<true , ShaderType::temporal>>(ti);
-
-                    Passes::ReBLUR<true , ShaderType::Spatial>::CreateInfo si{};
-                    si.context = ctx;
-                    si.path_S = "../Shaders/denoiser/ReBLUR_spatial";
-                    reblurs_indirect = std::make_shared<Passes::ReBLUR<true , ShaderType::Spatial>>(si);
+                    reblurt = makeReBLUR("ReBLURT_Diffuse" , "../Shaders/denoiser/ReBLUR_temporal" , false);
+                    reblurs = makeReBLUR("ReBLURS_Diffuse" , "../Shaders/denoiser/ReBLUR_spatial" , false);
+                    reblurt_indirect = makeReBLUR("ReBLURT_Indirect" , "../Shaders/denoiser/ReBLUR_temporal" , true);
+                    reblurs_indirect = makeReBLUR("ReBLURS_Indirect" , "../Shaders/denoiser/ReBLUR_spatial" , true);
                 }
 
                 {
-                    Passes::ReLAX<ShaderType::temporal>::CreateInfo t{};
-                    t.context = ctx;
-                    t.path_S = "../Shaders/denoiser/ReLAX_temporal";
-                    relaxt = std::make_shared<Passes::ReLAX<ShaderType::temporal>>(t);
+                    // ReLAX : the full resolution
+                    const auto makeReLAX = [&](const char* name , const char* path) -> pComputeNode
+                    {
+                        ComputeNode::CreateInfo info{};
+                        info.context = ctx;
+                        info.NodeName = name;
+                        info.path_S = path;
+                        info.dispatchExtent = ComputeNode::groupsFor(ctx->getResolutionExtent());
+                        info.condition = [](const GeneralFeatures& f){return f.ReLAX != 0;};
+                        return std::make_shared<ComputeNode>(info);
+                    };
 
-                    Passes::ReLAX<ShaderType::Spatial>::CreateInfo s{};
-                    s.context = ctx;
-                    s.path_S = "../Shaders/denoiser/ReLAX_spatial";
-                    relaxs = std::make_shared<Passes::ReLAX<ShaderType::Spatial>>(s);
+                    relaxt = makeReLAX("ReLAXT" , "../Shaders/denoiser/ReLAX_temporal");
+                    relaxs = makeReLAX("ReLAXS" , "../Shaders/denoiser/ReLAX_spatial");
                 }
 
                 {
@@ -631,24 +639,31 @@ namespace mox
                 }
 
                 {
-                    Passes::HDRAE::CreateInfo info{};
+                    // HDRAE and HDR read DLSSImage : the real size of the window
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "HDRAE";
                     info.path_S = "../Shaders/HDR/HDRAE";
-                    hdrae = std::make_shared<Passes::HDRAE>(info);
+                    info.dispatchExtent = ComputeNode::groupsFor(ctx->sc->extent);
+                    hdrae = std::make_shared<ComputeNode>(info);
                 }
 
                 {
-                    Passes::EVUpdatePass::CreateInfo info{};
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "EVUpdatePass";
                     info.path_S = "../Shaders/HDR/updateEV";
-                    evUpdate = std::make_shared<Passes::EVUpdatePass>(info);
+                    info.dispatchExtent = {1 , 1 , 1};
+                    evUpdate = std::make_shared<ComputeNode>(info);
                 }
 
                 {
-                    Passes::HDR::CreateInfo info{};
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "HDR";
                     info.path_S = "../Shaders/HDR/HDR";
-                    hdr = std::make_shared<Passes::HDR>(info);
+                    info.dispatchExtent = ComputeNode::groupsFor(ctx->sc->extent);
+                    hdr = std::make_shared<ComputeNode>(info);
                 }
 
                 {
@@ -674,24 +689,11 @@ namespace mox
                 }
 
                 {
-                    Passes::NRCApply1::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NRC/applyHidden";
-                    nrcp1 = std::make_shared<Passes::NRCApply1>(info);
-                }
-
-                {
-                    Passes::NRCApply2::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NRC/applyOutput";
-                    nrcp2 = std::make_shared<Passes::NRCApply2>(info);
-                }
-
-                {
-                    Passes::NRCApply3::CreateInfo info{};
+                    // ONE pass : Adam of both layers , the hash grid , the translate and the annulment
+                    Passes::NRCApply::CreateInfo info{};
                     info.context = ctx;
                     info.path_S = "../Shaders/NRC/applyHash";
-                    nrcp3 = std::make_shared<Passes::NRCApply3>(info);
+                    nrcApply = std::make_shared<Passes::NRCApply>(info);
                 }
 
                 // NKPD : the counters of the step , the backward ( two passes : the diffuse and the indirect signal , the push constant is the template argument ) and the Adam of the 3 layers
@@ -716,45 +718,37 @@ namespace mox
                     nkpdbi = std::make_shared<Passes::NKPDBack<1>>(info);
                 }
 
+                static_assert(Passes::NKPD_PASS_STEPS.size() == 1 , "the inference of NKPD is one ComputeNode : one dispatch . for several steps it needs a loop with the barriers");
                 {
-                    // NKPD of the indirect light : its own pass with the resolution of indirectImage ( the diffuse signal is denoised in PostProcess )
-                    Passes::NKPDInference::CreateInfo info{};
+                    Passes::NKPDInferenceNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "NKPDInference_Indirect";
                     info.path_S = "../Shaders/NKPD/inferenceIndirect";
-                    nkpdi = std::make_shared<Passes::NKPDInference>(info);
+                    info.dispatchExtent = Passes::NKPDInferenceNode::groupsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+                    info.condition = [](const GeneralFeatures& f){return f.NKPD != 0 && MOX_JDU_TRAINING_REQUIRED;};
+                    info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
+                    nkpdi = std::make_shared<Passes::NKPDInferenceNode>(info);
                 }
 
                 {
-                    // NKPD of the diffuse light : its own passes ( the full resolution ) before PostProcess
-                    Passes::NKPDInferenceDiffuse::CreateInfo info{};
+                    Passes::NKPDInferenceNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "NKPDInference_Diffuse";
                     info.path_S = "../Shaders/NKPD/inferenceDiffuse";
-                    nkpdd = std::make_shared<Passes::NKPDInferenceDiffuse>(info);
+                    info.dispatchExtent = Passes::NKPDInferenceNode::groupsFor(ctx->getResolutionExtent());
+                    info.condition = [](const GeneralFeatures& f){return f.NKPD != 0;};
+                    info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
+                    nkpdd = std::make_shared<Passes::NKPDInferenceNode>(info);
                 }
 
                 {
-                    Passes::NKPDApply1::CreateInfo info{};
+                    Passes::NKPDApply::CreateInfo info{};
                     info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/applyInput";
-                    nkpdp1 = std::make_shared<Passes::NKPDApply1>(info);
+                    info.path_S = "../Shaders/NKPD/apply";
+                    nkpdApply = std::make_shared<Passes::NKPDApply>(info);
                 }
 
                 {
-                    Passes::NKPDApply2::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/applyHidden";
-                    nkpdp2 = std::make_shared<Passes::NKPDApply2>(info);
-                }
-
-                {
-                    Passes::NKPDApply3::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/applyOutput";
-                    nkpdp3 = std::make_shared<Passes::NKPDApply3>(info);
-                }
-
-                {
-                    // JDU ( the training only : MOX_JDU_TRAINING_REQUIRED ) : the counters of the step and the backward pass
                     Passes::JDUTrain::CreateInfo info{};
                     info.context = ctx;
                     info.path_S = "../Shaders/JDU/trainingShader";
@@ -775,18 +769,28 @@ namespace mox
                     jdua = std::make_shared<Passes::JDUApply>(info);
                 }
 
-                { // pass
-                    Passes::JDUPass::CreateInfo info{};
+                { // pass : the full resolution
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "JDUPass";
                     info.path_S = "../Shaders/JDU/JDUPass";
-                    jdup = std::make_shared<Passes::JDUPass>(info);
+                    info.dispatchExtent = ComputeNode::groupsFor(ctx->getResolutionExtent());
+                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain;};
+                    jdup = std::make_shared<ComputeNode>(info);
                 }
 
-                { // record
-                    Passes::JDURecord::CreateInfo info{};
+                { 
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "JDURecord";
                     info.path_S = "../Shaders/JDU/JDURecord";
-                    jdur = std::make_shared<Passes::JDURecord>(info);
+#if MOX_JDU_TRAINING_REQUIRED
+                    info.dispatchExtent = ComputeNode::groupsFor(Source::JDUExtent(ctx->getResolutionExtent()));
+#else
+                    info.dispatchExtent = ComputeNode::groupsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+#endif
+                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain;};
+                    jdur = std::make_shared<ComputeNode>(info);
                 }
 
                 {
@@ -812,27 +816,34 @@ namespace mox
                 }
 
                 {
-                    Passes::RSPTracePass::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/RSP/probeRT";
-                    rspTrace = std::make_shared<Passes::RSPTracePass>(info);
-                }
+                    // the probes trace over the ATLAS ( every texel of a probe ) , the update goes over the PROBES
+                    const ::RSP::RSPGeneralInfo& rspData = sources.rsp->generalData;
 
-                {
-                    Passes::RSPUpdate::CreateInfo info{};
+                    ComputeNode::CreateInfo info{};
                     info.context = ctx;
-                    info.path_S = "../Shaders/RSP/updatePositions";
-                    rspUpdate = std::make_shared<Passes::RSPUpdate>(info);
+                    info.NodeName = "RSPTracePass";
+                    info.path_S = "../Shaders/RSP/probeRT";
+                    info.dispatchExtent = ComputeNode::groupsFor(VkExtent2D{rspData.atlasWidth , rspData.atlasHeight});
+                    info.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
+                    rspTrace = std::make_shared<ComputeNode>(info);
+
+                    ComputeNode::CreateInfo update{};
+                    update.context = ctx;
+                    update.NodeName = "RSPUpdate";
+                    update.path_S = "../Shaders/RSP/updatePositions";
+                    update.dispatchExtent = ComputeNode::groupsFor(VkExtent2D{rspData.probesPerX , rspData.probesPerY});
+                    update.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
+                    rspUpdate = std::make_shared<ComputeNode>(update);
                 }
                 
                 {
-                    NodePass* order[] = {
-                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get()
+                    std::vector<NodePass*> order = {
+                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get()
                         , rspUpdate.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
-                        nkpdp1.get() , nkpdp2.get() , nkpdp3.get() ,
+                        nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
                         volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
@@ -858,11 +869,11 @@ namespace mox
                 // }
 
                 {
-                    NodePass* order[] = {
-                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcp1.get() , nrcp2.get() , nrcp3.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                    std::vector<NodePass*> order = {
+                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
-                        nkpdp1.get() , nkpdp2.get() , nkpdp3.get() ,
+                        nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
                         volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
@@ -896,10 +907,8 @@ namespace mox
             #endif
 
             GeneralFeatures& features = featureSettings;
-            // features : R did nothing
             features.currentMode = context->user->currentMode;
             FogVolume& fogData = fogSettings;
-            // the time of the wind of the dust ( seconds , not too big : the float loses the fractions )
             fogData.dustTime = std::fmod(fogData.dustTime + dt , 3600.0f);
             SkyViewData& skyData = skySettings;
             SunSource& sun = sunSettings;
@@ -937,7 +946,6 @@ namespace mox
                     warming = true;
                 }
 
-                // the truth is not clean yet ( too few frames in the mean ) , or the camera moves : no steps
                 if(features.NKPDTrain && trainingFrames < MOX_TRAINING_WARMUP_FRAMES + MOX_TRAINING_MIN_FRAMES) warming = true;
 
                 if(warming)
@@ -1759,24 +1767,24 @@ namespace mox
         Passes::pmIndirectPass mindirect{};
         Passes::pmDeferredPass deferred{};
         Passes::pForwardPlus forward{};
-        Passes::pAmbientOcclusion ao{};
+        pComputeNode ao{};
         Passes::pBF bf{};
 
-        Passes::pReBLUR<false , ShaderType::temporal> reblurt;
-        Passes::pReBLUR<false , ShaderType::Spatial> reblurs;
-        Passes::pReBLUR<true , ShaderType::temporal> reblurt_indirect;
-        Passes::pReBLUR<true , ShaderType::Spatial> reblurs_indirect;
+        Passes::pReBLURNode reblurt;
+        Passes::pReBLURNode reblurs;
+        Passes::pReBLURNode reblurt_indirect;
+        Passes::pReBLURNode reblurs_indirect;
 
-        Passes::pReLAX<ShaderType::temporal> relaxt;
-        Passes::pReLAX<ShaderType::Spatial> relaxs;
-        Passes::pHDR hdr{};
-        Passes::pHDRAE hdrae{};
+        pComputeNode relaxt;
+        pComputeNode relaxs;
+        pComputeNode hdr{};
+        pComputeNode hdrae{};
         Passes::pDLSSPass dlssPass{};
-        Passes::pEVUpdatePass evUpdate{};
+        pComputeNode evUpdate{};
 
         Passes::pPostProcess pProcess{};
         Passes::pVolumentric volumentric{};
-        Passes::pSHaRCPass sharcPass{};
+        pComputeNode sharcPass{};
         Passes::pmRTPass mrt{};
 
         Passes::pRayTracing rt{};
@@ -1786,27 +1794,23 @@ namespace mox
 
         Passes::pNRCTrain nrct{};
         Passes::pNRCBack nrcb{};
-        Passes::pNRCApply1 nrcp1{};
-        Passes::pNRCApply2 nrcp2{};
-        Passes::pNRCApply3 nrcp3{};
+        Passes::pNRCApply nrcApply{};
 
         Passes::pNKPDTrain nkpdt{};
         Passes::pNKPDBack<0> nkpdb{};
         Passes::pNKPDBack<1> nkpdbi{};
-        Passes::pNKPDInference nkpdi{};
-        Passes::pNKPDInferenceDiffuse nkpdd{};
-        Passes::pNKPDApply1 nkpdp1{};
-        Passes::pNKPDApply2 nkpdp2{};
-        Passes::pNKPDApply3 nkpdp3{};
+        Passes::pNKPDInferenceNode nkpdi{};
+        Passes::pNKPDInferenceNode nkpdd{};
+        Passes::pNKPDApply nkpdApply{};
 
         Passes::pJDUTrain jdut{};
         Passes::pJDUBack jdub{};
         Passes::pJDUApply jdua{};
-        Passes::pJDUPass jdup{};
-        Passes::pJDURecord jdur{};
+        pComputeNode jdup{};
+        pComputeNode jdur{};
 
-        Passes::pRSPUpdate rspUpdate{};
-        Passes::pRSPTracePass rspTrace{};
+        pComputeNode rspUpdate{};
+        pComputeNode rspTrace{};
 
         Passes::pGUIPass guiPass{};
 

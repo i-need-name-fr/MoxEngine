@@ -322,8 +322,7 @@ Examples
 # Next Features
 
 1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
-2. Reservoir ScreenSpace Probes or RSSP , inspired by **Cascade Radiance** combined with **ReSTIR**
-3. Add sort of optimization for textures with format BC7 or smth like that
+2. Add sort of optimization for textures with format BC7 or smth like that
    
 ## PATCH 29.11.26
 
@@ -400,3 +399,14 @@ Updated SHaRC system for reading the cache , however for now as an alternative S
 Can be used only for cache reading as for alternative of NRC
 > i deleted MIS for SHaRC , since i wanted to add update version of RSP , since it works to good , however
 > it didnt work out good , i will try to fix it
+
+## COMPUTE NODE
+
+A new **Compute Node** is a new class made from NodePass , it solves a simple problem 
+Instead of creating a class for each similar pass, ComputeNode is a solution for that simple problem
+> Deleted NRCApply1 , 2 , 3  and same for NKPD , AO pass , SHaRC pass , HDR , HDRAE , EVUpdate , JDU Pass , JDU Record and other
+> by deleting i mean that its now a ComputeNode 
+
+Also ComputeNode can perform pushing constants that are can be based on function 
+> deleted ReBLUR , ReLAX , because they can be replaced with ComputeNode
+Everything works with the same speed , the only difference is less code to check and write

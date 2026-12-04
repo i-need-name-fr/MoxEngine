@@ -1,0 +1,38 @@
+[stage:compute]
+#include NKPD<<0>>
+#include SceneBuffers<<1>>
+
+[NKPD]
+{
+    StorageBuffer NKPDGeneral<<ShaderRead>>
+
+    UniformBuffer inputOffsetBuffer<<ShaderRead>>
+    UniformBuffer inputPtrBuffer<<ShaderRead>>
+    StorageBuffer inputWeightBuffer<<ShaderBoth>>
+    StorageBuffer inputGradBuffer<<ShaderRead>>
+    StorageBuffer inputStagingGradBuffer<<ShaderRead>>
+    StorageBuffer inputStagingWeightBuffer<<ShaderWrite>>
+    StorageBuffer inputParamBuffer<<ShaderBoth>>
+
+    UniformBuffer hiddenOffsetBuffer<<ShaderRead>>
+    UniformBuffer hiddenPtrBuffer<<ShaderRead>>
+    StorageBuffer hiddenWeightBuffer<<ShaderBoth>>
+    StorageBuffer hiddenGradBuffer<<ShaderRead>>
+    StorageBuffer hiddenStagingGradBuffer<<ShaderRead>>
+    StorageBuffer hiddenStagingWeightBuffer<<ShaderWrite>>
+    StorageBuffer hiddenParamBuffer<<ShaderBoth>>
+
+    UniformBuffer outputOffsetBuffer<<ShaderRead>>
+    UniformBuffer outputPtrBuffer<<ShaderRead>>
+    StorageBuffer outputWeightBuffer<<ShaderBoth>>
+    StorageBuffer outputGradBuffer<<ShaderRead>>
+    StorageBuffer outputStagingGradBuffer<<ShaderRead>>
+    StorageBuffer outputStagingWeightBuffer<<ShaderWrite>>
+    StorageBuffer outputParamBuffer<<ShaderBoth>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
+}

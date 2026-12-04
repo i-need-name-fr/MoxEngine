@@ -25,10 +25,9 @@ namespace AI
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::NeuralRadianceCache::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
 
-        // Adam of one layer of the MLP : NeuralBuffer::adamStep ( processAdam.hlsl ) . the hash grid has its own shader
+        // Adam of BOTH layers of the MLP in one call : NeuralBuffer::adamStep ( processAdam.hlsl ) . the hash grid has its own shader
         using requestAdam = std::function<void(VkCommandBuffer&)>;
-        inline static const std::string requestAdamInputName = "__MOX_NRC_REQUEST_ADAM_INPUT__";
-        inline static const std::string requestAdamOutputName = "__MOX_NRC_REQUEST_ADAM_OUTPUT__";
+        inline static const std::string requestAdamName = "__MOX_NRC_REQUEST_ADAM__";
 
         inline static const std::string requestTranslateName = "__MOX_NRC_REQUEST_TRANSLATE_TO_NAME__";
         inline static const std::string requestAnnulmentName = "__MOX_NRC_REQUEST_ANNULMENT__";
@@ -297,8 +296,12 @@ namespace AI
             return {};
         }
 
-        [[gnu::hot]] void _implAdamInput(VkCommandBuffer& cmd) noexcept { inputLayer->adamStep(cmd , NRCGeneralData.get()); }
-        [[gnu::hot]] void _implAdamOutput(VkCommandBuffer& cmd) noexcept { outputLayer->adamStep(cmd , NRCGeneralData.get()); }
+        // one step of Adam for both layers ( NRCGeneralData holds the counters ) : every adamStep makes its own barriers
+        [[gnu::hot]] void _implAdam(VkCommandBuffer& cmd) noexcept
+        {
+            inputLayer->adamStep(cmd , NRCGeneralData.get());
+            outputLayer->adamStep(cmd , NRCGeneralData.get());
+        }
 
         [[gnu::hot]] void _implAnnulment(VkCommandBuffer& cmd) noexcept
         {
@@ -399,14 +402,8 @@ namespace AI
             }
 
             {
-                NeuralRadianceCache::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamInput(cmd);};
-                const auto result = _implAddFunction(function , NeuralRadianceCache::requestAdamInputName);
-                MOX_CHECK_RESULT(result)
-            }
-
-            {
-                NeuralRadianceCache::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamOutput(cmd);};
-                const auto result = _implAddFunction(function , NeuralRadianceCache::requestAdamOutputName);
+                NeuralRadianceCache::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdam(cmd);};
+                const auto result = _implAddFunction(function , NeuralRadianceCache::requestAdamName);
                 MOX_CHECK_RESULT(result)
             }
 

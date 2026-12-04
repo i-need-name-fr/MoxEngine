@@ -54,11 +54,9 @@ namespace AI
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::NKPD::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
 
-        // Adam of one layer : NeuralBuffer::adamStep ( processAdam.hlsl )
+        // Adam of ALL the layers of both nets in one call : NeuralBuffer::adamStep ( processAdam.hlsl )
         using requestAdam = std::function<void(VkCommandBuffer&)>;
-        inline static const std::string requestAdamInputName = "__MOX_NKPD_REQUEST_ADAM_INPUT__";
-        inline static const std::string requestAdamHiddenName = "__MOX_NKPD_REQUEST_ADAM_HIDDEN__";
-        inline static const std::string requestAdamOutputName = "__MOX_NKPD_REQUEST_ADAM_OUTPUT__";
+        inline static const std::string requestAdamName = "__MOX_NKPD_REQUEST_ADAM__";
 
         inline static const std::string requestTranslateName = "__MOX_NKPD_REQUEST_TRANSLATE_TO_NAME__";
         inline static const std::string requestAnnulmentName = "__MOX_NKPD_REQUEST_ANNULMENT__";
@@ -316,21 +314,15 @@ namespace AI
             indirectOutputLayer->annulment(cmd);
         }
 
-        // one pass = the same layer of both nets : every net has its own counters ( the number of the valid samples is its own )
-        [[gnu::hot]] void _implAdamInput(VkCommandBuffer& cmd) noexcept
+        // one step of Adam for all the layers of both nets : every net has its own counters ( the number of the valid samples is its own ) , every adamStep makes its own barriers
+        [[gnu::hot]] void _implAdam(VkCommandBuffer& cmd) noexcept
         {
             inputLayer->adamStep(cmd , NKPDGeneral.get());
             indirectInputLayer->adamStep(cmd , NKPDGeneralIndirect.get());
-        }
 
-        [[gnu::hot]] void _implAdamHidden(VkCommandBuffer& cmd) noexcept
-        {
             hiddenLayer->adamStep(cmd , NKPDGeneral.get());
             indirectHiddenLayer->adamStep(cmd , NKPDGeneralIndirect.get());
-        }
 
-        [[gnu::hot]] void _implAdamOutput(VkCommandBuffer& cmd) noexcept
-        {
             outputLayer->adamStep(cmd , NKPDGeneral.get());
             indirectOutputLayer->adamStep(cmd , NKPDGeneralIndirect.get());
         }
@@ -455,20 +447,8 @@ namespace AI
             }
 
             {
-                NKPD::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamInput(cmd);};
-                const auto result = _implAddFunction(function , NKPD::requestAdamInputName);
-                MOX_CHECK_RESULT(result)
-            }
-
-            {
-                NKPD::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamHidden(cmd);};
-                const auto result = _implAddFunction(function , NKPD::requestAdamHiddenName);
-                MOX_CHECK_RESULT(result)
-            }
-
-            {
-                NKPD::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdamOutput(cmd);};
-                const auto result = _implAddFunction(function , NKPD::requestAdamOutputName);
+                NKPD::requestAdam function = [&](VkCommandBuffer& cmd) -> void{_implAdam(cmd);};
+                const auto result = _implAddFunction(function , NKPD::requestAdamName);
                 MOX_CHECK_RESULT(result)
             }
 
