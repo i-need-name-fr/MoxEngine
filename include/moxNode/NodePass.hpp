@@ -295,6 +295,17 @@ namespace mox
             return data;
         }
 
+        // the size of ONE work group from [dispatch: X , Y , Z] of the .mox file
+        const VkExtent3D getDispatchSize() const noexcept
+        {
+            return moxFILE->dispatch;
+        }
+
+        bool isDispatchDeclared() const noexcept
+        {
+            return moxFILE.has_value() && moxFILE->dispatchDeclared;
+        }
+
     private:
 
         std::optional<mox::FileData> moxFILE{}; // file should be analyzed from start , given both .hlsl and .mox files 

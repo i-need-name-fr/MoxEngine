@@ -263,7 +263,10 @@ It has a C++ and C style syntax , however there are some rules
 1. each .mox file **should have a Pipeline Stage written in the file** , the format for stage is
 *[stage:compute]* or *[stage:graphics]*
 > all supported stages : compute , graphics , raytracing , transfer
-2. to attach the *SourceCluster* you should define
+2. *[dispatch: X , Y , Z]* - **the size of one work group** ( the same as *[numthreads(X , Y , Z)]* in the shader ) , **optional** , but a *ComputeNode* needs it
+> the node gets the amount of *threads* in its CreateInfo ( *dispatchExtent* ) and divides it by this size , rounding up , so the C++ code does not repeat the number from the shader
+> once per file , outside of the sets , the numbers are not 0 ( for example *[dispatch: 8 , 8 , 1]* )
+3. to attach the *SourceCluster* you should define
 
 *#include <name><<set index>>*
 
@@ -283,6 +286,7 @@ for example:
 #include SceneImages<<1>>
 
 [stage:compute]
+[dispatch: 8 , 8 , 1]
 
 [SceneImages]
 {

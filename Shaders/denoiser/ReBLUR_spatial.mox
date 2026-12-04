@@ -1,6 +1,8 @@
-[stage:compute]
 #include SceneBuffers<<0>>
 #include SceneImages<<1>>
+
+[stage:compute]
+[dispatch: 8,8,1]
 
 [SceneImages]
 {

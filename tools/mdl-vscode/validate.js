@@ -40,6 +40,7 @@ function validate(text, knownSets) {
     const content = new Map();        // set name -> { keys : Set , names : Map<name , {pingPong}[]> , bindings : Map<binding , name> }
     let open = null;                  // { name , line }
     let braces = false;
+    let dispatchLine = null;          // the line of [dispatch: X , Y , Z] , optional , only one
     let stageLine = null;             // the line of [stage:...] , it is required and can be only one
     let last = null;                  // the last variable of the open set : { name , options : string[] } , the [options:...] line belongs to it
 
@@ -143,6 +144,29 @@ function validate(text, knownSets) {
                 continue;
             }
             stageLine = i;
+            continue;
+        }
+
+        // ---- [dispatch: X , Y , Z] : the size of ONE work group ( like numthreads ) , once per file , outside of the sets , optional
+        if (line.startsWith('[dispatch:')) {
+            const m = /^\[dispatch:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]$/.exec(line);
+            if (!m) {
+                whole('wrong dispatch line , expected : [dispatch: X , Y , Z] , for example [dispatch: 8 , 8 , 1]');
+                continue;
+            }
+            if (Number(m[1]) === 0 || Number(m[2]) === 0 || Number(m[3]) === 0) {
+                whole('the size of the work group can not be 0');
+                continue;
+            }
+            if (dispatchLine !== null) {
+                whole(`the dispatch is already declared ( line ${dispatchLine + 1} ) , it can be only one per file`);
+                continue;
+            }
+            if (open) {
+                whole(`the dispatch has to be outside of the sets , but the set "${open.name}" is open`);
+                continue;
+            }
+            dispatchLine = i;
             continue;
         }
 

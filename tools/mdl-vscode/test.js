@@ -106,6 +106,18 @@ badRaw('stage empty', '[stage:]\n' + B, 'wrong stage line');
 badRaw('stage twice', '[stage:compute]\n[stage:graphics]\n' + B, 'already declared');
 badRaw('stage in the set', '[stage:compute]\n#include NKPD<<0>>\n[NKPD]\n{\n [stage:graphics]\n}\n', 'outside of the sets');
 
+// [dispatch: X , Y , Z] , optional , once , outside of the sets
+okRaw('dispatch', '[stage:compute]\n[dispatch: 8 , 8 , 1]\n' + B);
+okRaw('dispatch no spaces', '[stage:compute]\n[dispatch:8,8,1]\n' + B);
+okRaw('dispatch at the end', '[stage:compute]\n' + B + '[dispatch: 1 , 1 , 1]\n');
+badRaw('dispatch 2 numbers', '[stage:compute]\n[dispatch: 8 , 8]\n' + B, 'wrong dispatch line');
+badRaw('dispatch not closed', '[stage:compute]\n[dispatch: 8 , 8 , 1\n' + B, 'wrong dispatch line');
+badRaw('dispatch garbage', '[stage:compute]\n[dispatch: 8 , 8 , 1]x\n' + B, 'wrong dispatch line');
+badRaw('dispatch letters', '[stage:compute]\n[dispatch: a , 8 , 1]\n' + B, 'wrong dispatch line');
+badRaw('dispatch zero', '[stage:compute]\n[dispatch: 8 , 0 , 1]\n' + B, 'can not be 0');
+badRaw('dispatch twice', '[stage:compute]\n[dispatch: 8 , 8 , 1]\n[dispatch: 8 , 8 , 1]\n' + B, 'already declared');
+badRaw('dispatch in the set', '[stage:compute]\n#include NKPD<<0>>\n[NKPD]\n{\n [dispatch: 8 , 8 , 1]\n}\n', 'outside of the sets');
+
 // the position of the error has to point into the line
 const d = validate('#include NKPD<<0>>\n[NKPD]\n{\n StorageBuffer a<<ShaderReed>>\n}\n', known)[0];
 check('position', d.line === 3 && d.start === 18 && d.end === 28, JSON.stringify(d));

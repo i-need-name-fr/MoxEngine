@@ -41,15 +41,15 @@ namespace mox
             moxContext2* context;
             std::string NodeName;
             std::string path_S;
-            VkExtent3D dispatchExtent{1 , 1 , 1};
+            VkExtent3D dispatchExtent{1 , 1 , 1};   // the amount of THREADS ( not groups ) : the groups = dispatchExtent / [dispatch: X , Y , Z] of the .mox file , rounded up
             FeatureFunctionType condition{};
             T push{};
             PushSourceType pushSource{};
         };
 
-        MOX_NO_DISCARD static VkExtent3D groupsFor(const VkExtent2D extent , const std::uint32_t tile = 8u) noexcept
+        MOX_NO_DISCARD static VkExtent3D threadsFor(const VkExtent2D extent) noexcept
         {
-            return VkExtent3D{(extent.width + tile - 1u) / tile , (extent.height + tile - 1u) / tile , 1u};
+            return VkExtent3D{extent.width , extent.height , 1u};
         }
 
         explicit ComputeNodeT(const CreateInfo& info) : NodePass(info.context , info.NodeName)
@@ -108,7 +108,7 @@ namespace mox
                 vkCmdPushConstants(cmd , pipe->layout->layout , VK_SHADER_STAGE_COMPUTE_BIT , 0 , sizeof(T) , &value);
             }
 
-            vkCmdDispatch(cmd , inputData.dispatchExtent.width , inputData.dispatchExtent.height , inputData.dispatchExtent.depth);
+            vkCmdDispatch(cmd , dispatch.width , dispatch.height , dispatch.depth);
 
             shaders[0] = nullptr;
 
@@ -130,6 +130,8 @@ namespace mox
         CreateInfo inputData{};
         T push{};
         PushSourceType pushSource{};
+
+        VkExtent3D dispatch{1 ,1 , 1};
 
         void processDelete() noexcept override
         {
@@ -190,7 +192,17 @@ namespace mox
 
                 features = result.value();
             }
+            if(!isDispatchDeclared())
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("the .mox file of ComputeNode has no [dispatch: X , Y , Z] line ( the size of the work group ) , Node name -> {}" , inputData.NodeName));
+            }
 
+            // dispatchExtent is the amount of THREADS , the size of a group is in the .mox file
+            const VkExtent3D ex = getDispatchSize();
+            const std::uint32_t x = (inputData.dispatchExtent.width + ex.width - 1u) / ex.width;
+            const std::uint32_t y = (inputData.dispatchExtent.height + ex.height - 1u) / ex.height;
+            const std::uint32_t z = (inputData.dispatchExtent.depth + ex.depth - 1u) / ex.depth;
+            dispatch = {x , y , z};
             return {};
         }
     };

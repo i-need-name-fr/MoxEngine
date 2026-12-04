@@ -67,6 +67,8 @@ namespace mox
         uint8_t containsPingPong{};
         uint32_t totalBindingUsage{};
         VkPipelineStageFlags2 stage{};
+        VkExtent3D dispatch{1 , 1 , 1};     // the size of one work group : [dispatch: X , Y , Z]
+        bool dispatchDeclared{false};
     };
 
     // the old name is kept , since NodePass and DescriptorLayout use DescriptorFile::_moxGeneralSet
@@ -311,9 +313,8 @@ namespace MDL
             std::optional<std::string> currentBinding{};
             bool openedBracketForSet{false};
             std::string line{};
-
             FileData data{};
-
+            bool declaredExtent = false;
             /*
             
                 struct SetData
@@ -504,6 +505,39 @@ namespace MDL
                     continue;
                 }
 
+                if(line.starts_with("[dispatch:"))
+                {
+                    /*
+                        [dispatch: 8 , 8 , 1]       the size of ONE work group ( the same as [numthreads(8 , 8 , 1)] of the shader ) , once per file
+                        the node divides the amount of threads that it wants by this size and gets the amount of groups
+                    */
+                    uint32_t x = 0 , y = 0 , z = 0;
+                    int consumed = 0;
+                    if(sscanf(line.c_str() , "[dispatch: %u , %u , %u]%n" , &x , &y , &z , &consumed) != 3 || line[consumed] != '\0')
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong dispatch line , expected : [dispatch: X , Y , Z] , for example [dispatch: 8 , 8 , 1] , line -> {}" , fileName , lineNumber , line));
+                    }
+
+                    if(x == 0 || y == 0 || z == 0)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the size of the work group can not be 0 , line -> {}" , fileName , lineNumber , line));
+                    }
+
+                    if(declaredExtent)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the dispatch is already declared , it can be only one per file" , fileName , lineNumber));
+                    }
+
+                    if(currentOpenedSource.has_value())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the dispatch has to be outside of the sets , but the set {} is open" , fileName , lineNumber , currentOpenedSource.value()));
+                    }
+
+                    data.dispatch = {x , y , z};
+                    declaredExtent = true;
+                    continue;
+                }
+
                 if(line.starts_with("["))
                 {
                     char source[maxBuffer];
@@ -611,6 +645,9 @@ namespace MDL
             }
 
             file.close();
+
+            // the dispatch is optional for the file ( only a ComputeNode needs it , it asks dispatchDeclared )
+            data.dispatchDeclared = declaredExtent;
             return data;
         }
     };

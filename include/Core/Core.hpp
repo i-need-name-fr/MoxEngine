@@ -407,6 +407,7 @@ namespace mox
                 info.modelPath = path;
                 info.metallic = 0.0f;
                 info.roughness = 1.0f;
+                info.randomSSS = true;
                 // models[2]->setMatrix(intelSponzaMatrix() , 0);
                 utils::ForgeBluePrint print{};
                 print.mInfo = info;
@@ -527,7 +528,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "AmbientOcclusion";
                     info.path_S = "../Shaders/AmbientOcclusion/AmbientOcclusion";
-                    info.dispatchExtent = ComputeNode::groupsFor(ctx->getResolutionExtent());
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
                     info.condition = [](const GeneralFeatures& f){return f.AO != AO_NOT_REQUIRED;};
                     ao = std::make_shared<ComputeNode>(info);
                 }
@@ -547,7 +548,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "SHaRCPass";
                     info.path_S = "../Shaders/SHaRC/SHaRCPass";
-                    info.dispatchExtent = ComputeNode::groupsFor(tiles);
+                    info.dispatchExtent = ComputeNode::threadsFor(tiles);
                     info.condition = [](const GeneralFeatures& f){return f.SHaRC != 0;};
                     sharcPass = std::make_shared<ComputeNode>(info);
                 }
@@ -583,8 +584,8 @@ namespace mox
                 }
 
                 {
-                    const VkExtent3D diffuseGroups = Passes::ReBLURNode::groupsFor(ctx->getResolutionExtent());
-                    const VkExtent3D indirectGroups = Passes::ReBLURNode::groupsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+                    const VkExtent3D diffuseThreads = Passes::ReBLURNode::threadsFor(ctx->getResolutionExtent());
+                    const VkExtent3D indirectThreads = Passes::ReBLURNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
 
                     const auto makeReBLUR = [&](const char* name , const char* path , const bool indirect) -> Passes::pReBLURNode
                     {
@@ -592,7 +593,7 @@ namespace mox
                         info.context = ctx;
                         info.NodeName = name;
                         info.path_S = path;
-                        info.dispatchExtent = indirect ? indirectGroups : diffuseGroups;
+                        info.dispatchExtent = indirect ? indirectThreads : diffuseThreads;
                         info.condition = indirect ? Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.NKPDTrain != 0;})
                                                   : Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.ReBLUR != 0;});
                         info.push = indirect ? 1u : 0u;
@@ -613,7 +614,7 @@ namespace mox
                         info.context = ctx;
                         info.NodeName = name;
                         info.path_S = path;
-                        info.dispatchExtent = ComputeNode::groupsFor(ctx->getResolutionExtent());
+                        info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
                         info.condition = [](const GeneralFeatures& f){return f.ReLAX != 0;};
                         return std::make_shared<ComputeNode>(info);
                     };
@@ -644,7 +645,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "HDRAE";
                     info.path_S = "../Shaders/HDR/HDRAE";
-                    info.dispatchExtent = ComputeNode::groupsFor(ctx->sc->extent);
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->sc->extent);
                     hdrae = std::make_shared<ComputeNode>(info);
                 }
 
@@ -662,7 +663,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "HDR";
                     info.path_S = "../Shaders/HDR/HDR";
-                    info.dispatchExtent = ComputeNode::groupsFor(ctx->sc->extent);
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->sc->extent);
                     hdr = std::make_shared<ComputeNode>(info);
                 }
 
@@ -724,7 +725,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "NKPDInference_Indirect";
                     info.path_S = "../Shaders/NKPD/inferenceIndirect";
-                    info.dispatchExtent = Passes::NKPDInferenceNode::groupsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+                    info.dispatchExtent = Passes::NKPDInferenceNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
                     info.condition = [](const GeneralFeatures& f){return f.NKPD != 0 && MOX_JDU_TRAINING_REQUIRED;};
                     info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
                     nkpdi = std::make_shared<Passes::NKPDInferenceNode>(info);
@@ -735,7 +736,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "NKPDInference_Diffuse";
                     info.path_S = "../Shaders/NKPD/inferenceDiffuse";
-                    info.dispatchExtent = Passes::NKPDInferenceNode::groupsFor(ctx->getResolutionExtent());
+                    info.dispatchExtent = Passes::NKPDInferenceNode::threadsFor(ctx->getResolutionExtent());
                     info.condition = [](const GeneralFeatures& f){return f.NKPD != 0;};
                     info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
                     nkpdd = std::make_shared<Passes::NKPDInferenceNode>(info);
@@ -774,7 +775,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "JDUPass";
                     info.path_S = "../Shaders/JDU/JDUPass";
-                    info.dispatchExtent = ComputeNode::groupsFor(ctx->getResolutionExtent());
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
                     info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain;};
                     jdup = std::make_shared<ComputeNode>(info);
                 }
@@ -785,9 +786,9 @@ namespace mox
                     info.NodeName = "JDURecord";
                     info.path_S = "../Shaders/JDU/JDURecord";
 #if MOX_JDU_TRAINING_REQUIRED
-                    info.dispatchExtent = ComputeNode::groupsFor(Source::JDUExtent(ctx->getResolutionExtent()));
+                    info.dispatchExtent = ComputeNode::threadsFor(Source::JDUExtent(ctx->getResolutionExtent()));
 #else
-                    info.dispatchExtent = ComputeNode::groupsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+                    info.dispatchExtent = ComputeNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
 #endif
                     info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain;};
                     jdur = std::make_shared<ComputeNode>(info);
@@ -823,7 +824,7 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "RSPTracePass";
                     info.path_S = "../Shaders/RSP/probeRT";
-                    info.dispatchExtent = ComputeNode::groupsFor(VkExtent2D{rspData.atlasWidth , rspData.atlasHeight});
+                    info.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{rspData.atlasWidth , rspData.atlasHeight});
                     info.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
                     rspTrace = std::make_shared<ComputeNode>(info);
 
@@ -831,7 +832,7 @@ namespace mox
                     update.context = ctx;
                     update.NodeName = "RSPUpdate";
                     update.path_S = "../Shaders/RSP/updatePositions";
-                    update.dispatchExtent = ComputeNode::groupsFor(VkExtent2D{rspData.probesPerX , rspData.probesPerY});
+                    update.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{rspData.probesPerX , rspData.probesPerY});
                     update.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
                     rspUpdate = std::make_shared<ComputeNode>(update);
                 }

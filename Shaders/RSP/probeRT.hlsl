@@ -911,7 +911,7 @@ void main(uint3 id : SV_DispatchThreadID)
 
         const bool sameSurface = prevProbe.valid
                                  && dot(prevProbe.normal , probe.normal) > 0.9f
-                                 && abs(dot(probe.position - prevProbe.position , prevProbe.normal)) < MOX_RSP_PLANE_DISTANCE;
+                                 && abs(dot(probe.position - prevProbe.position , prevProbe.normal)) < historyPositionTolerance(probe.position);   // the requirement falls with the distance to the camera ( the same tolerance as the disocclusion test of PT )
         if(sameSurface)
         {
             const uint2 prevId = prevProbeCoord * uint(MOX_RSP_PROBE_BUILD_SIZE) + uint2(buildTexel);   // the same direction of the octahedron
