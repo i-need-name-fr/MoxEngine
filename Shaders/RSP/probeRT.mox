@@ -35,6 +35,12 @@
     UniformBuffer lightCascadeBuffer<<ShaderRead>>
 }
 
+[SharcHeap]
+{
+    StorageBuffer tableBuffer<<ShaderRead>>
+    StorageBuffer tableInfoBuffer<<ShaderRead>>
+}
+
 [RSP]
 {
     UniformBuffer RSPGeneral<<ShaderRead>>

@@ -21,6 +21,8 @@ uint pickRandomNumber(inout uint seed , uint totalCount){
     return uint(float(totalCount) * rand(seed));
 }
 
+using namespace Sharc;
+
 struct [raypayload] HitRayPayLoad{
     bool   didHit;
     float3 worldPos;
@@ -616,7 +618,6 @@ float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const f
 }
 
 
-static const float SHARC_MAX_RADIANCE = 50.0f;
 
 // the TEST switches : which part of the light of a hit point is blue ? 0 turns the part OFF ( computeDiffuseLightAt ) . all 1 = the normal picture
 static const bool SHARC_HIT_IBL = true;
@@ -722,7 +723,7 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed, const float ro
     if(!features.NRC){
         const float hitDistance = length(data.P - generalBuffer.playerPosition);
         const float3 cached = Sharc::getGradRadiance(data.P , data.N , hitDistance) * (1.0f - data.metallic);
-        if(all(isfinite(cached))) result += min(cached , float3(SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE));
+        if(all(isfinite(cached))) result += min(cached , float3(Sharc::SHARC_MAX_RADIANCE , Sharc::SHARC_MAX_RADIANCE , Sharc::SHARC_MAX_RADIANCE));
     }
     else
     {
@@ -776,55 +777,6 @@ float3 getRadianceFrom(GeneralObjectInfo info , inout uint seed , out HitRayPayL
     return radianceAlong(info , L , seed , load);
 }
 
-float targetFunction(const Sharc::Reservoir r , GeneralObjectInfo info , const float3 L)
-{
-    float3 fcos;
-    if(isSpecularMode(info.roughness , info.metallic))
-    {
-        const float3 F0 = lerp(0.04 , info.albedo , info.metallic);
-        fcos = evalBRDF(info.N , info.V , L , info.roughness , F0);
-    }
-    else
-    {
-        fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
-    }
-    static const float PT_TARGET_MAX_CHANNEL = 1.0f;
-    const float3 v = r.radiance * fcos;
-    return (PT_TARGET_MAX_CHANNEL > 0.5f) ? max(v.x , max(v.y , v.z)) : luminance(v);
-}
-
-// the same , the direction is the one from x1 of info to x2 of the sample ( the shift )
-float targetFunction(const Sharc::Reservoir r , GeneralObjectInfo info)
-{
-    return targetFunction(r , info , normalize(r.hitPoint - info.P));
-}
-
-float targetFunction(const Sharc::Reservoir r , HitRayPayLoad info , const float3 L)
-{
-    float3 fcos;
-    if(isSpecularMode(info.roughness , info.metallic))
-    {
-        const float3 F0 = lerp(0.04 , info.albedo , info.metallic);
-        fcos = evalBRDF(info.normal , normalize(generalBuffer.playerPosition - info.worldPos) , L , info.roughness , F0);
-    }
-    else
-    {
-        fcos = evalDiffuse(info.albedo , info.normal , L , info.metallic);
-    }
-    static const float PT_TARGET_MAX_CHANNEL = 1.0f;
-    const float3 v = r.radiance * fcos;
-    return (PT_TARGET_MAX_CHANNEL > 0.5f) ? max(v.x , max(v.y , v.z)) : luminance(v);
-}
-
-// the same , the direction is the one from x1 of info to x2 of the sample ( the shift )
-float targetFunction(const Sharc::Reservoir r , HitRayPayLoad info)
-{
-    return targetFunction(r , info , normalize(r.hitPoint - info.worldPos));
-}
-
-// pixels of the screen motion at which motionW reaches 1 ( the same value as in RayGen )
-static const float MOTION_TOLERANCE = 8.0f;
-
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -849,17 +801,6 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(isSpecularMode(info.roughness , info.metallic)) return;
 
-    const float4 prevClip = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
-    const float2 prevNdc = prevClip.xy / prevClip.w;
-    float2 prevUV = prevNdc * 0.5f + 0.5f;
-    prevUV.y = 1.0f - prevUV.y;
-    const float2 currentUV = (float2(pixel) + 0.5f) / float2(imageResolution);
-    const float motionDist = length((prevUV - currentUV) * float2(imageResolution));
-    const float motionW = smoothstep(0.0f , MOTION_TOLERANCE , motionDist);
-
-    const float d = length(info.P - generalBuffer.playerPosition);
-    const uint slot =Sharc::getIndex(info.P , info.N , d);
-
     // zeroed : when the ray leaves the scene radianceAlong returns before it fills the load
     HitRayPayLoad load = (HitRayPayLoad)0;
     float3 L;
@@ -868,45 +809,14 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(!all(isfinite(newRad)) || !(pdf > 1e-6f)) return;
 
-    Sharc::Reservoir a;
-    a.valid = 1;
-    a.M = 1;
-    a.radiance = min(newRad , float3(SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE));
-    // the point the light comes from : the hit , or a far point of the ray that left the scene
-    a.hitPoint = load.didHit ? load.worldPos : (info.P + L * SHARC_SKY_DISTANCE);
-    const float p_hat = luminance(a.radiance);
-    const float w = p_hat;
-    a.weightSum = w;
-    // one sample : weightSum / ( M * lum ) = 1 ( the first write of an empty cell is read with this W )
-    a.W = (p_hat > 1e-6f) ? 1.0f : 0.0f;
-    if(!isfinite(w)) return;
+    const float hitDistance = load.didHit ? length(load.worldPos - info.P) : SHARC_SKY_DISTANCE;
 
-    Sharc::Reservoir prev = Sharc::tableBuffer[slot];
-    Sharc::Reservoir b = prev;
-    Sharc::Reservoir r = (Sharc::Reservoir)0;
-
-
-    b.M = min(b.M , 32);
-
-    const float p_hat_A_x_a = targetFunction(a , info);
-    const float p_hat_B_x_a = targetFunction(a , load);
-    const float p_hat_A_x_b = targetFunction(b , info);
-    const float p_hat_B_x_b = targetFunction(b , load);
-
-    const float m_a = float(a.M) * p_hat_A_x_a / max(float(a.M) * p_hat_A_x_a + float(b.M) * p_hat_B_x_a , 1e-20f);
-    const float m_b = float(b.M) * p_hat_B_x_b / max(float(b.M) * p_hat_B_x_b + float(a.M) * p_hat_A_x_b , 1e-20f);
-
-    const float w_c = m_a * p_hat_A_x_a * a.W;
-    const float w_p = m_b * p_hat_A_x_b * b.W;
-
-    r.update(a , w_c , motionW , rand(seed));
-    r.update(b , w_p , motionW , rand(seed));
-
-    const float p_hat_chosen = targetFunction(r , info);
-    r.W = (p_hat_chosen > 0.0f && a.M > 0u) ? r.weightSum / (float(r.M) * p_hat_chosen) :    0.0f;
-    if(!isfinite(r.W)) r.W = 0.0f;
-
-    // the MERGED reservoir is stored ( it was b , the old value : the cache was never updated )
-    r.valid = 1u;
-    Sharc::tableBuffer[slot] = r;
+    // MOX_SHARC_INDIRECT_WRITE is not defined here : this pass is the writer of the cache , it writes always
+    Sharc::RecordData record;
+    record.radiance = newRad;
+    record.P = info.P;
+    record.N = info.N;
+    record.distance = hitDistance;
+    record.seed = seed;
+    Sharc::recordSHaRC(record);
 }

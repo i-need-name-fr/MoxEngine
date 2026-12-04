@@ -52,6 +52,12 @@
     StorageBuffer ReSTIRPTBuffer<<PREV , ShaderRead>>
 }
 
+[SharcHeap]
+{
+    StorageBuffer tableBuffer<<ShaderBoth>>
+    StorageBuffer tableInfoBuffer<<ShaderRead>>
+}
+
 [NRC]
 {
     StorageBuffer hashGridBuffer<<ShaderRead>>

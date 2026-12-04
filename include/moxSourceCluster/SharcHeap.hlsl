@@ -69,15 +69,88 @@ float3 getGradRadiance(const float3 P , const float3 N , const float d)
         // an empty slot has no light yet
         if(slotData.valid == 0u) continue;
         const float w = weights.x * weights.y * weights.z / float(info.cellSize);
-        float nW = saturate(dot(N , normalize(slotData.hitPoint - P)));
-        nW = lerp(1.0f, nW, 0.5f);
-        const float3 pRad = w * slotData.radiance * (SHARC_APPLY_W ? slotData.W : 1.0f) * nW;
+        const float3 pRad = w * slotData.radiance.xyz * (SHARC_APPLY_W ? slotData.W : 1.0f);
         radiance += pRad;
-        weightSum += w * nW;
+        weightSum += w;
     }
 
     return (weightSum > 1e-5f) ? radiance / weightSum : 0.0f;
 }
 
+#if defined(MOX_SCENE_BUFFERS_INCLUDED) && defined(MOX_SHADER_STRUCTURES)
+
+struct RecordData
+{
+    float3 radiance;
+    float3 P;
+    float3 N;
+    float distance;
+    uint seed;
+};
+
+static const float SHARC_MAX_RADIANCE = 50.0f;
+
+// the light of the cache at the point of a hit , WITHOUT the albedo ( the caller multiplies it : the same as the result of computeDiffuseLightAt , which is multiplied by saveAlbedo at the end )
+float3 askSHaRC(const float3 P , const float3 N , const float metallic)
+{
+    const float3 cached = getGradRadiance(P , N , length(generalBuffer.playerPosition - P)) * (1.0f - metallic);
+    return all(isfinite(cached)) ? min(cached , float3(SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE)) : float3(0.0f , 0.0f , 0.0f);
+}
+
+void recordSHaRC(RecordData info)
+{
+#if MOX_SHARC_INDIRECT_WRITE
+
+    // the cache is the source of the indirect light : there is nothing new to write ( and writing the slot back as it was would erase the update of another thread )
+    if(features.SHaRC) return;
+
+    const float d = length(info.P - generalBuffer.playerPosition);
+    uint index = getIndex(info.P , info.N , d);
+
+    Sharc::Reservoir a = (Sharc::Reservoir)0;
+    a.valid = 1u;
+    a.M = 1u;
+    a.radiance = float4(min(info.radiance , float3(SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE)) , info.distance);
+    const float p_hat = luminance(a.radiance.xyz);
+    if(!isfinite(p_hat) || !isfinite(info.distance)) return;
+    a.weightSum = p_hat;
+    a.W = (p_hat > 1e-6f) ? 1.0f : 0.0f;
+
+    Sharc::Reservoir r = Sharc::tableBuffer[index];
+    if(!all(isfinite(r.radiance)) || !isfinite(r.weightSum)) r = (Sharc::Reservoir)0;
+    r.update(a , p_hat , 1.0f , rand(info.seed));
+
+    const float lum = luminance(r.radiance.xyz);
+    r.W = (lum > 1e-6f) ? r.weightSum / (float(r.M) * lum) : 0.0f;
+    if(!isfinite(r.W)) r.W = 0.0f;
+
+    Sharc::tableBuffer[index] = r;
+
+#else
+
+    const float d = length(info.P - generalBuffer.playerPosition);
+    uint index = getIndex(info.P , info.N , d);
+    Sharc::Reservoir a = (Sharc::Reservoir)0;
+    a.valid = 1u;
+    a.M = 1u;
+    a.radiance = float4(min(info.radiance , float3(SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE , SHARC_MAX_RADIANCE)) , info.distance);
+    const float p_hat = luminance(a.radiance.xyz);
+    if(!isfinite(p_hat) || !isfinite(info.distance)) return;
+    a.weightSum = p_hat;
+    a.W = (p_hat > 1e-6f) ? 1.0f : 0.0f;
+
+    Sharc::Reservoir r = Sharc::tableBuffer[index];
+    if(!all(isfinite(r.radiance)) || !isfinite(r.weightSum)) r = (Sharc::Reservoir)0;
+    r.update(a , p_hat , 1.0f , rand(info.seed));
+
+    const float lum = luminance(r.radiance.xyz);
+    r.W = (lum > 1e-6f) ? r.weightSum / (float(r.M) * lum) : 0.0f;
+    if(!isfinite(r.W)) r.W = 0.0f;
+    Sharc::tableBuffer[index] = r;
+
+#endif
+}
+
+#endif
 }
 #endif

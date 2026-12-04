@@ -752,20 +752,22 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
         result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
     }
 
-    if(!features.NRC)
+    if(features.NRC)
     {
-        // ask SHaRC
-
+        result += AI::NRC::askNRC(data.P , data.N);
+    }
+    else if(features.useSHaRCCache)
+    {
+        result += Sharc::askSHaRC(data.P , data.N , data.metallic);
+    }
+    else
+    {
         float bouncePdf;
         float3 bounceL;
         sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , data.N , bounceL , bouncePdf);
         float bounceDistance;   // the distance to the hit is not needed here
         const float3 bounceLi = RSP::askPrevRSP(bounceL , data.P , data.N , bounceDistance);
         result += bounceLi * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , data.N , bounceL , data.metallic) / max(bouncePdf , 1e-4f);
-    }
-    else
-    {
-        result += AI::NRC::askNRC(data.P , data.N);
     }
 
 

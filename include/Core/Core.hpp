@@ -1022,6 +1022,7 @@ namespace mox
             featureSettings.NKPDTrain = false;
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = false;
+            featureSettings.useSHaRCCache = false;
 
             featureSettings.lowCount = 0.65f;
             featureSettings.highCount = 0.90f;
@@ -1444,6 +1445,7 @@ namespace mox
                     if(gui::Button(info.NRC ? "NRC ON" : "NRC OFF"))
                     {
                         info.NRC = !info.NRC;
+                        info.useSHaRCCache = false;
                     }
                 }
                 gui::Separator();
@@ -1471,12 +1473,24 @@ namespace mox
             }
 
             gui::Separator();
+            {
+                if(gui::Button(info.useSHaRCCache ? "SHaRC Cache ON" : "SHaRC Cache OFF"))
+                {
+                    info.useSHaRCCache = !info.useSHaRCCache;
+                    info.NRC = false;
+                }
+            }
+            gui::Separator();
+
+            if(gui::Button(Passes::mRTPass::enabled ? "G buffer : mRT ( ray tracing )" : "G buffer : raster ( mesh shaders )")){
+                Passes::mRTPass::enabled = !Passes::mRTPass::enabled;
+            }
+
+            gui::Separator();
 
             if(info.RT)
             {
-                if(gui::Button(Passes::mRTPass::enabled ? "G buffer : mRT ( ray tracing )" : "G buffer : raster ( mesh shaders )")){
-                    Passes::mRTPass::enabled = !Passes::mRTPass::enabled;
-                }
+
                 gui::Separator();
 
                 if(gui::CollapsingHeader("GI"))

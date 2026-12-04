@@ -14,6 +14,7 @@
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
 #define MOX_SHARC_HEAP_INCLUDED 7
+#define MOX_SHARC_INDIRECT_WRITE 1
 #include "../../include/moxSourceCluster/SharcHeap.hlsl"
 #define MOX_NRC_INCLUDED 8
 #include "../../include/AI/CoopVec.hlsl"
@@ -813,13 +814,17 @@ namespace ReSTIRGI{
             result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
         }
 
-        if(!features.NRC)
+        if(features.NRC)
         {
-            result += previousBounce(data);
+            result += AI::NRC::askNRC(data.P , data.N);
+        }
+        else if(features.useSHaRCCache)
+        {
+            result += Sharc::askSHaRC(data.P , data.N , data.metallic);
         }
         else
         {
-            result += AI::NRC::askNRC(data.P , data.N);
+            result += previousBounce(data);
         }
 
 
@@ -1042,6 +1047,7 @@ namespace RSP
     }
 }
 
+
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -1080,7 +1086,7 @@ void main(uint3 id : SV_DispatchThreadID)
             const float d = length(generalBuffer.playerPosition - info.P);
             const uint index = Sharc::getIndex(info.P , info.N , d);
             const Sharc::Reservoir sharc = Sharc::tableBuffer[index];
-            dHit = (sharc.valid != 0u) ? max(length(sharc.hitPoint - info.P) , 1.0f) : 10000.0f;
+            dHit = (sharc.valid != 0u) ? max(sharc.radiance.w , 1.0f) : 10000.0f;
             const float3 rad = Sharc::getGradRadiance(info.P , info.N , d);
             totalIndirect = rad * info.albedo * (1.0f - info.metallic);
         }
@@ -1099,6 +1105,18 @@ void main(uint3 id : SV_DispatchThreadID)
     indirectImage[id.xy] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRGIBuffer[bufferIndex(id.xy , width , height)] = gi;
+
+    // the result of the GI ( ReSTIR GI , NRC Full , RSP ) goes into the cache of SHaRC : the light is already calculated , so it is cheap . it is the same radiance as indirectImage ( without the albedo )
+    if(pixelCheck[directPixel] == COLOR_PIXEL && dHit > 0.0f && !isSpecularMode(info.roughness , info.metallic))
+    {
+        Sharc::RecordData record;
+        record.radiance = totalIndirect / albedoSafe;
+        record.P = info.P;
+        record.N = info.N;
+        record.distance = dHit;
+        record.seed = seed;
+        Sharc::recordSHaRC(record);
+    }
 
     // THE TRAINING : the same raw signal and the same distance as in indirectImage / indirectDistance go into the pool of JDU ( one pixel of a block , see writePoolSample ) .
     // indirectImage is the full resolution in the training , so id.xy == directPixel here

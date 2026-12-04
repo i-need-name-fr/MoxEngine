@@ -395,3 +395,8 @@ I didnt test how much different it is from SHaRC with Reservoirs , but i can say
 RSP is still raw, there are black dots due to lack of spatial accumulation within probes ( there is only temporal + spatial for directions )
 But i dont really want to add that , i will figure out what can i do to fix those dots
 > They appear only at detailed models , like clothes . Buildings or other huge models are not affected by black dots
+
+Updated SHaRC system for reading the cache , however for now as an alternative SHaRC doesnt work properly
+Can be used only for cache reading as for alternative of NRC
+> i deleted MIS for SHaRC , since i wanted to add update version of RSP , since it works to good , however
+> it didnt work out good , i will try to fix it

@@ -16,6 +16,7 @@
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
 #define MOX_SHARC_HEAP_INCLUDED 7
+#define MOX_SHARC_INDIRECT_WRITE 1
 #include "../../include/moxSourceCluster/SharcHeap.hlsl"
 #define MOX_NRC_INCLUDED 8
 #include "../../include/AI/CoopVec.hlsl"
@@ -584,5 +585,17 @@ void main()
     indirectImage[indirectPixel] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[indirectPixel] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRPTBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = pt;
+
+    // the result of ReSTIR PT goes into the cache of SHaRC ( the same radiance as indirectImage , without the albedo )
+    if(pixelCheck[directPixel] == COLOR_PIXEL && pt.M > 0u && dHit > 0.0f && !isSpecularMode(info.roughness , info.metallic))
+    {
+        Sharc::RecordData record;
+        record.radiance = totalIndirect / albedoSafe;
+        record.P = info.P;
+        record.N = info.N;
+        record.distance = dHit;
+        record.seed = seed;
+        Sharc::recordSHaRC(record);
+    }
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

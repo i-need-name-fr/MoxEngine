@@ -694,6 +694,7 @@ struct GeneralFeatures{
     // the dust : the volume of Volumentric is made as DUST ( no fog : only the light of the sun and the lamps in the air , added to the picture ) . it replaces the fog while it is on
     uint32_t dustMode;
     uint32_t RSP;
+    uint32_t useSHaRCCache;
 #else
 
     uint AO;
@@ -747,6 +748,7 @@ struct GeneralFeatures{
     float highCount;
     uint dustMode;
     uint32_t RSP;
+    uint32_t useSHaRCCache;
 #endif
 };
 
@@ -1172,6 +1174,15 @@ namespace AI
 #define MOX_SHARC_LAYER_COUNT 4
 #define MOX_SHARC_RESOLUTION_DIVISOR 8
 
+// the update of Sharc::Reservoir ( the same meaning as MOX_RSP_* )
+#define MOX_SHARC_MAX_M 32u
+#define MOX_SHARC_MIN_HISTORY 0.04f      // the least share of a new sample in the light of the cell
+#define MOX_SHARC_LOSE_BLEND 0.1f        // how much of the colour difference is added to the share
+#define MOX_SHARC_DISTANCE_RETURN 0.1f   // how fast the hit distance returns from the nearest one to the current one
+#define MOX_SHARC_OUTLIER_MIN_M 4u
+#define MOX_SHARC_OUTLIER_K 3.0f
+#define MOX_SHARC_OUTLIER_ADD 0.1f
+
 namespace Sharc
 {
     struct TableInfo
@@ -1185,25 +1196,61 @@ namespace Sharc
     struct Reservoir
     {
 #ifdef __cplusplus
-        alignas(16) glm::vec3 radiance;
-        alignas(16) glm::vec3 hitPoint;
+        alignas(16) glm::vec4 radiance;
 #else
-        float3 radiance;
-        float3 hitPoint;
+        float4 radiance;
 #endif
         uint32_t M;
         float W;
         float weightSum;
         uint32_t valid;
-        // the distance to the hit of the light ( the old .w of the float4 slot ) : RayGen takes the size of the blur from it . it fills the padding : the size is 32 bytes anyway
 
 #ifndef __cplusplus
-        void update(Reservoir can , const float canW , const float motionW , const float randValue)
+        void update(Reservoir a , const float canW , const float quality , const float randNum)
         {
-            M += can.M;
+            const bool noHistory = (M == 0u);
+
+            const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
+            const float lumOld = dot(radiance.xyz , lumK);
+            const float lumNew = dot(a.radiance.xyz , lumK);
+            const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
+
+            if(M > 0u)
+            {
+                const float noise = rsqrt(max(float(M) , 1.0f));
+                const float t = smoothstep(noise , noise + 0.35f , d);
+                const float k = lerp(1.0f , 1.0f / float(M) , t);
+                weightSum *= k;
+                M = max(1u , uint(float(M) * k + 0.5f));
+            }
+
+            const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
+            const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_SHARC_MIN_HISTORY) , MOX_SHARC_LOSE_BLEND * d * quality));
+
+            float3 candidate = a.radiance.xyz;
+            if(M >= MOX_SHARC_OUTLIER_MIN_M)
+            {
+                const float maxLum = lumOld * MOX_SHARC_OUTLIER_K + MOX_SHARC_OUTLIER_ADD;
+                if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
+            }
+            radiance.xyz = lerp(radiance.xyz , candidate , alpha);
+
+            const uint sumM = M + a.M;
+            const uint newM = min(sumM , MOX_SHARC_MAX_M);
+            if(sumM > newM) weightSum *= float(newM) / float(max(sumM , 1u));
+            M = newM;
             weightSum += canW;
-            radiance = lerp(radiance , can.radiance , saturate(float(can.M) / float(max(M , 1u))));
-            hitPoint = can.hitPoint;
+
+            if(noHistory)
+            {
+                radiance.w = a.radiance.w;
+            }
+            else if(weightSum > 0.0f && weightSum * randNum < canW)
+            {
+                // the nearest hit wins , the distance returns to the current one slowly
+                radiance.w = lerp(min(radiance.w , a.radiance.w) , a.radiance.w , MOX_SHARC_DISTANCE_RETURN);
+            }
+            valid = 1u;
         }
 #endif
     };

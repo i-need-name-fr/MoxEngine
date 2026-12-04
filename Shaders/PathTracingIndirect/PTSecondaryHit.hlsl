@@ -13,6 +13,9 @@
 #include "../../include/moxSourceCluster/LightHub.hlsl"
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
+#define MOX_SHARC_HEAP_INCLUDED 7
+#define MOX_SHARC_INDIRECT_WRITE 1
+#include "../../include/moxSourceCluster/SharcHeap.hlsl"
 #define MOX_NRC_INCLUDED 8
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
@@ -646,6 +649,11 @@ void processSecondaryBounce(inout RayPayLoadSecondary load , in float2 barycentr
         if(features.NRC) 
         {
             load.accumulatedColor += load.throughput * AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
+        }
+        else if(features.useSHaRCCache)
+        {
+            // float3 getGradRadiance(const float3 P , const float3 N , const float d)
+            load.accumulatedColor += load.throughput * Sharc::getGradRadiance(info.P , info.N , length(generalBuffer.playerPosition - info.P)) * info.albedo * (1.0f - info.metallic);
         }
         return;
     }

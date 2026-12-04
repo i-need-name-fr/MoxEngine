@@ -10,7 +10,8 @@ namespace mox
 namespace Passes
 {
     // the passes of the net ( a-trous ) : the step of the neighbours of every dispatch . the first one is the temporal one , the others read the result of the previous one ( tmpDiffuseImage ) , the LAST one writes the final image
-    inline static constexpr std::array<std::uint32_t , 2> NKPD_PASS_STEPS = {1u , 2u};
+    // ONE pass now ( step 1 : it is the temporal one and the last one at once , it reads the raw signal and writes the final image ) . to bring the a-trous passes back : {1u , 2u} and the size 2 , nothing else has to change
+    inline static constexpr std::array<std::uint32_t , 1> NKPD_PASS_STEPS = {1u};
 
     struct NKPDPassPush
     {

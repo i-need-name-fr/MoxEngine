@@ -54,7 +54,7 @@
 
 [SharcHeap]
 {
-    StorageBuffer tableBuffer<<ShaderRead>>
+    StorageBuffer tableBuffer<<ShaderBoth>>
     StorageBuffer tableInfoBuffer<<ShaderRead>>
 }
 
