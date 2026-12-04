@@ -414,3 +414,7 @@ Instead of creating a class for each similar pass, ComputeNode is a solution for
 Also ComputeNode can perform pushing constants that are can be based on function 
 > deleted ReBLUR , ReLAX , because they can be replaced with ComputeNode
 Everything works with the same speed , the only difference is less code to check and write
+
+Added ability to set Dispatch size in .mox file too
+[FORMAT]
+**[dispatch: 8 , 8 , 1]**
