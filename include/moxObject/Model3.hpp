@@ -295,9 +295,7 @@ namespace mox
             info.ao = moxUndefinedBehavior;
             info.arm = moxUndefinedBehavior;
 
-            info.density = input.density;
-            info.c = input.c;
-            info.sigma = input.sigma;
+            // density , c and sigma ( the subsurface scattering ) are set in _implProcessMesh BEFORE this function : here they were overwritten with the values of the model ( 0 ) , so randomSSS did nothing
             info.emission = input.emission;
             info.color = input.color;
 

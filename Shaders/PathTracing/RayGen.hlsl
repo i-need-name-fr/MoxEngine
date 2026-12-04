@@ -546,45 +546,107 @@ float gaussianProfile(const float sigma , const float r)
 }
 
 
+#define MOX_SSS_DEBUG 0
+
 namespace ReSTIRSSS
 {
+    static uint debugReason = 0u;
 
-    ReservoirSS generateCandidate(GeneralObjectInfo info , inout uint seed)
+
+    float sampleBurleyRadius(float u , float d)
     {
-        const float u1 = clamp(rand(seed) , 0.0f , 0.999f);
-        const float u2 = rand(seed);
-        const LUT lut = LUT_Buffer[info.LUT_index];
-        const float sigma = lut.sigma * features.sssScale;
-        const float r = sigma * sqrt(max(-2.0f * log(1.0f - u1) , 0.0f));
-        const float maxR = float(ReservoirSS::maxR);
-        ReservoirSS a = (ReservoirSS)0;
-        a.valid = 0;
-        // a material without the subsurface scattering ( sigma = 0 , the default ) has no profile : there is nothing to sample , the pixel keeps the normal direct light .
-        // with sigma = 0 the ray was always the one along the normal from 5 m above the point : it hit whatever stands in front of the wall ( a column , a curtain ) and the light of THAT surface was used
-        if(sigma < 1e-3f) return a;
-        if(r >= maxR) return a;      
-        const float h = sqrt(maxR * maxR - r * r);
-        float3 T , B;
-        buildONB(info.N , T , B);
-        const float phi = 2.0f * PI * u2;
+        u = 1.0f - u;                                              // CCDF
+        const float g = 1.0f + (4.0f * u) * (2.0f * u + sqrt(1.0f + (4.0f * u) * u));
+        const float n = exp2(log2(g) * (-1.0f / 3.0f));            // g^(-1/3)
+        const float p = (g * n) * n;                               // g^(+1/3)
+        const float c = 1.0f + p + n;
+        const float x = 3.0f * log(c / (4.0f * u));                // = s·r
+        return x * d;   
+    }
+
+    float profilePlane(float r , float d)
+    {
+        r = max(r , 1e-4f * d);                     // при r -> 0 значение уходит в бесконечность (1/r), её режем
+        const float rd = r / d;
+        return (exp(-rd) + exp(-rd / 3.0f)) / (8.0f * PI * d * r);
+    }
+
+    float3 scatterDistance(const GeneralObjectInfo info)
+    {
+        const float sigma = LUT_Buffer[info.LUT_index].sigma * features.sssScale;
+        const float3 A = info.albedo;
+        return max(sigma * (1.9f - A + 3.5f * (A - 0.8f) * (A - 0.8f)) , 1e-4f);
+    }
+
+    float3 profileRGB(const float r , const float3 d)
+    {
+        return float3(profilePlane(r , d.x) , profilePlane(r , d.y) , profilePlane(r , d.z));
+    }
+
+    // the ray starts on the search sphere ( the hвeight h over the disc ) and goes along -axis . true : it hit a surface of the SAME material
+    bool traceAxis(const GeneralObjectInfo info , const float3 frame[3] , const uint axis , const float r , const float phi , const float h , out HitRayPayLoad hit)
+    {
+        const float3 W = frame[axis];
+        const float3 U = frame[(axis + 1u) % 3u];
+        const float3 V = frame[(axis + 2u) % 3u];
 
         RayDesc ray;
-        ray.Origin = info.P + r * (cos(phi) * T + sin(phi) * B) + info.N * h;
-        ray.Direction = -info.N;
-        ray.TMax = 2 * h;
+        ray.Origin = info.P + r * (cos(phi) * U + sin(phi) * V) + W * h;
+        ray.Direction = -W;
+        ray.TMax = 2.0f * h;
         ray.TMin = 0.0001f;
 
         HitRayPayLoad load = (HitRayPayLoad)0;
-        // the closest hit compares the LUT index of the hit with this one ( sameLUT )
         load.LUT_index = info.LUT_index;
 
         TraceRay(TLAS , RAY_FLAG_NONE , 0x01 , RT_GI_HIT , 0 , RT_GI_MISS , ray , load);
 
-        // the ray starts up to maxR ( 5 m ) above the surface : the first thing it meets is not always the surface of the pixel ( the ceiling over a niche , a column in front of a wall ) . the sample is accepted only
-        // if it is the surface of the SAME material , it faces the same way , and it is not farther from the pixel than the profile can reach ( 6 sigma ) : the light of an unrelated surface was
-        // the dark and the bright patches of the SSS
-        const float reach = min(maxR , 6.0f * sigma + 0.05f);
-        const bool sameSurface = load.didHit && load.sameLUT && dot(load.normal , info.N) > 0.0f && length(load.worldPos - info.P) <= reach;
+        hit = load;
+        return load.didHit && load.sameLUT;
+    }
+
+    ReservoirSS generateCandidate(GeneralObjectInfo info , inout uint seed , out float pdf)
+    {
+        const float u1 = clamp(rand(seed) , 0.0f , 0.999f);
+        const uint  ch  = min(uint(rand(seed) * 3.0f) , 2u);     // the channel : it only picks the radius
+        const float phi = 2.0f * PI * rand(seed);
+        const LUT lut = LUT_Buffer[info.LUT_index];
+        const float sigma = lut.sigma * features.sssScale;
+        const float3 scatteredDist = scatterDistance(info);
+        const float r = sampleBurleyRadius(u1 , scatteredDist[ch]);
+        const float maxR = min(float(ReservoirSS::maxR) , 13.0f * max(scatteredDist.x , max(scatteredDist.y , scatteredDist.z)));
+
+        const float3 axisW = float3(1.0f , 0.1f , 0.1f);
+        pdf = 0.0f;
+
+        ReservoirSS a = (ReservoirSS)0;
+        a.valid = 0;
+        debugReason = 0u;
+        if(sigma < 1e-3f) { debugReason = 1u; return a; }
+        if(r >= maxR) { debugReason = 2u; return a; }
+        const float h = sqrt(maxR * maxR - r * r);
+
+        float3 T , B;
+        buildONB(info.N , T , B);
+        const float3 frame[3] = {info.N , T , B};
+
+        HitRayPayLoad load = (HitRayPayLoad)0;
+        bool found = false;
+        uint hitAxis = 0u;
+
+        [unroll] for(uint axis = 0u ; axis < 3u ; axis++)
+        {
+            if(!found)
+            {
+                found = traceAxis(info , frame , axis , r , phi , h , load);
+                hitAxis = axis;
+            }
+        }
+
+        const float reach = maxR + 1e-3f;
+        const float minDot = (hitAxis == 0u) ? 0.0f : -0.1f;
+        const bool sameSurface = found && dot(load.normal , info.N) > minDot && length(load.worldPos - info.P) <= reach;
+        debugReason = !found ? (load.didHit ? 7u : 3u) : (dot(load.normal , info.N) <= minDot ? 4u : (length(load.worldPos - info.P) > reach ? 5u : 6u));
 
         if(sameSurface)
         {
@@ -593,18 +655,27 @@ namespace ReSTIRSSS
             a.roughness = load.roughness;
             a.metallic = load.metallic;
             a.M = 1;
-            a.weightSum = 0.0f; 
+            a.weightSum = 0.0f;
             a.normal = load.normal;
-        }
-        else
-        {
-            a.valid = 0;
+
+            const float3 delta = load.worldPos - info.P;
+            const float3 dl = float3(dot(info.N , delta) , dot(T , delta) , dot(B , delta));
+            const float3 rProj = float3(length(dl.yz) , length(dl.zx) , length(dl.xy));
+            const float3 cosA = max(abs(float3(dot(info.N , load.normal) , dot(T , load.normal) , dot(B , load.normal))) , 0.05f);
+
+            [unroll] for(uint axisId = 0u ; axisId < 3u ; axisId++)
+            {
+                [unroll] for(uint channel = 0u ; channel < 3u ; channel++)
+                {
+                    pdf += axisW[axisId] * (1.0f / 3.0f) * profilePlane(rProj[axisId] , scatteredDist[channel]) * cosA[axisId];
+                }
+            }
         }
 
         return a;
     }
 
-    ReservoirSS temporalReuse(ReservoirSS a , const float p_hat_c , const uint2 prev , inout uint seed , const float sigma , GeneralObjectInfo info)
+    ReservoirSS temporalReuse(ReservoirSS a , const float p_hat_c , const uint2 prev , inout uint seed , const float3 scatteredDist , GeneralObjectInfo info)
     {
         ReservoirSS b = prevReSTIRSSBuffer[bufferIndex(prev)];
         if(!b.valid) return a;
@@ -613,16 +684,17 @@ namespace ReSTIRSSS
         b.M = min(b.M , ReservoirSS::maxM);
 
         const float w_c = a.W * float(a.M) * p_hat_c;
-        const float g_b = gaussianProfile(sigma , length(b.position - info.P));
-        const float w_p = b.W * float(b.M) * luminance(b.radiance * g_b);
+        // the profile of the NEW pixel ( its d ) at the old point : the shift of the sample is the same point of the world
+        const float3 S_b = profileRGB(length(b.position - info.P) , scatteredDist);
+        const float w_p = b.W * float(b.M) * luminance(b.radiance * S_b);
 
         ReservoirSS c = b;              
         c.M = b.M;
         c.weightSum = w_p;              
         c.update(a , w_c , a.M , rand(seed));   
 
-        const float g_sel = gaussianProfile(sigma , length(c.position - info.P));
-        c.W = c.weightSum / (float(c.M) * max(luminance(c.radiance * g_sel) , 1e-8f));
+        const float3 S_sel = profileRGB(length(c.position - info.P) , scatteredDist);
+        c.W = c.weightSum / ( max(float(c.M) * luminance(c.radiance * S_sel) , 1e-8f));
         c.valid = 1;
         if(!isfinite(c.W) || !all(isfinite(c.radiance))) return a;
         return c;
@@ -907,7 +979,8 @@ void main()
         float indirectLum = 0.0f;
         if(!isfinite(indirectLum)) indirectLum = 0.0f;
 
-        if(features.ReSTIRSSS) ss = ReSTIRSSS::generateCandidate(info , load.seed);
+        float pdfSSS = 1.0f;
+        if(features.ReSTIRSSS) ss = ReSTIRSSS::generateCandidate(info , load.seed , pdfSSS);
         
         if(ss.valid && features.ReSTIRSSS)
         {
@@ -1288,18 +1361,16 @@ void main()
         if(ss.valid && validUV)
         {
             ss.radiance = diffuseOut;
-            const float sigma = LUT_Buffer[info.LUT_index].sigma * features.sssScale;
-            float r2 = length(info.P - ss.position);
-            float g = gaussianProfile(sigma , r2);
-            const float p_hat = luminance(ss.radiance * g);
-            const float pdf = max(g , 1e-30f);
+            const float3 scatteredDist = ReSTIRSSS::scatterDistance(info);
+            float3 S = ReSTIRSSS::profileRGB(length(info.P - ss.position) , scatteredDist);
+            const float p_hat = luminance(ss.radiance * S);
+            const float pdf = max(pdfSSS , 1e-8f);
             ss.W = 1.0f / pdf;
-            ss.weightSum = p_hat / pdf;
-            ss = ReSTIRSSS::temporalReuse(ss ,p_hat, prevPixel , load.seed , sigma , info);
+            ss.weightSum = p_hat * ss.W;
+            ss = ReSTIRSSS::temporalReuse(ss ,p_hat, prevPixel , load.seed , scatteredDist , info);
             const float c = 1.0f - 2.0f * LUT_Buffer[info.LUT_index].c;
-            r2 = length(info.P - ss.position);
-            g = gaussianProfile(sigma , r2);
-            const float3 sssOut = ss.W * ss.radiance * g;
+            S = ReSTIRSSS::profileRGB(length(info.P - ss.position) , scatteredDist);
+            const float3 sssOut = ss.W * ss.radiance * S;
             if(all(isfinite(sssOut))) diffuseOut = sssOut;
             else ss = (ReservoirSS)0;
         }
@@ -1307,6 +1378,22 @@ void main()
         {
             ss.valid = 0;
         }
+
+#if MOX_SSS_DEBUG
+        if(features.ReSTIRSSS && pixelCheck[pixel] == COLOR_PIXEL)
+        {
+            const uint reason = ReSTIRSSS::debugReason;
+            float3 debugColor = float3(0.5f , 0.5f , 0.5f);
+            if(reason == 1u) debugColor = float3(1.0f , 0.0f , 1.0f);
+            else if(reason == 2u) debugColor = float3(0.0f , 0.0f , 1.0f);
+            else if(reason == 3u) debugColor = float3(1.0f , 0.0f , 0.0f);
+            else if(reason == 7u) debugColor = float3(1.0f , 0.5f , 0.0f);
+            else if(reason == 4u) debugColor = float3(1.0f , 1.0f , 0.0f);
+            else if(reason == 5u) debugColor = float3(0.0f , 1.0f , 1.0f);
+            else if(reason == 6u) debugColor = (validUV ? float3(0.0f , 1.0f , 0.0f) : float3(0.0f , 0.3f , 0.0f));
+            diffuseOut = debugColor * 3.0f;
+        }
+#endif
 
         // the direct light ( sun , lights , SSS ) has no hit distance of its own : it takes the one of the indirect light ( the soft shadows need some blur anyway )
         load.lightInfo.diffuseHitDistance = indirectHit;
