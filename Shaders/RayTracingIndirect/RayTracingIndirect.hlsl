@@ -1032,13 +1032,13 @@ namespace ReSTIRGI{
 
 namespace RSP
 {
-    float3 sampleRSP(GeneralObjectInfo info , out float distance)
+    float3 sampleRSP(GeneralObjectInfo info, inout uint seed  , out float distance)
     {
         distance = 0.0f;
         float pdf;
         float3 L;
         // float3 askRSP(const float3 D , const float3 P , const float3 N , out float distance)
-        sampleDiffuseDirection(float2(randNoise() , randNoise()) , info.N ,  L , pdf);
+        sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N ,  L , pdf);
         float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);            
 
         float3 result = askRSP(L , info.P , info.N , distance);
@@ -1097,7 +1097,7 @@ void main(uint3 id : SV_DispatchThreadID)
         }
         else if(features.RSP)
         {
-            totalIndirect = RSP::sampleRSP(info , dHit);
+            totalIndirect = RSP::sampleRSP(info, seed , dHit);
         }   
     }
 

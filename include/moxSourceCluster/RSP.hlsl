@@ -23,7 +23,21 @@ uint2 getProbeIndex(const float3 P)
     const float2 pixel = uv * float2(generalBuffer.resolutionWidth , generalBuffer.resolutionHeight);   // continuous , the full resolution
     const float2 probeFloat = floor(pixel / float(MOX_RSP_PROBE_SPACING));
     const float2 probeMax = float2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY) - 1.0f;
-    return uint2(clamp(probeFloat , 0.0f , probeMax));   // clamp BEFORE the cast : a negative float to uint is undefined
+    return uint2(clamp(probeFloat , 0.0f , probeMax));  
+}
+
+uint2 getProbeIndex(const float3 P , out float2 probeFrac)
+{
+    const float4 clipPos = mul(generalBuffer.viewProj , float4(P , 1.0f));
+    float2 uv = (clipPos.xy / clipPos.w) * 0.5 + 0.5f;
+    uv.y = 1.0f - uv.y;
+
+    const float2 pixel = uv * float2(generalBuffer.resolutionWidth , generalBuffer.resolutionHeight);   // continuous , the full resolution
+    const float2 probeFloat = pixel / float(MOX_RSP_PROBE_SPACING) - 0.5f;
+    const float2 probeBase = floor(probeFloat);
+    probeFrac = probeFloat - probeBase;
+    const float2 probeMax = float2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY) - 1.0f;
+    return uint2(clamp(probeBase , 0.0f , probeMax));
 }
 
 // the same as getProbeIndex , but for the PREVIOUS frame ( prevViewProj ) : the prev reservoirs belong to the probes of the previous frame . valid = false : the point was behind the camera ( w <= 0 ) or out of the screen of the previous frame
@@ -38,7 +52,7 @@ uint2 getPrevProbeIndex(const float3 P , out bool valid)
     valid = all(uv >= 0.0f) && all(uv < 1.0f);
 
     const float2 pixel = uv * float2(generalBuffer.resolutionWidth , generalBuffer.resolutionHeight);
-    const float2 probeFloat = floor(pixel / float(MOX_RSP_PROBE_SPACING));
+    const float2 probeFloat = floor(pixel / float(MOX_RSP_PROBE_SPACING));   // the tile that contains the point = the nearest probe ( NO - 0.5 : that one is only for the bilinear probeFrac , here it would read the history of the probe at ( -1 , -1 ) )
     const float2 probeMax = float2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY) - 1.0f;
     return uint2(clamp(probeFloat , 0.0f , probeMax));
 }
@@ -90,12 +104,8 @@ void probeSurfaceWeights(const float3 P , const float3 N , const RSP::Probe prob
 float3 askRSP(const float3 D , const float3 P , const float3 N , out float distance)
 {
     distance = 0.0f;
-    const uint2 probePixel = getProbeIndex(P);
-    const uint2 atlasNoBuildPixel = probePixel * MOX_RSP_PROBE_BUILD_SIZE;
-    const float2 texelPos = octahedralEncode(D) * float(MOX_RSP_PROBE_BUILD_SIZE) - 0.5f;
-    const int2 texelBase = int2(floor(texelPos));
-    const float2 texelFrac = texelPos - float2(texelBase);
-
+    float2 probeFrac;
+    const uint2 probePixel = getProbeIndex(P , probeFrac);
     const uint probeID = probePixel.y * RSP::RSPGeneral.probesPerX + probePixel.x;
 
     if(probeID >= RSP::RSPGeneral.probesPerX * RSP::RSPGeneral.probesPerY)
@@ -112,9 +122,7 @@ float3 askRSP(const float3 D , const float3 P , const float3 N , out float dista
         return 0.0f;
     }
 
-    float normalW , geometryW;
-    probeSurfaceWeights(P , N , probe , normalW , geometryW);
-    const float directionPower = lerp(MOX_RSP_DIRECTION_POWER , MOX_RSP_DIRECTION_POWER_FAR , saturate(length(P - generalBuffer.playerPosition) / MOX_RSP_FAR_DEPTH));
+
 
     float3 result = 0.0f;
     float weightSum = 0.0f;
@@ -126,8 +134,46 @@ float3 askRSP(const float3 D , const float3 P , const float3 N , out float dista
     float hitWeight = 0.0f;
     float missWeight = 0.0f;
 
-    [unroll]
-    for(int y = 1 - int(MOX_RSP_SPATIAL_DIRECTION) ; y <= int(MOX_RSP_SPATIAL_DIRECTION) ; y++)   // int : with uint the 1 - N wraps
+    // int : MOX_RSP_SPATIAL_PROBE is uint , with it probeY <= N compares as uint and -1 becomes 4294967295 ( the loop never runs )
+    [unroll] for(int32_t probeY = 1 - int(MOX_RSP_SPATIAL_PROBE) ; probeY <= int(MOX_RSP_SPATIAL_PROBE) ; probeY++)
+    [unroll] for(int32_t probeX = 1 - int(MOX_RSP_SPATIAL_PROBE) ; probeX <= int(MOX_RSP_SPATIAL_PROBE) ; probeX++)
+    {
+
+        int2 probeOffset = int2(probeX , probeY);
+        const int2 pProbePixel = int2(probePixel) + probeOffset;
+        if(any(pProbePixel < 0) || any(pProbePixel >= int2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY))) continue;
+        const uint2 atlasNoBuildPixel = pProbePixel * MOX_RSP_PROBE_BUILD_SIZE;
+        // const float2 probeFrac = float2()
+        const float2 texelPos = octahedralEncode(D) * float(MOX_RSP_PROBE_BUILD_SIZE) - 0.5f;
+        const int2 texelBase = int2(floor(texelPos));
+        const float2 texelFrac = texelPos - float2(texelBase);
+
+        const uint pProbeID = pProbePixel.y * RSP::RSPGeneral.probesPerX + pProbePixel.x;
+
+        if(pProbeID >= RSP::RSPGeneral.probesPerX * RSP::RSPGeneral.probesPerY)
+        {
+            continue;
+        }
+
+        const RSP::Probe pProbe = RSP::probeBuffer[pProbeID];
+
+        if(!pProbe.valid) 
+        {
+            continue;
+        }
+
+        // now we want to understand if that probe is even visible to our P , since if no , why should we even use it 
+        // this is feature will be added later on , if there will be any light leaks
+
+        float normalW , geometryW;
+        probeSurfaceWeights(P , N , pProbe , normalW , geometryW);
+        const float directionPower = lerp(MOX_RSP_DIRECTION_POWER , MOX_RSP_DIRECTION_POWER_FAR , saturate(length(P - generalBuffer.playerPosition) / MOX_RSP_FAR_DEPTH));
+        const float2 probeDistance = abs(float2(probeX , probeY) - probeFrac);
+        const float baseWeight = saturate(1.0f - probeDistance.x / MOX_RSP_SPATIAL_PROBE) * saturate(1.0f - probeDistance.y / MOX_RSP_SPATIAL_PROBE);
+        if(baseWeight <= 0.0f) continue;
+
+        [unroll]
+        for(int y = 1 - int(MOX_RSP_SPATIAL_DIRECTION) ; y <= int(MOX_RSP_SPATIAL_DIRECTION) ; y++)   // int : with uint the 1 - N wraps
         [unroll]
         for(int x = 1 - int(MOX_RSP_SPATIAL_DIRECTION) ; x <= int(MOX_RSP_SPATIAL_DIRECTION) ; x++)
         {
@@ -135,19 +181,19 @@ float3 askRSP(const float3 D , const float3 P , const float3 N , out float dista
             int2 texelSample = texelBase + texelOffset;
             if(any(texelSample < 0) || any(texelSample >= MOX_RSP_PROBE_BUILD_SIZE)) continue;
             const float2 texelDistance = abs(float2(x , y) - texelFrac);
-#if MOX_RSP_TEXEL_W_REQUIRED
+    #if MOX_RSP_TEXEL_W_REQUIRED
             const float distanceW = rcTexelWeight1D(texelDistance.x , float(MOX_RSP_SPATIAL_DIRECTION)) * rcTexelWeight1D(texelDistance.y , float(MOX_RSP_SPATIAL_DIRECTION));
-#else
+    #else
             const float distanceW = 1.0f;   // all the texels of the kernel are equal
-#endif
+    #endif
             if(distanceW <= 0.0f) continue;
 
             const float3 texelDir = octahedralDecode((float2(texelSample) + 0.5f) / float(MOX_RSP_PROBE_BUILD_SIZE));
-#if MOX_RSP_DIRECTION_W_REQUIRED
+    #if MOX_RSP_DIRECTION_W_REQUIRED
             const float directionWeight = pow(saturate(dot(D , texelDir)) , directionPower);
-#else
+    #else
             const float directionWeight = 1.0f;   // the direction of the texel is not compared
-#endif
+    #endif
             const uint2 id = atlasNoBuildPixel + uint2(texelSample);
 
             if(any(id >= uint2(RSP::RSPGeneral.atlasWidth , RSP::RSPGeneral.atlasHeight))) continue;
@@ -156,10 +202,10 @@ float3 askRSP(const float3 D , const float3 P , const float3 N , out float dista
             if(any(!isfinite(radiance))) radiance = 0.0f;
             const float hdis = r.radiance.w;
 
-            idealSum += distanceW * directionWeight;
+            idealSum += distanceW * directionWeight * baseWeight;
 
             
-            const float w = distanceW * directionWeight * geometryW * normalW;
+            const float w = distanceW * directionWeight * geometryW * normalW * baseWeight;
             if(w <= 0.0f) continue;
             weightSum += w;
 
@@ -179,6 +225,7 @@ float3 askRSP(const float3 D , const float3 P , const float3 N , out float dista
             }
             result += radiance * w;
         }   
+    }
     
     if(weightSum <= 0.0f) return 0.0f;  
 

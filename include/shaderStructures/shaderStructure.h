@@ -1258,28 +1258,27 @@ namespace Sharc
 #endif
 }
 
-#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 2ul
-#define MOX_RSP_PROBE_BUILD_SIZE 3ul
+#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 3
+#define MOX_RSP_PROBE_BUILD_SIZE 4
 #define MOX_RSP_PROBE_SPACING (MOX_INDIRECT_DIVISOR_RESOLUTION * MOX_RSP_PROBE_RESOLUTION_DIVISOR * MOX_RSP_PROBE_BUILD_SIZE)
 #define MOX_RSP_RAY_CAST_REQUIRED 2ul
-#define MOX_RSP_SPATIAL_DIRECTION 2ul
+#define MOX_RSP_SPATIAL_DIRECTION 3ul
+#define MOX_RSP_SPATIAL_PROBE 2
 
 #define MOX_RSP_MAX_LUM 10.0f
 
-#define MOX_RSP_MAX_M 32ul
+#define MOX_RSP_MAX_M 32u
+#define MOX_RSP_TRUSTED_HISTORY (MOX_RSP_MAX_M / 2u)
 
-#define MOX_RSP_NORMAL_W_REQUIRED 0
+#define MOX_RSP_NORMAL_W_REQUIRED 1
 #define MOX_RSP_PLANE_W_REQUIRED 1       // the distance of the point from the plane of the probe
-#define MOX_RSP_TEXEL_W_REQUIRED 0       // the tent of the texels around the direction ( the kernel )
-#define MOX_RSP_DIRECTION_W_REQUIRED 0   // the cosine between the direction and the direction of the texel
-#define MOX_RSP_CONFIDENCE_REQUIRED 1    // the result is darkened where the weights are small ( weightSum / idealSum )
+#define MOX_RSP_TEXEL_W_REQUIRED 1       // the tent of the texels around the direction ( the kernel )
+#define MOX_RSP_DIRECTION_W_REQUIRED 1   // the cosine between the direction and the direction of the texel
+#define MOX_RSP_CONFIDENCE_REQUIRED 0    // the result is darkened where the weights are small ( weightSum / idealSum )
 
 #define MOX_RSP_MISS_WEIGHT 0.5f
 
-// how fast the hit distance of a reservoir returns from the nearest one to the current one ( 0 = it only gets smaller , 1 = it is the current one ) : per update
 #define MOX_RSP_DISTANCE_RETURN 0.1f
-
-// the least share of the light that a candidate takes in a reservoir ( 1 / M falls with the history , this is the floor : the history never freezes ) . 0.03 .. 0.05 = about 20 .. 30 frames
 #define MOX_RSP_MIN_HISTORY 0.04f
 
 #define MOX_RSP_OUTLIER_MIN_M 4u
@@ -1333,7 +1332,7 @@ namespace RSP
             const float lumNew = dot(a.radiance.xyz , lumK);
             const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
 
-            if(M > 0u)
+            if(M > 0u && M < MOX_RSP_TRUSTED_HISTORY)
             {
                 const float noise = rsqrt(max(float(M) , 1.0f));                
                 const float t = smoothstep(noise , noise + 0.35f , d);          

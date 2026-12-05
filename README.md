@@ -231,6 +231,30 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 > **MVE** counts the light for every pixel , so the materials stay neutral , there is a directional *sun* with sharp shadows , *volumetric* light shafts and a higher contrast
 > The price of it is the noise of the raw signal : the picture needs a good denoiser , that is why **NKPD** exists
 
+## COMPARISON OF THE INDIRECT LIGHT
+> All the pictures below are the **indirect image** ( only the indirect light , without the direct light ) , the same two places of Sponza for every mode
+
+### 1. Ray Tracing + ReSTIR GI
+
+<p>
+  <img src="docs/images/indirect_rt_restirgi_1.webp" width="49%">
+  <img src="docs/images/indirect_rt_restirgi_2.webp" width="49%">
+</p>
+
+### 2. Path Tracing + NRC + ReSTIR PT
+
+<p>
+  <img src="docs/images/indirect_pt_nrc_restirpt_1.webp" width="49%">
+  <img src="docs/images/indirect_pt_nrc_restirpt_2.webp" width="49%">
+</p>
+
+### 3. Ray Tracing + RSP + NRC
+
+<p>
+  <img src="docs/images/indirect_rt_rsp_nrc_1.webp" width="49%">
+  <img src="docs/images/indirect_rt_rsp_nrc_2.webp" width="49%">
+</p>
+
 ## What is new in the engine itself
 1. **MDL** - the language of *.mox* files , it gives *auto barriers* and automatic binding of descriptor buffers ( a VS Code extension validates it )
 2. **NodePass** , **RenderGraph** and **SourceCluster** - a pass asks for the sources by the names from its *.mox* file
@@ -418,3 +442,14 @@ Everything works with the same speed , the only difference is less code to check
 Added ability to set Dispatch size in .mox file too
 [FORMAT]
 **[dispatch: 8 , 8 , 1]**
+
+
+## PATCH 05.12
+
+Fixed **RSP** issue with black dots in highly detailed models
+Also added **spatial accumulation** within probes ( it used to be only directional )
+
+> Problem with black dots appeared to be caused from confidance weight, after setting a macros for disable confidance weight
+> black dots disappeared
+
+RSP still has 40-35 FPS in RayTracing
