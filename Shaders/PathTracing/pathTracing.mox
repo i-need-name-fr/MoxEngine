@@ -38,6 +38,8 @@
     StorageImage motionVector<<ShaderWrite>>
     StorageImage viewImage<<ShaderWrite>>
     Texture MultiScatterRoughness<<ShaderRead>>
+    StorageImage fShadowImage<<ShaderRead>>
+    StorageImage diffuseHistoryImage<<ShaderRead>>
 }
 
 [AtmoScat]

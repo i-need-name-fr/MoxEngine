@@ -40,9 +40,6 @@ float2 calculateParallax(float2 currentUV , float3 V , int depthID){
     return currentUV - float2(p.x , -p.y);
 }
 
-bool isSpecularMode(const float roughness , const float metallic){ return (metallic >= 0.7f && roughness < 0.4f); }
-
-
 [shader("pixel")]
 PsOutput main(VsOutput input){
 

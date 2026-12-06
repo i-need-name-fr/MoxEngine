@@ -32,6 +32,8 @@
     StorageImage objectAOImage<<ShaderRead>>
     StorageImage shadowImage<<CURRENT , ShaderWrite>>
     StorageImage shadowImage<<PREV , ShaderRead>>
+    StorageImage diffuseHistoryImage<<ShaderRead>>
+    StorageImage fShadowImage<<ShaderRead>>
     StorageImage pixelCheck<<ShaderBoth>>
     StorageImage motionVector<<ShaderWrite>>
     StorageImage viewImage<<ShaderWrite>>

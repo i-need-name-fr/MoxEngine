@@ -337,8 +337,6 @@ float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const f
     return evalDiffuse(info.albedo , info.N , L , info.metallic);
 }
 
-bool isSpecularMode(const float roughness , const float metallic){ return (metallic >= 0.7f && roughness < 0.4f); }
-
 float3 sampleIBL(const float3 N)
 {
     return IBL.SampleLevel(txSampler , N , 0).xyz * sunBuffer.intensity;
@@ -637,7 +635,7 @@ float3 reflectionTrace(uint2 pixel , GeneralObjectInfo main , out float dis, boo
 {
     float3 L;
     float pdf;
-    dis = 0.0f;
+    dis = 10.0f;   // an invalid sample of the lobe is not a hit at the surface
 
     sampleSpecularDirection(float2(randNoise() , randNoise()) , main.N , main.V , main.roughness , L , pdf);
     float3 result;
@@ -743,10 +741,10 @@ void main(uint3 id : SV_DispatchThreadID)
         const float skyVis = skyVisibility(info.P , info.N , seed , skyDir);
 
         float3 reflectedSpecular = 0.0f;
-        float reflectionDistance = 0.0f;
+        // 0 would tell the denoiser that the specular hit is at the surface ( the strongest blur ) : the pixels without a reflection have the distance of the indirect light
+        float reflectionDistance = indirectHit * 1.5f;
         if(needSpecular)
         {
-            reflectionDistance = 0.0f;
             reflectedSpecular = reflectionTrace(id.xy , info , reflectionDistance , skyVis > 0.0f);
         }
 
@@ -881,11 +879,14 @@ void main(uint3 id : SV_DispatchThreadID)
 
         if(validUV)
         {
-            const float prevShadow = prevShadowImage[prevPixel];
-            const float diff = abs(prevShadow - totalShadow) * motionW;
-            const float baseAlpha = 1.0f / float(MAX_SHADOW_FRAME);
-            const float alpha = lerp(baseAlpha , 1.0f , pow(diff , 2.0f));
-            totalShadow = lerp(prevShadow , totalShadow , alpha);
+            // fShadowImage is the picture of the PREVIOUS frame after the bilateral filter ( it is written at the end of the frame , so here it is the old one ) . it can hold a garbage on the first frames : only a finite value is a history
+            const float prevShadowData = fShadowImage[prevPixel];
+            const bool prevValid = isfinite(prevShadowData);
+            const float prevShadow = prevValid ? saturate(prevShadowData) : totalShadow;
+            // the counter of ReBLUR is 0 on the sky , on the new pixels and on the first frames : 1 / 0 = inf , and an inf or a NaN in the history is spread by the filter over the whole screen as black squares
+            const float count = max(float(diffuseHistoryImage[prevPixel].r) , 1.0f);
+            const float baseAlpha = 1.0f / count;
+            totalShadow = prevValid ? lerp(prevShadow , totalShadow , baseAlpha) : totalShadow;
         }
 
         const float3 albedoSafe = max(info.albedo , 0.02f);

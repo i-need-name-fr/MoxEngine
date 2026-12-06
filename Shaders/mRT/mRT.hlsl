@@ -14,8 +14,6 @@
 //
 // the material of the hit is read the same way as getHitInfo of SHaRCPass.hlsl does it ( the same maps , the same parallax )
 
-bool isSpecularMode(const float roughness , const float metallic){ return (metallic >= 0.7f && roughness < 0.4f); }
-
 struct HitSurface{
     float3 position;
     float3 normal;

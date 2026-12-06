@@ -1089,7 +1089,7 @@ namespace mox
             featureSettings.NKPDTrain = false;
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = false;
-            featureSettings.CSM = true;
+            featureSettings.CSM = false;
             featureSettings.useSHaRCCache = false;
 
             featureSettings.lowCount = 0.65f;

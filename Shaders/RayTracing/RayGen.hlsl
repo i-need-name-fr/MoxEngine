@@ -474,8 +474,6 @@ float3 evalDiffuse(const float3 albedo , const float3 N ,const float metallic){
     return color;
 }
 
-bool isSpecularMode(const float roughness , const float metallic){ return (metallic >= 0.7f && roughness < 0.4f); }
-
 void sampleDiffuseDirection(const float2 Xi , const float3 N , out float3 L , out float pdf){
     float3 T , B;
     buildONB(N , T , B);
@@ -1120,7 +1118,7 @@ void main()
         float finalShadow = 0.0f;
         // the hit distance of the diffuse light is the one of the indirect light ( the same rays ) : the pass of the indirect light has already written it for the block of this pixel
         const float indirectHit = indirectDistance[directToIndirectPixel(pixel)];
-        float tspecularDistance = 0.0f;
+        float tspecularDistance = 10.0f;
 
         float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
         float3 pos = clipPos.xyz / clipPos.w;
@@ -1172,8 +1170,11 @@ void main()
                 tspecularDistance = reflectionDistance;
             }
         }
+        else
+        {
+            tspecularDistance = indirectHit * 1.5;
+        }
 
-        // the indirect light is not here : it has its own pass ( RayTracingIndirect ) with its own resolution
 
         float indirectLum = 0.0f;
         if(!isfinite(indirectLum)) indirectLum = 0.0f;
@@ -1545,14 +1546,12 @@ void main()
         totalShadow = (totalWeight > 1e-6f) ? (sunLuminance * sunShadow + lightLuminance * lightShadow) / totalWeight : 1.0f;
         
         if(validUV){
-            const float prevShadowData = prevShadowImage[prevPixel];
-            const float prevShadow = prevShadowData;
-            // the history of the shadow gets the weight 1 / MAX_SHADOW_FRAME ( the same steady state as the counter of pe2 , whose shadow image had a count of its own ) : 1 / 32 made the shadows slow and weak
-            float count = float(MAX_SHADOW_FRAME);
-            const float diff = abs(prevShadow - totalShadow) * motionW;
-            const float baseAlpha = 1.0f / float(count);
-            const float alpha = lerp(baseAlpha , 1.0f , pow(diff , 2.0f));
-            totalShadow = lerp(prevShadow , totalShadow , alpha);
+            const float prevShadowData = fShadowImage[prevPixel];
+            const bool prevValid = isfinite(prevShadowData);
+            const float prevShadow = prevValid ? saturate(prevShadowData) : totalShadow;
+            const float count = max(float(diffuseHistoryImage[prevPixel].r) , 1.0f);
+            const float baseAlpha = 1.0f / count;
+            totalShadow = prevValid ? lerp(prevShadow , totalShadow , baseAlpha) : totalShadow;
         }
 
         const float3 albedoSafe = max(info.albedo , 0.02f);

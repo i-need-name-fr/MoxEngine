@@ -301,8 +301,6 @@ float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const f
     return evalDiffuse(info.albedo , info.N , L , info.metallic);
 }
 
-bool isSpecularMode(const float roughness , const float metallic){ return (metallic >= 0.7f && roughness < 0.4f); }
-
 float3 sampleIBL(const float3 N)
 {
     return IBL.SampleLevel(txSampler , N , 0).xyz * sunBuffer.intensity;

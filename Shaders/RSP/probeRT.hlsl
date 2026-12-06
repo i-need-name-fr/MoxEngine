@@ -307,8 +307,6 @@ float2 calculateParallaxAtHit(const float2 currentUV , const float3 V , const in
     return currentUV - float2(p.x , -p.y);
 }
 
-bool isSpecularMode(const float roughness , const float metallic) { return (metallic >= 0.7f && roughness < 0.4f); }
-
 // the material of the committed hit : the same maps as the fragment shader of the G buffer reads . objectAO is the baked occlusion of the material ( 1 : there is no map ) : it darkens the direct light
 GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDirection , out float objectAO)
 {

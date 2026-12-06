@@ -578,8 +578,6 @@ float3 evalDiffuse(const float3 albedo , const float3 N ,const float metallic){
     return color;
 }
 
-bool isSpecularMode(const float roughness , const float metallic){ return (metallic >= 0.7f && roughness < 0.4f); }
-
 void sampleDiffuseDirection(const float2 Xi , const float3 N , out float3 L , out float pdf){
     float3 T , B;
     buildONB(N , T , B);

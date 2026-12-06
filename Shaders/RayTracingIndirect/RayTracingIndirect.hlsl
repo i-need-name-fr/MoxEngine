@@ -308,8 +308,6 @@ float2 calculateParallaxAtHit(const float2 currentUV , const float3 V , const in
     return currentUV - float2(p.x , -p.y);
 }
 
-bool isSpecularMode(const float roughness , const float metallic) { return (metallic >= 0.7f && roughness < 0.4f); }
-
 // the material of the committed hit : the same maps as the fragment shader of the G buffer reads . objectAO is the baked occlusion of the material ( 1 : there is no map ) : it darkens the direct light
 GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDirection , out float objectAO)
 {
@@ -932,11 +930,8 @@ namespace ReSTIRGI{
         return luminance(fcos * a.radiance);
     }
 
-    // how many pixels the point moved on the screen from the last frame : more than this ( in pixels ) and the stored radiance is replaced by the new one at once
     static const float MOTION_TOLERANCE = 8.0f;
 
-    // prevIndirectPixel : the reservoir of the last frame ( the resolution of indirectImage ) , prevDirectPixel : the G buffer of the last frame ( the full resolution )
-    // motionW : 0 for a still point , 1 for a point that moved MOTION_TOLERANCE pixels or more
     ReservoirGI temporalReuse_GI( inout uint seed ,ReservoirGI current , uint2 prevIndirectPixel , uint2 prevDirectPixel , GeneralObjectInfo info , const float motionW){
         ReservoirGI r = (ReservoirGI)0;
         const uint2 iSize = indirectSize();
@@ -945,8 +940,6 @@ namespace ReSTIRGI{
         const uint M_CAP = 10u;
         prevGI.M = min(prevGI.M , M_CAP * max(current.M , 1u));
         const GeneralObjectInfo prev = readPrevBuffer(info , prevDirectPixel);
-        // now to this ReSTIR GI we are going to add MIS , it will be counted as new kinda
-        // however it will be posted as a personalEngine3 new ReSTIR GI 
         float3 Q = prevGI.samplePos;
         float3 Q_normal = prevGI.sampleNormal;
 

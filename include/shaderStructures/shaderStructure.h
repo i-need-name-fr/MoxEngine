@@ -78,6 +78,8 @@ static const float PI = 3.14159265f;
 
 #define MOX_JDU_DEBUG 0
 
+#define MOX_IS_SPECULAR_TYPE 0 // 0 is || and 1 is &&
+
 /*
 
 #if MOX_JDU_DEBUG
@@ -1434,7 +1436,7 @@ static const uint SKY_VIEW_STEPS = 32;
 
 static const float OFFSET_PER_CASCADE = 10.0f;
 
-static const uint MAX_SHADOW_FRAME = 12u;
+static const uint MAX_SHADOW_FRAME = 6;
 
 static const float SHADOW_HISTORY_TOLERANCE = 0.35f;
 
@@ -1631,6 +1633,16 @@ float4x4 inverse(float4x4 m){
     r[3][3] = ( a20 * b03 - a21 * b01 + a22 * b00) * invDet;
     return r;
 }
+
+// is the material specular ( the reflection is traced , the lobe is sampled ) : MOX_IS_SPECULAR_TYPE 0 : metallic >= 0.7 OR roughness < 0.4 , 1 : metallic >= 0.7 AND roughness < 0.4
+#define MOX_SPECULAR_METALLIC 0.7f
+#define MOX_SPECULAR_ROUGHNESS 0.4f
+#if MOX_IS_SPECULAR_TYPE
+    #define MOX_IS_SPECULAR(roughness , metallic) ((metallic) >= MOX_SPECULAR_METALLIC && (roughness) < MOX_SPECULAR_ROUGHNESS)
+#else
+    #define MOX_IS_SPECULAR(roughness , metallic) ((metallic) >= MOX_SPECULAR_METALLIC || (roughness) < MOX_SPECULAR_ROUGHNESS)
+#endif
+bool isSpecularMode(const float roughness , const float metallic){ return MOX_IS_SPECULAR(roughness , metallic); }
 
 // the same matrices as glm ( right handed , GLM_FORCE_DEPTH_ZERO_TO_ONE ) : the result goes into mul(M , float4(p , 1)) exactly like a glm matrix from a buffer .
 // in HLSL m[row][column] , glm is m[column][row] : so the translation of glm ( Result[3][...] ) is the LAST COLUMN here

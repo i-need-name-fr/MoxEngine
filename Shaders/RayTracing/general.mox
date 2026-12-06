@@ -35,6 +35,8 @@
     StorageImage shadowImage<<PREV , ShaderRead>>
     StorageImage pixelCheck<<ShaderBoth>>
     StorageImage motionVector<<ShaderWrite>>
+    StorageImage fShadowImage<<ShaderRead>>
+    StorageImage diffuseHistoryImage<<ShaderRead>>
     StorageImage viewImage<<ShaderWrite>>
     Texture MultiScatterRoughness<<ShaderRead>>
 }

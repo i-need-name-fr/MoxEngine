@@ -145,13 +145,15 @@ namespace Source
                 specularImage[id].get() , specularDistance[id].get() , indirectImage[id].get() , indirectDistance[id].get() ,
                 shadowImage[id].get() , ambientImage[id].get() , HDRImage[id].get() ,
                 // the images without a pair
-                albedoImage.get() , roughnessImage.get() , metallicImage.get() ,indirectFullImage.get() , objectAOImage.get() , fShadowImage.get() , fAmbientImage.get() ,
+                albedoImage.get() , roughnessImage.get() , metallicImage.get() ,indirectFullImage.get() , objectAOImage.get() , fAmbientImage.get() ,
                 finalImage.get() , motionVector.get() , viewImage.get() , guiImage.get() , guiCleanImage.get() ,
                 // the temporary and the history images
                 tmpDiffuseImage.get() , tmpSpecularImage.get() , 
                 // the HISTORY images keep the frame counts of the temporal accumulation from frame to frame : they are cleared ONCE ( the first call ) . cleared every frame they were always 0 ,
                 // the counter never grew and the noise was never accumulated
-                firstClear ? diffuseHistoryImage.get() : nullptr , firstClear ? specularHistoryImage.get() : nullptr
+                firstClear ? diffuseHistoryImage.get() : nullptr , firstClear ? specularHistoryImage.get() : nullptr ,
+                // the filtered shadow is the history of the shadow of the next frame ( RayTracing ) : cleared ONCE ( to 1 : no shadow ) , not every frame
+                firstClear ? fShadowImage.get() : nullptr
             };
             historyCleared = true;
 
