@@ -1,0 +1,45 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+#include SceneBuffers<<0>>
+#include SceneImages<<1>>
+#include AtmoScat<<2>>
+#include TextureHub<<3>>
+#include RSP<<4>>
+#include CascadeShadow<<5>>
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
+    UniformBuffer sunBuffer<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage depthImage<<CURRENT , ShaderRead>>
+    StorageImage depthImage<<PREV , ShaderRead>>
+    StorageImage diffuseImage<<PREV , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderWrite>>
+    StorageImage indirectDistance<<CURRENT , ShaderWrite>>
+    StorageImage albedoImage<<ShaderRead>>
+    StorageImage roughnessImage<<ShaderRead>>
+    StorageImage metallicImage<<ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage motionVector<<ShaderRead>>
+    Texture MultiScatterRoughness<<ShaderRead>>
+}
+
+[AtmoScat]
+{
+    Texture skybox<<ShaderRead>>
+    Texture IBL<<ShaderRead>>
+}
+
+[RSP]
+{
+    UniformBuffer RSPGeneral<<ShaderRead>>
+    StorageBuffer reservoirBuffer<<CURRENT , ShaderRead>>
+    StorageBuffer probeBuffer<<CURRENT , ShaderRead>>
+}

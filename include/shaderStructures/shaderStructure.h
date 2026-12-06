@@ -695,6 +695,7 @@ struct GeneralFeatures{
     uint32_t dustMode;
     uint32_t RSP;
     uint32_t useSHaRCCache;
+    uint32_t CSM;
 #else
 
     uint AO;
@@ -749,6 +750,7 @@ struct GeneralFeatures{
     uint dustMode;
     uint32_t RSP;
     uint32_t useSHaRCCache;
+    uint32_t CSM;
 #endif
 };
 
@@ -1258,6 +1260,27 @@ namespace Sharc
 #endif
 }
 
+#define MOX_CSM_MAX_CASCADE 4
+// the cascades 0 .. 2 look along the sun . the last one looks DOWN from above the player ( the top down depth for the sky visibility : is there anything above the point ? )
+#define MOX_CSM_SKY_CASCADE 3
+#define MOX_CSM_RESOLUTION 2048
+
+namespace CSM
+{
+    struct CascadeInfo
+    {
+#ifdef __cplusplus
+        glm::mat4 model;
+#else
+        float4x4 model;
+#endif
+        uint32_t index;
+        float distance;
+        float height;
+        float padding1;
+    };
+}
+
 #define MOX_RSP_PROBE_RESOLUTION_DIVISOR 3
 #define MOX_RSP_PROBE_BUILD_SIZE 4
 #define MOX_RSP_PROBE_SPACING (MOX_INDIRECT_DIVISOR_RESOLUTION * MOX_RSP_PROBE_RESOLUTION_DIVISOR * MOX_RSP_PROBE_BUILD_SIZE)
@@ -1607,6 +1630,28 @@ float4x4 inverse(float4x4 m){
     r[3][2] = (-a30 * b03 + a31 * b01 - a32 * b00) * invDet;
     r[3][3] = ( a20 * b03 - a21 * b01 + a22 * b00) * invDet;
     return r;
+}
+
+// the same matrices as glm ( right handed , GLM_FORCE_DEPTH_ZERO_TO_ONE ) : the result goes into mul(M , float4(p , 1)) exactly like a glm matrix from a buffer .
+// in HLSL m[row][column] , glm is m[column][row] : so the translation of glm ( Result[3][...] ) is the LAST COLUMN here
+// glm::lookAt : center is a POINT ( eye + direction ) , not a direction
+float4x4 lookAt(const float3 eye , const float3 center , const float3 up){
+    const float3 f = normalize(center - eye);
+    const float3 s = normalize(cross(f , up));
+    const float3 u = cross(s , f);
+
+    return float4x4( s.x ,  s.y ,  s.z , -dot(s , eye) ,
+                     u.x ,  u.y ,  u.z , -dot(u , eye) ,
+                    -f.x , -f.y , -f.z ,  dot(f , eye) ,
+                     0.0f , 0.0f , 0.0f , 1.0f);
+}
+
+// glm::ortho ( orthoRH_ZO ) : the depth goes into [0 , 1] , zNear -> 0 , zFar -> 1
+float4x4 ortho(const float left , const float right , const float bottom , const float top , const float zNear , const float zFar){
+    return float4x4(2.0f / (right - left) , 0.0f , 0.0f , -(right + left) / (right - left) ,
+                    0.0f , 2.0f / (top - bottom) , 0.0f , -(top + bottom) / (top - bottom) ,
+                    0.0f , 0.0f , -1.0f / (zFar - zNear) , -zNear / (zFar - zNear) ,
+                    0.0f , 0.0f , 0.0f , 1.0f);
 }
 
 void buildONB(float3 N , out float3 tangent , out float3 bitangent){

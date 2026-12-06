@@ -1,0 +1,15 @@
+[stage:compute]
+[dispatch: 1 , 1 , 1]
+#include SceneBuffers<<0>>
+#include CascadeShadow<<1>>
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer sunBuffer<<ShaderRead>>
+}
+
+[CascadeShadow]
+{
+    StorageBuffer cascadeInfos<<ShaderBoth>>
+}

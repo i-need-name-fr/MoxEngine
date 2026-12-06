@@ -1,0 +1,5 @@
+[stage:graphics]
+#include TextureHub<<0>>
+#include VertexHeap<<1>>
+#include CascadeShadow<<2>>
+#include SceneBuffers<<3>>

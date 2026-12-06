@@ -1,0 +1,61 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+#include SceneBuffers<<0>>
+#include SceneImages<<1>>
+#include AtmoScat<<2>>
+#include TextureHub<<3>>
+#include LightHub<<4>>
+#include CascadeShadow<<5>>
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
+    UniformBuffer sunBuffer<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage depthImage<<CURRENT , ShaderRead>>
+    StorageImage depthImage<<PREV , ShaderRead>>
+    StorageImage HDRImage<<PREV , ShaderRead>>
+    StorageImage diffuseImage<<CURRENT , ShaderWrite>>
+    StorageImage diffuseDistance<<CURRENT , ShaderWrite>>
+    StorageImage specularImage<<CURRENT , ShaderWrite>>
+    StorageImage specularDistance<<CURRENT , ShaderWrite>>
+    StorageImage indirectDistance<<CURRENT , ShaderRead>>
+    StorageImage albedoImage<<ShaderRead>>
+    StorageImage roughnessImage<<ShaderRead>>
+    StorageImage metallicImage<<ShaderRead>>
+    StorageImage objectAOImage<<ShaderRead>>
+    StorageImage shadowImage<<CURRENT , ShaderWrite>>
+    StorageImage shadowImage<<PREV , ShaderRead>>
+    StorageImage pixelCheck<<ShaderBoth>>
+    StorageImage motionVector<<ShaderWrite>>
+    StorageImage viewImage<<ShaderWrite>>
+    Texture MultiScatterRoughness<<ShaderRead>>
+}
+
+[AtmoScat]
+{
+    Texture skybox<<ShaderRead>>
+    Texture IBL<<ShaderRead>>
+}
+
+[LightHub]
+{
+    StorageBuffer lightBuffer<<ShaderRead>>
+    StorageBuffer lightCellBuffer<<ShaderRead>>
+    UniformBuffer lightCascadeBuffer<<ShaderRead>>
+    StorageBuffer tileLightIndices<<ShaderRead>>
+    StorageBuffer lightCountPerTile<<ShaderRead>>
+    UniformBuffer forwardInfo<<ShaderRead>>
+}
+
+[CascadeShadow]
+{
+    Texture cascadePool<<ShaderRead>>
+    StorageBuffer cascadeInfos<<ShaderRead>>
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include "mIndirectPass.hpp"
 #include "mDeferredPass.hpp"
+#include "mCSMPass.hpp"
 #include "mRTPass.hpp"
 #include "ForwardPlus.hpp"
 #include "../moxNode/ComputeNode.hpp"

@@ -49,7 +49,10 @@ PsOutput main(VsOutput input){
     PsOutput output;
 
     // depth & position
-    output.depth = LinearizeDepth(input.clipPos.z , generalBuffer.playerNear , generalBuffer.playerFar);
+    // the linear depth ( meters ) from 1 / w : SV_Position.w of a pixel shader is 1 / w of the clip space , and w of a perspective projection is the distance along the view axis .
+    // it was LinearizeDepth( SV_Position.z ) : that z has the DEPTH BIAS in it ( vkCmdSetDepthBias ) , and the bias moves the linear depth by 1e-5 * d^2 meters ( 4 cm at 20 m , 25 cm at 50 m ) :
+    // the screen space rays and everything else that compares a point with this image saw a surface that was behind the real one
+    output.depth = 1.0f / input.clipPos.w;
 
     // current LUT
     LUT lut = LUT_Buffer[input.LUTindex];

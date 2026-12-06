@@ -54,6 +54,12 @@ namespace Image
             return *this;
         }
 
+        // the handle : for the copies ( the readback of an image to the CPU )
+        [[nodiscard]] VkImage getImage() const noexcept
+        {
+            return image;
+        }
+
         virtual VkImageMemoryBarrier2 translate(const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) noexcept
         {
             return makeBarrier(access , stage , whole());

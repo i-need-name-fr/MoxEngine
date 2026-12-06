@@ -12,6 +12,7 @@
 #include "../moxSourceCluster/VolSource.hpp"
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/BloomSource.hpp"
+#include "../moxSourceCluster/CascadeShadow.hpp"
 #include "../AI/JDU/JDU.hpp"
 // all the passes
 #include "../GeneralPasses/Passes.hpp"
@@ -44,6 +45,7 @@ namespace mox
             Source::AI::pJDU jdu{};
             Source::pBloomSource bloom{};
             Source::pRSP rsp{};
+            std::shared_ptr<Source::CascadeShadow> csm{};
         } sources;
 
 
@@ -126,6 +128,11 @@ namespace mox
                 mox::deviceWaitIdle(context->logicalDevice->device);
             }
 
+#if MOX_CSM_DUMP_ON_EXIT
+            step("the dump of the cascades");
+            if(csmPass) csmPass->saveCascades("csm_dump");
+#endif
+
             step("the passes");
             mindirect = nullptr;
             guiPass = nullptr;
@@ -149,6 +156,10 @@ namespace mox
             ao = nullptr;
             forward = nullptr;
             deferred = nullptr;
+            csmMatrix = nullptr;
+            rastIndirect = nullptr;
+            lightPass = nullptr;
+            csmPass = nullptr;
 
             nrct = nullptr;
             nrcb = nullptr;
@@ -200,6 +211,7 @@ namespace mox
             sources.bloom = nullptr;
 
             sources.rsp = nullptr;
+            sources.csm = nullptr;
 
             step("the context ( the swapchain , the queues , Streamline , the device )");
             context = nullptr;
@@ -320,6 +332,11 @@ namespace mox
 
                     {
                         sources.rsp = std::make_shared<Source::RSP>(context.get());
+                    }
+
+                    {
+                        // the cascades : the depth array and the matrices ( cascadeInfos ) . the culling of mCSMPass uses the indirect and slots buffers of VertexHeap
+                        sources.csm = std::make_shared<Source::CascadeShadow>(context.get());
                     }
 
                     {
@@ -496,7 +513,7 @@ namespace mox
                     SourceCluster* clusters[] = {
                         sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
                         sources.lights.get() , sources.restir.get() , sources.sharc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
-                        sources.rsp.get()
+                        sources.rsp.get() , sources.csm.get()
                     };
 
                     for(SourceCluster* cluster : clusters)
@@ -504,6 +521,23 @@ namespace mox
                         const auto result = graph.bindSourceCluster(cluster);
                         MOX_CHECK_RESULT(result)
                     }
+                }
+
+                {
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "CSMMatrix";
+                    info.path_S = "../Shaders/CSM/processMatrix";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.CSM;};
+                    info.dispatchExtent = VkExtent3D{MOX_CSM_MAX_CASCADE , 1u , 1u};   // one thread = one cascade
+                    csmMatrix = std::make_shared<ComputeNode>(info);
+                }
+
+                {
+                    Passes::mCSMPass::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/CSM/";
+                    csmPass = std::make_shared<Passes::mCSMPass>(info);
                 }
 
                 {
@@ -567,6 +601,23 @@ namespace mox
                     info.directory = "../Shaders/PathTracing/";
                     info.moxName = "pathTracing";
                     pt = std::make_shared<Passes::PathTracing>(info);
+                }
+
+                {
+                    // the rasterization path : the indirect light by the screen space rays ( the probes of RSP if they leave the screen ) and the direct light with the shadow maps
+                    ComputeNode::CreateInfo indirect{};
+                    indirect.context = ctx;
+                    indirect.NodeName = "RastIndirect";
+                    indirect.path_S = "../Shaders/RastIndirect/RastIndirect";
+                    indirect.dispatchExtent = ComputeNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+                    rastIndirect = std::make_shared<ComputeNode>(indirect);
+
+                    ComputeNode::CreateInfo light{};
+                    light.context = ctx;
+                    light.NodeName = "LightPass";
+                    light.path_S = "../Shaders/LightPass/LightPass";
+                    light.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    lightPass = std::make_shared<ComputeNode>(light);
                 }
 
                 {
@@ -839,7 +890,7 @@ namespace mox
                 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get()
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get()
                         , rspUpdate.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
@@ -857,21 +908,28 @@ namespace mox
                     }
                 }
 
-                // {
-                //     NodePass* order[] = {
-                //         deferred.get() , forward.get() , ao.get() , bf.get() , pProcess.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
-                //     };
+                {
+                    // the rasterization path : no ray tracing of the light ( the shadows are the cascades and the screen space rays ) , the denoisers and the post process are the same
+                    std::vector<NodePass*> order = {
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , forward.get() ,
+                        rspUpdate.get() , rspTrace.get() , rastIndirect.get() , lightPass.get() , ao.get() , bf.get() ,
+                        reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
+                        reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
+                        nkpdApply.get() ,
+                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
+                        volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                    };
 
-                //     for(NodePass* pass : order)
-                //     {
-                //         const auto result = graph.bindNodePass(pass , RasterizationPath);
-                //         MOX_CHECK_RESULT(result)
-                //     }
-                // }
+                    for(NodePass* pass : order)
+                    {
+                        const auto result = graph.bindNodePass(pass , RasterizationPath);
+                        MOX_CHECK_RESULT(result)
+                    }
+                }
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
@@ -1031,6 +1089,7 @@ namespace mox
             featureSettings.NKPDTrain = false;
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = false;
+            featureSettings.CSM = true;
             featureSettings.useSHaRCCache = false;
 
             featureSettings.lowCount = 0.65f;
@@ -1436,6 +1495,14 @@ namespace mox
                     info.PT = 1;
                     requiredMode = PathTracingRequired;
                 }
+
+                if(gui::Button("RASTERIZATION"))
+                {
+                    info.RT = 0;
+                    info.PT = 0;
+                    info.CSM = 1u;
+                    requiredMode = RasterizationRequired;
+                }
             }
             gui::Separator();
             ImGui::Spacing();
@@ -1496,8 +1563,40 @@ namespace mox
             }
 
             gui::Separator();
+            {
+                // the rasterization has no ray traced shadows : the cascades are the only source of the sun shadow and of the sky visibility , so they are always on there
+                const bool csmRequired = (requiredMode == RasterizationRequired);
+                if(csmRequired) info.CSM = 1u;
 
-            if(info.RT)
+                gui::BeginDisabled(csmRequired);
+                if(gui::Button(info.CSM ? "CSM ON" : "CSM OFF"))
+                {
+                    info.CSM = !info.CSM;
+                }
+                gui::EndDisabled();
+                if(csmRequired)
+                {
+                    gui::SameLine();
+                    gui::Text("required by the rasterization");
+                }
+            }
+
+            if(!info.PT)
+            {
+                gui::Separator();
+                {
+                    if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
+                    {
+                        info.RSP = !info.RSP;
+                        info.SHaRC = false;
+                        info.ReSTIRGI = false;
+                    }
+                }
+            }
+
+            gui::Separator();
+
+            if(!info.PT)
             {
 
                 gui::Separator();
@@ -1544,19 +1643,6 @@ namespace mox
                         }
                     }
                     gui::EndDisabled();
-
-                    gui::Separator();
-                    gui::BeginDisabled(!info.RT);
-                    {
-                        if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
-                        {
-                            info.RSP = !info.RSP;
-                            info.SHaRC = false;
-                            info.ReSTIRGI = false;
-                        }
-                    }
-                    gui::EndDisabled();
-
                 }
             }
             gui::Separator();
@@ -1767,6 +1853,10 @@ namespace mox
 
         Passes::pmIndirectPass mindirect{};
         Passes::pmDeferredPass deferred{};
+        pComputeNode csmMatrix{};
+        pComputeNode rastIndirect{};
+        pComputeNode lightPass{};
+        Passes::pmCSMPass csmPass{};
         Passes::pForwardPlus forward{};
         pComputeNode ao{};
         Passes::pBF bf{};
