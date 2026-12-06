@@ -453,3 +453,14 @@ Also added **spatial accumulation** within probes ( it used to be only direction
 > black dots disappeared
 
 RSP still has 40-35 FPS in RayTracing
+
+
+## PATCH 06.12
+
+Added base for Rasterization , planning to study it more detailed ( adding VSM and so on ) only after New year
+> i want to make everything i can for RayTracing and PathTracing and make it look amazing.
+> i also want to continue my job on building my RSP , since i see the potential in it
+
+1. Rework for Shadow temporal accumulation , based on filtered after BF shadow image
+2. Fixed issue with specular distance being 0.0f ( closest for denoise ) if no specular reflection required , fixed by setting it to 10 by default
+3. Little rework for **Bilateral Filtering** ( shadow and ao ) , exchanged weights ( new plane weights ), works better but hard to notice

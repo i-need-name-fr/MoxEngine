@@ -7,6 +7,7 @@
 {
     StorageImage depthImage<<CURRENT , ShaderRead>>
     StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage positionImage<<CURRENT , ShaderRead>>
     StorageImage shadowImage<<CURRENT , ShaderRead>>
     StorageImage ambientImage<<CURRENT , ShaderRead>>
     StorageImage fShadowImage<<ShaderWrite>>

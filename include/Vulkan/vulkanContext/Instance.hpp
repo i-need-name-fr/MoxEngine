@@ -22,6 +22,8 @@
 namespace mox{
 
     // the validation layers and the debug messenger : MOX_VALIDATION_REQUIRED of shaderStructure.h ( 1 = on : every command is checked on the CPU , the frame is slow ; 0 = off : the real speed )
+    
+
     #if MOX_VALIDATION_REQUIRED
         const bool enableValidations = true;
     #else
