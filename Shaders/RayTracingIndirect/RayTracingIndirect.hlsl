@@ -1097,10 +1097,9 @@ namespace RSP
         float3 L;
         // float3 askRSP(const float3 D , const float3 P , const float3 N , out float distance)
         sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N ,  L , pdf);
-        float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);            
 
+        float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
         float3 result = askRSP(L , info.P , info.N , distance);
-
         return result * fcos  / max(pdf, 1e-4f);
     }
 }

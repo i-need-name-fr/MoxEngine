@@ -26,9 +26,9 @@ uint2 getProbeIndex(const float3 P)
     return uint2(clamp(probeFloat , 0.0f , probeMax));  
 }
 
-uint2 getProbeIndex(const float3 P , out float2 probeFrac)
+uint2 getProbeIndex(const float3 P , out float2 probeFrac , const bool prev = false)
 {
-    const float4 clipPos = mul(generalBuffer.viewProj , float4(P , 1.0f));
+    const float4 clipPos = mul(prev ? generalBuffer.prevViewProj : generalBuffer.viewProj , float4(P , 1.0f));
     float2 uv = (clipPos.xy / clipPos.w) * 0.5 + 0.5f;
     uv.y = 1.0f - uv.y;
 
@@ -62,6 +62,7 @@ float rcTexelWeight1D(const float distance , const float radius)
     const float tent = saturate(1.0f - distance / radius);
     return smoothstep(0.0f , 1.0f , tent);
 }
+
 
 // the sharpness of the weight of a direction ( the power of the cosine ) : sharp near the player , softer far away ( the probes are far from each other , the directions have to be mixed more )
 #define MOX_RSP_DIRECTION_POWER 16.0f        // near the player
@@ -345,6 +346,7 @@ float3 askPrevRSP(const float3 D , const float3 P , const float3 N , out float d
 }
 
 #endif
+
 
 }
 

@@ -69,7 +69,7 @@ static const float PI = 3.14159265f;
 #define PT_NOT_REQUIRED 0
 
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
-#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 4ul
+#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 2ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
 
 #if MOX_JDU_TRAINING_REQUIRED
@@ -1337,11 +1337,11 @@ namespace CSM
     };
 }
 
-#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 3
+#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 2
 #define MOX_RSP_PROBE_BUILD_SIZE 4
 #define MOX_RSP_PROBE_SPACING (MOX_INDIRECT_DIVISOR_RESOLUTION * MOX_RSP_PROBE_RESOLUTION_DIVISOR * MOX_RSP_PROBE_BUILD_SIZE)
 #define MOX_RSP_RAY_CAST_REQUIRED 2ul
-#define MOX_RSP_SPATIAL_DIRECTION 3ul
+#define MOX_RSP_SPATIAL_DIRECTION 1ul   
 #define MOX_RSP_SPATIAL_PROBE 2
 
 #define MOX_RSP_MAX_LUM 10.0f
@@ -1368,6 +1368,7 @@ namespace CSM
 
 namespace RSP
 {   
+
     struct RSPGeneralInfo
     {
         uint32_t atlasWidth;
@@ -1463,6 +1464,8 @@ namespace RSP
 #ifdef __cplusplus
     inline static uint32_t TILE_SIZE = 16;
 #endif
+
+
 
 #ifndef __cplusplus
 
