@@ -416,6 +416,8 @@ struct VSM_params{
 #define MOX_RSP_LOSE_BLEND 0.1f
 #endif
 
+#define MOX_RESTIR_SPATIAL 2u
+
 struct ReservoirGI{
 #ifdef __cplusplus
     alignas(16) glm::vec3 radiance;

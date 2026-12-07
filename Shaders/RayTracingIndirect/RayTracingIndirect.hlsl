@@ -928,6 +928,82 @@ namespace ReSTIRGI{
             fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
         }
         return luminance(fcos * a.radiance);
+    } 
+
+
+    #define MOX_RESTIR_RADIUS 8.0f
+
+    uint randomNumberIn(inout uint seed , const uint totalCount){
+        return uint(rand(seed) * float(totalCount));
+    }
+
+    // the loose version of the check of the history ( the neighbour is a different pixel , so the planes may differ more than for the same pixel of the last frame ) :
+    // the normal within ~37 degrees , the point of main within 3% of the distance ( at least 10 cm ) from the plane of the neighbour
+    bool checkDisocclusion(const GeneralObjectInfo main , const GeneralObjectInfo neighbour , const float4 neighbourPosition)
+    {
+        if(neighbourPosition.w == 0.0f) return false;
+        if(dot(neighbour.N , main.N) < 0.8f) return false;
+        const float tolerance = max(0.1f , 0.03f * length(main.P - generalBuffer.playerPosition));
+        return abs(dot(main.P - neighbour.P , neighbour.N)) <= tolerance;
+    }
+
+    void processSpatial(inout uint32_t seed , inout ReservoirGI a , GeneralObjectInfo main , uint2 prevPixel, const float motionW)
+    {
+        const uint2 iSize = indirectSize();
+
+        ReservoirGI start = a;
+
+        start.weightSum  = targetFunction(start , main);
+
+        [unroll] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+        {
+            const uint id = randomNumberIn(seed , 100);
+            float2 offset = PoissonDisk[id] * MOX_RESTIR_RADIUS;
+            const float angle = rand(seed) * 2 * PI;
+            const float2 rot = float2(cos(angle), sin(angle));
+            offset = float2(offset.x * rot.x - offset.y * rot.y, offset.x * rot.y + offset.y * rot.x);
+            const int2 delta = int2(round(offset));
+            if(all(delta == 0)) continue;   // the pixel itself is the temporal candidate
+            const int2 pixel = delta + int2(prevPixel);
+
+            if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
+
+            ReservoirGI prevGI = prevReSTIRGIBuffer[bufferIndex(pixel , iSize.x , iSize.y)];
+            if(!prevGI.valid) continue;
+            const int2 directPixel = prevDirectPixelOf(pixel);
+
+            if(pixelCheck[directPixel] != COLOR_PIXEL) continue; // if its skybox , we will continue
+
+            GeneralObjectInfo prev = readPrevBuffer(main , directPixel);
+            if(!checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
+
+            float3 Q = prevGI.samplePos;
+            float3 Q_normal = prevGI.sampleNormal;
+
+            float3 dirFromQ = Q - prev.P;
+            float distN = length(dirFromQ);
+            float cosN = abs(dot(normalize(-dirFromQ), Q_normal));
+            float3 dirFromMine = Q - main.P;
+            float distMine = length(dirFromMine);
+            float cosMine = abs(dot(normalize(-dirFromMine),  Q_normal));
+            float jacobian = (cosMine * distN * distN) / max(cosN * distMine * distMine , 1e-20);
+
+            static const float JACOBIAN_MIN = 0.25f;
+            static const float JACOBIAN_MAX = 4.0f;
+            if(!(jacobian >= JACOBIAN_MIN && jacobian <= JACOBIAN_MAX)) continue;
+
+            const float w_p = targetFunction(prevGI , main) * jacobian;
+
+            const float LdotL2 = saturate(dot(normalize(dirFromMine) , normalize(dirFromQ)));
+
+            prevGI.radiance *= LdotL2;
+
+            if(!all(isfinite(prevGI.radiance))) continue;
+
+            start.update2(prevGI , w_p , 1.0f, rand(seed));
+        }
+
+        a = start;
     }
 
     static const float MOTION_TOLERANCE = 8.0f;
@@ -983,6 +1059,7 @@ namespace ReSTIRGI{
         }
 
         res = generateReservoirGI(info , indirectPixel , seed);
+        bool spatialDone = false;
 
         if(features.ReSTIRGI_temporal){
             float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
@@ -1000,11 +1077,13 @@ namespace ReSTIRGI{
                     const float2 dSize = float2(directSize());
                     const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                     const float motionW = smoothstep(0.0f , MOTION_TOLERANCE , length((uv - currentUV) * dSize));
-
+                    processSpatial(seed , res , info , prevIndirect , motionW);
                     res = temporalReuse_GI(seed , res , prevIndirect , prevDirect , info , motionW);
+                    spatialDone = true;
                 }
             }
         }
+        if(!spatialDone) processSpatial(seed , res , info , indirectPixel , 1.0f);
         return res;
     }
 }
