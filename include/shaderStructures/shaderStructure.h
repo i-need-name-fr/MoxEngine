@@ -406,7 +406,15 @@ struct VSM_params{
 #endif
 };
 
-
+#define MOX_RESTIR_TRUSTED_HISTORY 8
+#define MOX_RESTIR_MAX_M 32u
+#ifndef MOX_RSP_MIN_HISTORY
+#define MOX_RSP_MIN_HISTORY 0.04f
+#define MOX_RSP_OUTLIER_MIN_M 4u
+#define MOX_RSP_OUTLIER_K 3.0f
+#define MOX_RSP_OUTLIER_ADD 0.1f
+#define MOX_RSP_LOSE_BLEND 0.1f
+#endif
 
 struct ReservoirGI{
 #ifdef __cplusplus
@@ -432,7 +440,6 @@ struct ReservoirGI{
             sampleNormal = can.sampleNormal;
             radiance = can.radiance;
             // the roughness of the sample point travels with the sample : it tells if the sample can be moved to another pixel
-            roughness = can.roughness;
         }
     }
 
@@ -443,17 +450,62 @@ struct ReservoirGI{
         if(weightSum > 0.0f && randomValue * weightSum < w){
             samplePos = can.samplePos;
             sampleNormal = can.sampleNormal;
-            roughness = can.roughness;
 
             const float alpha = max(motionW , 1.0f / float(M));
             radiance = lerp(radiance , can.radiance * LdotL2 , alpha);
+        }
+    }
+
+    float3 bounce(const float3 albedo , const float3 N , const float metallic , const float3 P)
+    {
+        const float3 L = normalize(samplePos - P);
+        return (dot(N , L) > 0.0f) ? radiance * albedo * (1.0f - metallic) : float3(0.0f , 0.0f , 0.0f);
+    }
+
+    void update2(ReservoirGI a , const float canW , const float quality , const float randomValue)
+    {
+        const float w = canW * (a.valid ? 1.0f : 0.5f);
+        const bool noHistory = (M == 0u);
+
+        const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
+        const float lumOld = dot(radiance.xyz , lumK);
+        const float lumNew = dot(a.radiance.xyz , lumK);
+        const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
+
+        if(M > 0u && M < MOX_RESTIR_TRUSTED_HISTORY)
+        {
+            const float noise = rsqrt(max(float(M) , 1.0f));                
+            const float t = smoothstep(noise , noise + 0.35f , d);          
+            const float k = lerp(1.0f , 1.0f / float(M) , t);               
+            weightSum *= k;
+            M = max(1u , uint(float(M) * k + 0.5f));
+        }
+
+        const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
+        const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_RSP_MIN_HISTORY) , MOX_RSP_LOSE_BLEND * d * quality));
+
+        float3 candidate = a.radiance;
+        if(M >= MOX_RSP_OUTLIER_MIN_M)
+        {
+            const float maxLum = lumOld * MOX_RSP_OUTLIER_K + MOX_RSP_OUTLIER_ADD;
+            if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
+        }
+        radiance = lerp(radiance , candidate , alpha);
+
+        M = min(M + a.M , MOX_RESTIR_MAX_M);
+        weightSum += w;
+        if(noHistory || (weightSum > 0.0f && weightSum * randomValue < w))
+        {
+            samplePos = a.samplePos;
+            sampleNormal = a.sampleNormal;
+            valid = a.valid;
         }
     }
 #endif
 
     float W;
     float weightSum;
-    float roughness;
+    uint32_t valid;
 };
 
 

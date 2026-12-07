@@ -624,7 +624,7 @@ namespace ReSTIRGI{
         if(prev.M == 0u) return 0.0f;
 
         const float3 L = normalize(prev.samplePos - data.P);
-        const float3 bounce = prev.radiance * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , data.N , L , data.metallic) * prev.W;
+        const float3 bounce = prev.bounce(float3(1.0f , 1.0f , 1.0f) , data.N , data.metallic , data.P);
         // NaN is not taken , and a firefly of the last frame is limited ( it would come back through the loop )
         return sanitizeRadiance(bounce , RC::FEEDBACK_MAX_RADIANCE);
     }
@@ -891,7 +891,7 @@ namespace ReSTIRGI{
 
         res.sampleNormal = load.normal;
         res.samplePos = load.worldPos;
-        res.roughness = load.roughness;
+        res.valid = 1u;
         res.M = 1;
 
         return res;
@@ -955,31 +955,17 @@ namespace ReSTIRGI{
         static const float JACOBIAN_MAX = 4.0f;
         if(!(jacobian >= JACOBIAN_MIN && jacobian <= JACOBIAN_MAX)) return current;
 
-        prevGI.W *= jacobian;
+        const float w_c = targetFunction(current , info);
+        const float w_p = targetFunction(prevGI , info) * jacobian;
 
-        const float p_hat_A_x_a = targetFunction(current , info);
-        const float p_hat_B_x_a = targetFunction(current , prev);
-        const float p_hat_A_x_b = targetFunction(prevGI , info);
-        const float p_hat_B_x_b = targetFunction(prevGI , prev);
-
-        const float m_a = float(current.M) * p_hat_A_x_a / max(float(current.M) * p_hat_A_x_a + float(prevGI.M) * p_hat_B_x_a , 1e-20f);
-        const float m_b = float(prevGI.M) * p_hat_B_x_b / max(float(prevGI.M) * p_hat_B_x_b + float(current.M) * p_hat_A_x_b , 1e-20f);
-
-        const float w_c = m_a * p_hat_A_x_a * current.W;
-        const float w_p = m_b * p_hat_A_x_b * prevGI.W;
-
-        // LdotL2 : how much the direction to the sample point differs between this pixel ( L , to Q ) and the pixel of the last frame ( L2 , to Q ) : 1 = the same direction , the radiance of
-        // the old sample is taken with this weight . the new sample is seen from this pixel only : 1
         const float LdotL2 = saturate(dot(normalize(dirFromMine) , normalize(dirFromQ)));
 
-        // the first update takes the radiance whole ( alpha = 1 , the reservoir is empty : lerp from 0 would make it darker ) ; the same if nothing was taken yet ( weightSum = 0 )
-        r.update(current , w_c , current.M , rand(seed) , 1.0f , 1.0f);
-        const float motionPrev = (r.weightSum > 0.0f) ? motionW : 1.0f;
-        r.update(prevGI , w_p , prevGI.M , rand(seed) , motionPrev , LdotL2);
+        // the first update takes the radiance whole ( noHistory : alpha = 1 ) . the old one : the more the pixel moved , the faster the history is replaced ( quality )
+        r.update2(current , w_c , 1.0f , rand(seed));
+        prevGI.radiance *= LdotL2;
+        r.update2(prevGI , w_p , 1.0f + 3.0f * motionW , rand(seed));
 
-        const float p_hat = targetFunction(r , info);
-        r.W = (p_hat > 0.0f && current.M > 0u) ? r.weightSum / p_hat : 0.0f;
-        if(!isfinite(r.W)) r.W = 0.0f;
+        if(!all(isfinite(r.radiance))) return current;
         return r;
     }
 
@@ -1071,7 +1057,7 @@ void main(uint3 id : SV_DispatchThreadID)
             {
                 const float3 L = normalize(gi.samplePos - info.P);
                 dHit = length(gi.samplePos - info.P);
-                totalIndirect = gi.radiance * gi.W * evalDiffuse(info.albedo , info.N , L , info.metallic);
+                totalIndirect = gi.bounce(info.albedo , info.N , info.metallic , info.P);
             }
         }
         else if(features.SHaRC)

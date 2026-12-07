@@ -542,7 +542,7 @@ namespace ReSTIRGI{
         if(prev.M == 0u) return 0.0f;
 
         const float3 L = normalize(prev.samplePos - data.P);
-        const float3 bounce = prev.radiance * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , data.N , L , data.metallic) * prev.W;
+        const float3 bounce = prev.bounce(float3(1.0f , 1.0f , 1.0f) , data.N , data.metallic , data.P);
         // NaN is not taken , and a firefly of the last frame is limited ( it would come back through the loop )
         return sanitizeRadiance(bounce , RC::FEEDBACK_MAX_RADIANCE);
     }
@@ -715,7 +715,7 @@ namespace ReSTIRGI{
 
         res.sampleNormal = load.normal;
         res.samplePos = load.worldPos;
-        res.roughness = load.roughness;
+        res.valid = 1u;
         res.M = 1;
 
         return res;
@@ -954,8 +954,7 @@ namespace Reflection
                 const ReservoirGI gi = ReSTIRGI::generateReservoirGI(info , pixel , seed);
                 if(gi.M > 0u)
                 {
-                    const float3 L = normalize(gi.samplePos - info.P);
-                    totalIndirect = gi.radiance * evalDiffuse(info.albedo , info.N , L , info.metallic) * gi.W;
+                    totalIndirect = gi.bounce(info.albedo , info.N , info.metallic , info.P);
                 }
             }
         }
