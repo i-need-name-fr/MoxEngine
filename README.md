@@ -464,3 +464,12 @@ Added base for Rasterization , planning to study it more detailed ( adding VSM a
 1. Rework for Shadow temporal accumulation , based on filtered after BF shadow image
 2. Fixed issue with specular distance being 0.0f ( closest for denoise ) if no specular reflection required , fixed by setting it to 10 by default
 3. Little rework for **Bilateral Filtering** ( shadow and ao ) , exchanged weights ( new plane weights ), works better but hard to notice
+
+
+## PATCH 07.12
+
+Added spatial accumulation based on jacobian for ReSTIR GI
+> as a result , the cleanest image belongs to ReSTIR GI now , now its literally clean with JDU
+Also did the same thing for RSP but with minor changes
+> Jacobian is used to translate weights for Reservoir from prev pixel to current , however it wont work in the same way as it is for ReSTIR GI
+> since RSP doesnt store direction , it is BUILD IN ( direction ) , therefore no need to accumulate within
