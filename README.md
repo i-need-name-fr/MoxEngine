@@ -472,4 +472,4 @@ Added spatial accumulation based on jacobian for ReSTIR GI
 > as a result , the cleanest image belongs to ReSTIR GI now , now its literally clean with JDU
 Also did the same thing for RSP but with minor changes
 > Jacobian is used to translate weights for Reservoir from prev pixel to current , however it wont work in the same way as it is for ReSTIR GI
-> since RSP doesnt store direction , it is BUILD IN ( direction ) , therefore no need to accumulate within
+> since RSP doesnt store direction , it is BUILD IN ( direction ) , therefore no need to accumulate within jacobian
