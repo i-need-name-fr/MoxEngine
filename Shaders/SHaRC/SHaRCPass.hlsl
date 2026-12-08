@@ -136,7 +136,7 @@ float calculateShadows(float3 position , float3 direction , float maxDistance){
     ray.TMin = 0.001f;
 
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+    query.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0x01 , ray);
     while(query.Proceed())
     {
         if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -185,7 +185,7 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
 
     if(fadeDistance <= 0.0f){
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-        query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0xFF , ray);
+        query.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , ray);
         while(query.Proceed())
         {
             if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -227,7 +227,7 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
 
     if(fadeDistance <= 0.0f){
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> firstQuery;
-        firstQuery.TraceRayInline(TLAS , RAY_FLAG_NONE , 0xFF , ray);
+        firstQuery.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , ray);
         while(firstQuery.Proceed())
         {
             if(firstQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -465,7 +465,7 @@ GeneralObjectInfo infoFromGBuffer(uint2 pixel){
 
 float3 sampleSkybox(const float3 P ,const float3 N){
     float3 result = 0.0f;
-    if(features.skyboxSampleCount == 0u) return result;
+    [branch] if(features.skyboxSampleCount == 0u) return result;
     [loop]
     for(uint i = 0 ; i  < features.skyboxSampleCount ; i++){
         const float3 direction = randomInHemisphere(N);
@@ -695,7 +695,7 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed, const float ro
     }
 
     const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-    if(sunBuffer.intensity > 0.0f){
+    [branch] if(sunBuffer.intensity > 0.0f){
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
         // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
@@ -718,7 +718,7 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed, const float ro
         result += sampleIBL(data.N) * skyKD * skyVisibility * (SHARC_HIT_IBL ? 1.0f : 0.0f);
     }
 
-    if(!features.NRC){
+    [branch] if(!features.NRC){
         const float hitDistance = length(data.P - generalBuffer.playerPosition);
         const float3 cached = Sharc::getGradRadiance(data.P , data.N , hitDistance) * (1.0f - data.metallic);
         if(all(isfinite(cached))) result += min(cached , float3(Sharc::SHARC_MAX_RADIANCE , Sharc::SHARC_MAX_RADIANCE , Sharc::SHARC_MAX_RADIANCE));

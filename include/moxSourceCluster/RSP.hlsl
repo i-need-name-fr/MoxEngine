@@ -11,6 +11,9 @@ namespace RSP
 [[vk::binding(    2   ,     MOX_RSP_INCLUDED     )]] RWStructuredBuffer<Reservoir> prevReservoirBuffer;
 [[vk::binding(    3   ,     MOX_RSP_INCLUDED     )]] RWStructuredBuffer<Probe> probeBuffer;
 [[vk::binding(    4   ,     MOX_RSP_INCLUDED     )]] RWStructuredBuffer<Probe> prevProbeBuffer;   // the probes of the previous frame : the geometry of prevReservoirBuffer
+[[vk::binding(    5   ,     MOX_RSP_INCLUDED     )]] RWStructuredBuffer<ReservoirRSP> RSPImage; 
+[[vk::binding(    6   ,     MOX_RSP_INCLUDED     )]] RWStructuredBuffer<ReservoirRSP> prevRSPImage;
+
 
 #if defined(MOX_SCENE_BUFFERS_INCLUDED)
 
@@ -40,7 +43,6 @@ uint2 getProbeIndex(const float3 P , out float2 probeFrac , const bool prev = fa
     return uint2(clamp(probeBase , 0.0f , probeMax));
 }
 
-// the same as getProbeIndex , but for the PREVIOUS frame ( prevViewProj ) : the prev reservoirs belong to the probes of the previous frame . valid = false : the point was behind the camera ( w <= 0 ) or out of the screen of the previous frame
 uint2 getPrevProbeIndex(const float3 P , out bool valid)
 {
     const float4 clipPos = mul(generalBuffer.prevViewProj , float4(P , 1.0f));
@@ -64,7 +66,6 @@ float rcTexelWeight1D(const float distance , const float radius)
 }
 
 
-// the sharpness of the weight of a direction ( the power of the cosine ) : sharp near the player , softer far away ( the probes are far from each other , the directions have to be mixed more )
 #define MOX_RSP_DIRECTION_POWER 16.0f        // near the player
 #define MOX_RSP_DIRECTION_POWER_FAR 4.0f     // at MOX_RSP_FAR_DEPTH and farther
 #define MOX_RSP_PROBE_NORMAL_POWER 16.0f
@@ -78,7 +79,6 @@ float rcTexelWeight1D(const float distance , const float radius)
 #define MOX_RSP_NORMAL_FLOOR_FAR 0.5f     // the normal weight can not be lower than this at MOX_RSP_FAR_DEPTH ( 0 at the player )
 #define MOX_RSP_FAR_DEPTH 50.0f           // meters
 
-// the weights of a probe for the point P with the normal N : how well the surface of the probe fits the point
 void probeSurfaceWeights(const float3 P , const float3 N , const RSP::Probe probe , out float normalW , out float geometryW)
 {
     const float depth = length(P - generalBuffer.playerPosition);

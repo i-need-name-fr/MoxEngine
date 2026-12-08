@@ -55,7 +55,7 @@ float calculateShadows(float3 position , float3 direction , float maxDistance)
     ray.TMin = 0.001f;
 
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+    query.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0x01 , ray);
     while(query.Proceed())
     {
         if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -81,7 +81,7 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
     if(fadeDistance <= 0.0f)
     {
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> firstQuery;
-        firstQuery.TraceRayInline(TLAS , RAY_FLAG_NONE , 0xFF , ray);
+        firstQuery.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , ray);
         while(firstQuery.Proceed())
         {
             if(firstQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -237,7 +237,7 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     }
 
     const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-    if(sunBuffer.intensity > 0.0f)
+    [branch] if(sunBuffer.intensity > 0.0f)
     {
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
         // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
@@ -784,7 +784,7 @@ namespace ReSTIRGI{
         }
 
         const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-        if(sunBuffer.intensity > 0.0f){
+        [branch] if(sunBuffer.intensity > 0.0f){
             float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
             // now we also have to check if the shadow actually hits it , since if not, there is no point at computing the light , since its also the calcualtion
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
@@ -812,11 +812,11 @@ namespace ReSTIRGI{
             result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
         }
 
-        if(features.NRC)
+        [branch] if(features.NRC)
         {
             result += AI::NRC::askNRC(data.P , data.N);
         }
-        else if(features.useSHaRCCache)
+        else [branch] if(features.useSHaRCCache)
         {
             result += Sharc::askSHaRC(data.P , data.N , data.metallic);
         }
@@ -1052,7 +1052,7 @@ namespace ReSTIRGI{
 
     ReservoirGI ReSTIR_GI_generation(inout uint seed , GeneralObjectInfo info , const uint2 indirectPixel){
         ReservoirGI res = (ReservoirGI)0;
-        if(!features.ReSTIRGI){
+        [branch] if(!features.ReSTIRGI){
             res.W = 1.0f;
             res.radiance = 1.0f;
             return res;
@@ -1061,7 +1061,7 @@ namespace ReSTIRGI{
         res = generateReservoirGI(info , indirectPixel , seed);
         bool spatialDone = false;
 
-        if(features.ReSTIRGI_temporal){
+        [branch] if(features.ReSTIRGI_temporal){
             float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
             float3 pos = clipPos.xyz / clipPos.w;
             float2 uv = pos.xy * 0.5f + 0.5f;
@@ -1102,6 +1102,126 @@ namespace RSP
         float3 result = askRSP(L , info.P , info.N , distance);
         return result * fcos  / max(pdf, 1e-4f);
     }
+
+
+    // the reuse of the reservoirs of the probes ( ReservoirRSP , RSPImage ) : the reservoir keeps the DIRECTION ( uv = the octahedral coordinates , getDirection / storeDir ) and the radiance that the probes
+    // give along it . moving such a sample to another pixel does not change the direction , so there is no jacobian : the weight is only the target function . the surface of the neighbour is checked
+    // ( ReSTIRGI::checkDisocclusion ) . radiance.a == 1 : the reservoir holds a sample
+    float targetFunctionDirection(ReservoirRSP a , GeneralObjectInfo info)
+    {
+        const float3 L = a.getDirection();
+        float3 fcos = 0.0f;
+        if(isSpecularMode(info.roughness , info.metallic))
+        {
+            const float3 F0 = lerp(0.04 , info.albedo , info.metallic);
+            fcos = evalBRDF(info.N , info.V , L , info.roughness , F0);
+        }
+        else
+        {
+            fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
+        }
+        return luminance(fcos * a.radiance.xyz);
+    }
+
+    void spatialDirection(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , uint2 prevPixel)
+    {
+        const uint2 iSize = indirectSize();
+
+        ReservoirRSP start = a;
+        if(start.M > 0u) start.weightSum = targetFunctionDirection(start , main);
+
+        [unroll] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+        {
+            const uint id = uint(rand(seed) * 100.0f);
+            float2 offset = PoissonDisk[id] * MOX_RESTIR_RADIUS;
+            const float angle = rand(seed) * 2.0f * PI;
+            const float2 rot = float2(cos(angle) , sin(angle));
+            offset = float2(offset.x * rot.x - offset.y * rot.y , offset.x * rot.y + offset.y * rot.x);
+            const int2 delta = int2(round(offset));
+            if(all(delta == 0)) continue;   // the pixel itself is the temporal candidate
+            const int2 pixel = delta + int2(prevPixel);
+            if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
+
+            ReservoirRSP neighbour = prevRSPImage[bufferIndex(pixel , iSize.x , iSize.y)];
+            if(neighbour.radiance.a != 1.0f || neighbour.M == 0u || any(!isfinite(neighbour.radiance.xyz))) continue;
+
+            const int2 directPixel = prevDirectPixelOf(pixel);
+            if(pixelCheck[directPixel] != COLOR_PIXEL) continue;   // the sky
+
+            const GeneralObjectInfo prev = ReSTIRGI::readPrevBuffer(main , directPixel);
+            if(!ReSTIRGI::checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
+
+            const float w = targetFunctionDirection(neighbour , main);
+            if(w <= 0.0f) continue;   // the direction is below the horizon of this pixel
+            start.update2(neighbour , w , 1.0f , rand(seed));
+        }
+
+        a = start;
+    }
+
+    ReservoirRSP temporalDirection(inout uint seed , ReservoirRSP current , uint2 prevIndirectPixel , GeneralObjectInfo info , const float motionW)
+    {
+        const uint2 iSize = indirectSize();
+        ReservoirRSP prevR = prevRSPImage[bufferIndex(prevIndirectPixel , iSize.x , iSize.y)];
+        if(prevR.radiance.a != 1.0f || prevR.M == 0u || any(!isfinite(prevR.radiance.xyz))) return current;
+
+        const uint M_CAP = 10u;
+        prevR.M = min(prevR.M , M_CAP * max(current.M , 1u));
+
+        ReservoirRSP r = (ReservoirRSP)0;
+        r.update2(current , targetFunctionDirection(current , info) , 1.0f , rand(seed));
+        r.update2(prevR , targetFunctionDirection(prevR , info) , 1.0f + 3.0f * motionW , rand(seed));
+        r.radiance.a = 1.0f;   // update2 blends only xyz : the flag is set here
+
+        if(!all(isfinite(r.radiance.xyz))) return current;
+        return r;
+    }
+
+    ReservoirRSP sampleRSPGI(GeneralObjectInfo info , inout uint seed , const uint2 indirectPixel , out float distance)
+    {
+        distance = 0.0f;
+        float pdf;
+        float3 L;
+        sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N ,  L , pdf);
+
+        float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
+        float3 result = askRSP(L , info.P , info.N , distance);
+
+        ReservoirRSP res = (ReservoirRSP)0;
+        res.storeDir(L);
+        res.radiance = float4(result , 1.0f);
+        res.M = 1u;
+        res.W = luminance(result * fcos) / max(pdf , 1e-3f);
+        res.weightSum = targetFunctionDirection(res , info);
+
+        bool spatialDone = false;
+        [branch] if(features.ReSTIRGI_temporal)
+        {
+            const float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
+            const float3 pos = clipPos.xyz / clipPos.w;
+            float2 uv = pos.xy * 0.5f + 0.5f;
+            uv.y = 1.0f - uv.y;
+            const bool validUV = clipPos.w > 0.0f && (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f);
+            if(validUV)
+            {
+                const uint2 prevIndirect = uvToIndirectPixel(uv);
+                const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
+                if(ReSTIRGI::historyMatchesPosition(info.P , prevDirect))
+                {
+                    const uint2 directPixel = indirectToDirectPixel(indirectPixel , indirectJitter(indirectPixel , generalBuffer.frameIndex));
+                    const float2 dSize = float2(directSize());
+                    const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
+                    const float motionW = smoothstep(0.0f , ReSTIRGI::MOTION_TOLERANCE , length((uv - currentUV) * dSize));
+
+                    spatialDirection(seed , res , info , prevIndirect);
+                    res = temporalDirection(seed , res , prevIndirect , info , motionW);
+                    spatialDone = true;
+                }
+            }
+        }
+        if(!spatialDone) spatialDirection(seed , res , info , indirectPixel);
+        return res;
+    }
 }
 
 
@@ -1122,13 +1242,14 @@ void main(uint3 id : SV_DispatchThreadID)
     float3 totalIndirect = 0.0f;
     float dHit = 10000.0f;
     ReservoirGI gi = (ReservoirGI)0;
+    ReservoirRSP rsp = (ReservoirRSP)0;
 
     if(pixelCheck[directPixel] == COLOR_PIXEL)
     {
         dHit = 0.0f;
         info = infoFromGBuffer(directPixel);
 
-        if(features.ReSTIRGI)
+        [branch] if(features.ReSTIRGI)
         {
             gi = ReSTIRGI::ReSTIR_GI_generation(seed , info , id.xy);
             if(gi.M > 0)
@@ -1138,7 +1259,7 @@ void main(uint3 id : SV_DispatchThreadID)
                 totalIndirect = gi.bounce(info.albedo , info.N , info.metallic , info.P);
             }
         }
-        else if(features.SHaRC)
+        else [branch] if(features.SHaRC)
         {
             const float d = length(generalBuffer.playerPosition - info.P);
             const uint index = Sharc::getIndex(info.P , info.N , d);
@@ -1147,14 +1268,19 @@ void main(uint3 id : SV_DispatchThreadID)
             const float3 rad = Sharc::getGradRadiance(info.P , info.N , d);
             totalIndirect = rad * info.albedo * (1.0f - info.metallic);
         }
-        else if(features.NRCFull)
+        else [branch] if(features.NRCFull)
         {
             totalIndirect = AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
             dHit = 10.0f;
         }
-        else if(features.RSP)
+        else [branch] if(features.RSP)
         {
-            totalIndirect = RSP::sampleRSP(info, seed , dHit);
+            rsp = RSP::sampleRSPGI(info , seed , id.xy , dHit);
+            [branch] if(rsp.radiance.a == 1.0f)
+            {
+                const float3 L = rsp.getDirection();
+                if(dot(info.N , L) > 0.0f) totalIndirect = rsp.radiance.xyz * info.albedo * (1.0f - info.metallic);
+            }
         }   
     }
 
@@ -1162,8 +1288,8 @@ void main(uint3 id : SV_DispatchThreadID)
     indirectImage[id.xy] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRGIBuffer[bufferIndex(id.xy , width , height)] = gi;
+    RSP::RSPImage[bufferIndex(id.xy , width , height)] = rsp;
 
-    // the result of the GI ( ReSTIR GI , NRC Full , RSP ) goes into the cache of SHaRC : the light is already calculated , so it is cheap . it is the same radiance as indirectImage ( without the albedo )
     if(pixelCheck[directPixel] == COLOR_PIXEL && dHit > 0.0f && !isSpecularMode(info.roughness , info.metallic))
     {
         Sharc::RecordData record;
@@ -1175,7 +1301,5 @@ void main(uint3 id : SV_DispatchThreadID)
         Sharc::recordSHaRC(record);
     }
 
-    // THE TRAINING : the same raw signal and the same distance as in indirectImage / indirectDistance go into the pool of JDU ( one pixel of a block , see writePoolSample ) .
-    // indirectImage is the full resolution in the training , so id.xy == directPixel here
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

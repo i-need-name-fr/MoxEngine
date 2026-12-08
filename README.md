@@ -7,15 +7,15 @@ For example :
 2. PE1 (personalEngine)
 
 # BY THE NUMBERS
-About **49 000 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **49 800 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 112 | ~30 400 |
-| HLSL | 97 | ~17 400 |
-| MDL ( *.mox* ) | 41 | ~1 200 |
+| C++ ( header only engine ) | 99 | ~29 200 |
+| HLSL | 104 | ~19 300 |
+| MDL ( *.mox* ) | 41 | ~1 300 |
 
-39 passes , 41 pipelines , 14 source clusters , 80 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 74 commits
+39 passes , 41 pipelines , 14 source clusters , 86 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 90 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -236,8 +236,16 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 
 ### 1. Ray Tracing + ReSTIR GI
 
+**New** ( spatial + temporal reuse ) on the left , **before** on the right
+
 <p>
+  <img src="docs/images/indirect_rt_restirgi_1_new.png" width="49%">
   <img src="docs/images/indirect_rt_restirgi_1.webp" width="49%">
+</p>
+
+The second place ( before the update )
+
+<p>
   <img src="docs/images/indirect_rt_restirgi_2.webp" width="49%">
 </p>
 
@@ -250,10 +258,28 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 
 ### 3. Ray Tracing + RSP + NRC
 
+**New** ( with the reservoir of the indirect image , *RSPImage* ) on the left , **before** on the right
+
 <p>
+  <img src="docs/images/indirect_rt_rsp_nrc_1_new.png" width="49%">
   <img src="docs/images/indirect_rt_rsp_nrc_1.webp" width="49%">
+</p>
+
+The second place ( before the update )
+
+<p>
   <img src="docs/images/indirect_rt_rsp_nrc_2.webp" width="49%">
 </p>
+
+### Memory of ReSTIR GI and RSP
+
+| screen | ReSTIR GI | RSP ( everything ) | difference |
+|---|---|---|---|
+| 1920x1080 | 63.3 MiB | **40.1 MiB** | -23.2 MiB ( -37% ) |
+| 2560x1440 | 112.5 MiB | **71.2 MiB** | -41.3 MiB ( -37% ) |
+| 3840x2160 | 253.1 MiB | **160.2 MiB** | -92.9 MiB ( -37% ) |
+
+> The details of the count are in *PATCH 08.12*
 
 ## What is new in the engine itself
 1. **MDL** - the language of *.mox* files , it gives *auto barriers* and automatic binding of descriptor buffers ( a VS Code extension validates it )
@@ -473,3 +499,25 @@ Added spatial accumulation based on jacobian for ReSTIR GI
 Also did the same thing for RSP but with minor changes
 > Jacobian is used to translate weights for Reservoir from prev pixel to current , however it wont work in the same way as it is for ReSTIR GI
 > since RSP doesnt store direction , it is BUILD IN ( direction ) , therefore no need to accumulate within jacobian
+
+## PATCH 08.12
+
+Deleted RSP spatial in RTProbe.hlsl , since it was useless
+Goal of spatial accumulation was to prevent noise pollution , however it didnt work out
+After few tests , i found out that probes itself was already clean within temporal accumulation , problem was in indirect diffuse direction
+> each frame had different direction for global Illumination , therefore probes didnt create noise , direction was the reason
+**SOLUTION** : solution is to create new reservoir for each pixel for indirect image ( i reused GI reservoir , since MVE contains both ReSTIR GI and RSP)
+> without ReSTIR GI included , memory required for RSP is still lower than ReSTIR GI 
+
+**Memory** ( the resolution of indirect image is the screen / 2 , every buffer is ping-pong ) :
+- ReSTIR GI : *ReservoirGI* is **64 bytes** , 2 buffers = 128 bytes per pixel of indirect image
+- RSP : the atlas ( *Reservoir* 32 bytes , 2 buffers ) + the probes ( 32 bytes , 2 buffers ) + *ReservoirRSP* of the indirect image ( **32 bytes** : radiance and the valid flag , the octahedral direction in one uint , W , weightSum , M , 2 buffers = 64 bytes per pixel )
+
+| screen | ReSTIR GI | RSP atlas + probes | RSPImage | RSP total | difference |
+|---|---|---|---|---|---|
+| 1920x1080 | 63.3 MiB | 8.5 MiB | 31.6 MiB | **40.1 MiB** | -23.2 MiB ( -37% ) |
+| 2560x1440 | 112.5 MiB | 14.9 MiB | 56.3 MiB | **71.2 MiB** | -41.3 MiB ( -37% ) |
+| 3840x2160 | 253.1 MiB | 33.6 MiB | 126.6 MiB | **160.2 MiB** | -92.9 MiB ( -37% ) |
+
+> The atlas and the probes are only about *13%* of the memory of ReSTIR GI , the main part of the cost of RSP is the reservoir of every pixel of the indirect image ( 32 bytes instead of 64 )
+> The numbers are what each technique needs on its own : the engine keeps both , so the buffers of ReSTIR GI stay allocated while RSP is on

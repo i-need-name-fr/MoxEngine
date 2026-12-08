@@ -359,7 +359,7 @@ GeneralObjectInfo infoFromGBuffer(uint2 pixel){
 float3 sampleSkybox(const float3 P ,const float3 N){
     float3 result = 0.0f;
     // 0 samples : no sky light ( and no division by 0 below )
-    if(features.skyboxSampleCount == 0u) return result;
+    [branch] if(features.skyboxSampleCount == 0u) return result;
     [loop]
     for(uint i = 0 ; i  < features.skyboxSampleCount ; i++){
         const float3 direction = randomInHemisphere(N);
@@ -622,7 +622,7 @@ namespace ReSTIRGI{
         }
 
         const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-        if(sunBuffer.intensity > 0.0f){
+        [branch] if(sunBuffer.intensity > 0.0f){
             float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
             // now we also have to check if the shadow actually hits it , since if not, there is no point at computing the light , since its also the calcualtion
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
@@ -650,7 +650,7 @@ namespace ReSTIRGI{
             result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
         }
 
-        if(!features.NRC)
+        [branch] if(!features.NRC)
         {
             result += previousBounce(data);
         }
@@ -929,7 +929,7 @@ namespace Reflection
 
         // the sun
         const float skyVisibility = skyVisibilityAt(info.P , info.N , seed);
-        if(sunBuffer.intensity > 0.0f)
+        [branch] if(sunBuffer.intensity > 0.0f)
         {
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
             const float sunNdotL = saturate(dot(info.N , L));
@@ -949,7 +949,7 @@ namespace Reflection
         // the indirect light of the hit : one GI ray , the diffuse lobe only ( a metal has no diffuse ) . ( Radiance Cascade and NRC of pe2 are not in this shader yet )
         if((1.0f - info.metallic) > 0.3f)
         {
-            if(features.ReSTIRGI)
+            [branch] if(features.ReSTIRGI)
             {
                 const ReservoirGI gi = ReSTIRGI::generateReservoirGI(info , pixel , seed);
                 if(gi.M > 0u)
@@ -1171,16 +1171,15 @@ void main()
         }
         else
         {
-            tspecularDistance = indirectHit * 1.5;
+            tspecularDistance = 10.0f / max(length(generalBuffer.playerPosition - info.P) , 1e-3f);
         }
 
 
         float indirectLum = 0.0f;
         if(!isfinite(indirectLum)) indirectLum = 0.0f;
         float pdfSSS = 1.0f;
-        if(features.ReSTIRSSS) ss = ReSTIRSSS::generateCandidate(info , load.seed , pdfSSS);
-        
-        if(ss.valid && features.ReSTIRSSS)
+        [branch] if(features.ReSTIRSSS) ss = ReSTIRSSS::generateCandidate(info , load.seed , pdfSSS);
+        [branch] if(ss.valid && features.ReSTIRSSS)
         {
             const float c = 1.0f - 2.0f * LUT_Buffer[info.LUT_index].c;
 
@@ -1192,7 +1191,7 @@ void main()
             infoSS.V = normalize(generalBuffer.playerPosition - infoSS.P);
             float3 skyDir;
             const float skyVisibility = skyVisibilityAt(infoSS.P , infoSS.N , load.seed , skyDir);
-            if(sunBuffer.intensity > 0.0f){
+            [branch] if(sunBuffer.intensity > 0.0f){
                 // sun
                 const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
                 const float sunNdotL = saturate(dot(infoSS.N , L));
@@ -1389,7 +1388,7 @@ void main()
         {   
             float3 skyDir;
             const float skyVisibility = skyVisibilityAt(info.P , info.N , load.seed , skyDir);
-            if(sunBuffer.intensity > 0.0f){
+            [branch] if(sunBuffer.intensity > 0.0f){
                 // sun
                 // the direction of the sun is the direction of the LIGHT : the vector to the sun is the opposite one , and it has to be a unit vector
                 const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);

@@ -148,12 +148,12 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(pixelCheck[id.xy] == SKYBOX_PIXEL){
         float3 sky = diffuseImage[id.xy].xyz;
-        if(features.volumentricFog || features.dustMode){
+        [branch] if(features.volumentricFog || features.dustMode){
             sky = applyFog(sky , FOG_SKY_DISTANCE , worldDir , uv);
         }
         HDRImage[id.xy] = float4(sky , diffuseImage[id.xy].w);
         writeBloom(id.xy , sky);
-        if(features.NKPD) diffuseHistoryImage[id.xy] = float4(0.0f , diffuseHistoryImage[id.xy].g , 0.0f , 0.0f);
+        [branch] if(features.NKPD) diffuseHistoryImage[id.xy] = float4(0.0f , diffuseHistoryImage[id.xy].g , 0.0f , 0.0f);
         return ;
     }
 
@@ -170,20 +170,20 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 indirect = indirectSignal * albedo;
     float3 result = direct * shadow * AO + specular + indirect;
 
-    if(features.currentMode == INDIRECT_MODE){
+    [branch] if(features.currentMode == INDIRECT_MODE){
         HDRImage[id.xy] = float4(indirectSignal , 1.0f);
         writeBloom(id.xy , float3(0.0f , 0.0f , 0.0f));
         return;
     }
 
-    if(features.currentMode == DEPTH_MODE)
+    [branch] if(features.currentMode == DEPTH_MODE)
     {
         HDRImage[id.xy] = float4(direct , 1.0f);
         writeBloom(id.xy , float3(0.0f , 0.0f , 0.0f));
         return;
     }
 
-    if(features.volumentricFog || features.dustMode){
+    [branch] if(features.volumentricFog || features.dustMode){
         result = applyFog(result , linearDepth , worldDir , uv);
     }
 

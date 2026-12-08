@@ -47,7 +47,7 @@ void main(uint3 id : SV_DispatchThreadID){
     }
 
     if(push.isAO ){
-        if(features.AO == AO_NOT_REQUIRED){
+        [branch] if(features.AO == AO_NOT_REQUIRED){
             writeOutput(pixel , 1.0f);
             return;
         }

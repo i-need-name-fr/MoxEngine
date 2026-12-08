@@ -603,7 +603,7 @@ float screenShadow(const GeneralObjectInfo main , const float3 lightPos , const 
 float skyVisibility(const float3 P , const float3 N , inout uint seed , out float3 dir)
 {
     dir = sampleCone(float3(0.0f , 1.0f , 0.0f) , 0.5f , seed);
-    if(!features.CSM) return 1.0f;   // the cascades are not drawn : nothing says that the point is covered
+    [branch] if(!features.CSM) return 1.0f;   // the cascades are not drawn : nothing says that the point is covered
     return isSkyVisible(offsetRay(P , N , generalBuffer.playerPosition) , SKY_SHADOW_BIAS) ? 1.0f : 0.0f;
 }
 
@@ -749,7 +749,7 @@ void main(uint3 id : SV_DispatchThreadID)
         }
 
 
-        if(sunBuffer.intensity > 0.0f)
+        [branch] if(sunBuffer.intensity > 0.0f)
         {
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
             const float sunNdotL = saturate(dot(info.N , L));

@@ -62,7 +62,7 @@ void main(uint3 groupID : SV_GroupID , uint threadIndex : SV_GroupIndex)
         visible = true;
 
 #if MOX_TESSELLATION_REQUIRED
-        if(features.Tesselation)
+        [branch] if(features.Tesselation)
         {
             const InstanceData layout = instanceLayoutBuffer[layoutIndex];
             const MeshData mesh = meshBuffer[layout.meshDataIndex];

@@ -42,9 +42,9 @@ namespace Source
         // ping-pong like the reservoirs : the reservoirs of the previous frame belong to the probes of the previous frame ( their position and normal )
         std::array<Buffer::pDeviceStaticBuffer , 2> probeBuffers{};
         Buffer::pDeviceStaticBuffer RSPGeneral{};
-        std::array<Buffer::pDeviceStaticBuffer , 2> reservoirBuffers{};
 
-        
+        std::array<Buffer::pDeviceStaticBuffer , 2> reservoirBuffers{};
+        std::array<Buffer::pDeviceStaticBuffer , 2> reservoirIndirect{};
         
         explicit RSP(moxContext2* context) : SourceCluster(context , Name)
         {
@@ -74,6 +74,9 @@ namespace Source
 
             reservoirBuffers[0] = nullptr;
             reservoirBuffers[1] = nullptr;
+
+            reservoirIndirect[0] = nullptr;
+            reservoirIndirect[1] = nullptr;
             SourceCluster::processDelete();
         }
 
@@ -144,12 +147,26 @@ namespace Source
                 }   
 
                 {
-                    std::vector<DescriptorLayoutData> data(5);
+                    Buffer::DeviceStaticBuffer::CreateInfo info{};
+                    info.context = context;
+                    info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+                    const auto indirectExtent = Source::indirectExtent(context->getResolutionExtent());
+                    info.size = sizeof(ReservoirRSP) * indirectExtent.width * indirectExtent.height;
+
+                    reservoirIndirect[0] = std::make_shared<Buffer::DeviceStaticBuffer>(info);
+                    reservoirIndirect[1] = std::make_shared<Buffer::DeviceStaticBuffer>(info);
+                }
+
+                {
+                    std::vector<DescriptorLayoutData> data(7);
                     data[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
                     data[1] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
                     data[2] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
                     data[3] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
                     data[4] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+                    data[5] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+                    data[6] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+
 
                     DescriptorLayout::CreateInfo info{};
                     info.context = context;
@@ -164,12 +181,14 @@ namespace Source
                 {
                     for(const auto id : {0 , 1})
                     {
-                        std::vector<DescriptorData2> data(5);
+                        std::vector<DescriptorData2> data(7);
                         data[0] = DescriptorData2::createData(RSPGeneral.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 0 , 0 );
                         data[1] = DescriptorData2::createData(reservoirBuffers[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1 , 0 );
                         data[2] = DescriptorData2::createData(reservoirBuffers[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 2 , 0 );
                         data[3] = DescriptorData2::createData(probeBuffers[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 3 , 0 );
                         data[4] = DescriptorData2::createData(probeBuffers[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 4 , 0 );
+                        data[5] = DescriptorData2::createData(reservoirIndirect[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 5 , 0 );
+                        data[6] = DescriptorData2::createData(reservoirIndirect[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 6 , 0 );
 
                         DescriptorBuffer2::CreateInfo info{};
                         info.data = data;
@@ -192,6 +211,11 @@ namespace Source
 
                 {
                     const auto result = _implAddSource({probeBuffers[0].get() , probeBuffers[1].get()}, "probeBuffer");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource({reservoirIndirect[0].get() , reservoirIndirect[1].get()}, "RSPImage");
                     MOX_CHECK_RESULT(result)
                 }
             }

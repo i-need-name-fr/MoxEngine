@@ -78,7 +78,7 @@ static const float PI = 3.14159265f;
 
 #define MOX_JDU_DEBUG 0
 
-#define MOX_IS_SPECULAR_TYPE 0 // 0 is || and 1 is &&
+#define MOX_IS_SPECULAR_TYPE 1 // 0 is || and 1 is &&
 
 /*
 
@@ -417,6 +417,78 @@ struct VSM_params{
 #endif
 
 #define MOX_RESTIR_SPATIAL 2u
+
+#ifndef __cplusplus
+// defined below : the methods of ReservoirRSP need them ( HLSL does not see a function that is declared later )
+float2 octahedralEncode(float3 dir);
+float3 octahedralDecode(float2 uv);
+#endif
+
+struct ReservoirRSP
+{
+#ifdef __cplusplus
+    alignas(16) glm::vec4 radiance; // a is for valid or not
+#else
+    float4 radiance;
+
+#endif
+
+    uint32_t uv;
+    float W;
+    float weightSum;
+    uint32_t M;
+#ifndef __cplusplus
+    void update2(ReservoirRSP a , const float canW , const float quality , const float randomValue)
+    {
+        const float w = canW * (a.radiance.a == 1.0f ? 1.0f : 0.5f);
+        const bool noHistory = (M == 0u);
+
+        const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
+        const float lumOld = dot(radiance.xyz , lumK);
+        const float lumNew = dot(a.radiance.xyz , lumK);
+        const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
+
+        if(M > 0u && M < MOX_RESTIR_TRUSTED_HISTORY)
+        {
+            const float noise = rsqrt(max(float(M) , 1.0f));                
+            const float t = smoothstep(noise , noise + 0.35f , d);          
+            const float k = lerp(1.0f , 1.0f / float(M) , t);               
+            weightSum *= k;
+            M = max(1u , uint(float(M) * k + 0.5f));
+        }
+
+        const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
+        const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_RSP_MIN_HISTORY) , MOX_RSP_LOSE_BLEND * d * quality));
+
+        float3 candidate = a.radiance.xyz;
+        if(M >= MOX_RSP_OUTLIER_MIN_M)
+        {
+            const float maxLum = lumOld * MOX_RSP_OUTLIER_K + MOX_RSP_OUTLIER_ADD;
+            if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
+        }
+        radiance.xyz = lerp(radiance.xyz , candidate , alpha);
+
+        M = min(M + a.M , MOX_RESTIR_MAX_M);
+        weightSum += w;
+        if(noHistory || (weightSum > 0.0f && weightSum * randomValue < w))
+        {
+            uv = a.uv;
+        }
+    }
+
+    float3 getDirection()
+    {
+        const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+        return octahedralDecode(octUV);
+    }
+
+    void storeDir(const float3 dir)
+    {
+        const float2 octUV = saturate(octahedralEncode(dir));
+        uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+    }
+#endif
+};
 
 struct ReservoirGI{
 #ifdef __cplusplus

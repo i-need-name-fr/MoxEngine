@@ -100,7 +100,7 @@ void main(uint3 id : SV_DispatchThreadID){
         return;
     }
 
-    if(!generalBuffer.ReBLUR){
+    [branch] if(!generalBuffer.ReBLUR){
         return;
     }
 
@@ -128,7 +128,7 @@ void main(uint3 id : SV_DispatchThreadID){
     }
 
     float realCount;
-    if(generalBuffer.trainingIndex > 0u)
+    [branch] if(generalBuffer.trainingIndex > 0u)
     {
         realCount = min(pCount + 1.0f , MAX_ACCUM_FRAMES);
         pCount = min(realCount , float(generalBuffer.trainingIndex));

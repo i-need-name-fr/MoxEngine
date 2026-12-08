@@ -75,6 +75,8 @@
     UniformBuffer RSPGeneral<<ShaderRead>>
     StorageBuffer reservoirBuffer<<CURRENT , ShaderRead>>
     StorageBuffer probeBuffer<<CURRENT , ShaderRead>>
+    StorageBuffer RSPImage<<CURRENT , ShaderWrite>>
+    StorageBuffer RSPImage<<PREV , ShaderRead>>
 }
 
 [JDU]

@@ -323,7 +323,7 @@ GeneralObjectInfo infoFromGBuffer(uint2 pixel){
 float3 sampleSkybox(const float3 P ,const float3 N){
     float3 result = 0.0f;
     // 0 samples : no sky light ( and no division by 0 below )
-    if(features.skyboxSampleCount == 0u) return result;
+    [branch] if(features.skyboxSampleCount == 0u) return result;
     [loop]
     for(uint i = 0 ; i  < features.skyboxSampleCount ; i++){
         const float3 direction = randomInHemisphere(N);
@@ -644,11 +644,11 @@ void processSecondaryBounce(inout RayPayLoadSecondary load , in float2 barycentr
     GeneralObjectInfo info = readHitData(barycentrics , objectAO);
     if(tale)
     {
-        if(features.NRC) 
+        [branch] if(features.NRC) 
         {
             load.accumulatedColor += load.throughput * AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
         }
-        else if(features.useSHaRCCache)
+        else [branch] if(features.useSHaRCCache)
         {
             // float3 getGradRadiance(const float3 P , const float3 N , const float d)
             load.accumulatedColor += load.throughput * Sharc::getGradRadiance(info.P , info.N , length(generalBuffer.playerPosition - info.P)) * info.albedo * (1.0f - info.metallic);
@@ -659,7 +659,7 @@ void processSecondaryBounce(inout RayPayLoadSecondary load , in float2 barycentr
     findLightIndices(info.P , lightIndices , lightCount);
     const float3 safeAlbedo = max(info.albedo / PI , 1e-20);
     const float skyVisibility = skyVisibilityAt(info.P , info.N , load.seed);
-    if(sunBuffer.intensity > 0.0f)
+    [branch] if(sunBuffer.intensity > 0.0f)
     {
         const float3 diffuse = sunBuffer.diffuse;
         const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);

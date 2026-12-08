@@ -25,7 +25,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint2 size = directSize();
     if(any(id.xy >= size)) return;
 
-    if(!features.NKPD) return;
+    [branch] if(!features.NKPD) return;
 
     const bool first = push.stepSize <= 1u;
 

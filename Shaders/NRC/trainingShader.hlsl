@@ -38,7 +38,7 @@ float calculateShadows(float3 position , float3 direction , float maxDistance)
     ray.TMin = 0.001f;
 
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+    query.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0x01 , ray);
     while(query.Proceed())
     {
         if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -66,7 +66,7 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
     if(fadeDistance <= 0.0f)
     {
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> firstQuery;
-        firstQuery.TraceRayInline(TLAS , RAY_FLAG_NONE , 0xFF , ray);
+        firstQuery.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , ray);
         while(firstQuery.Proceed())
         {
             if(firstQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -222,7 +222,7 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     }
 
     const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-    if(sunBuffer.intensity > 0.0f)
+    [branch] if(sunBuffer.intensity > 0.0f)
     {
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
         // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )

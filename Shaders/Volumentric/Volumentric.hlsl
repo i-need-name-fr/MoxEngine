@@ -69,7 +69,7 @@ float calculateShadows(float3 position , float3 direction , float maxDistance)
     ray.TMin = 0.001f;
 
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+    query.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0x01 , ray);
     while(query.Proceed())
     {
         if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)

@@ -383,7 +383,7 @@ GeneralObjectInfo infoFromGBuffer(uint2 pixel){
 float3 sampleSkybox(const float3 P ,const float3 N){
     float3 result = 0.0f;
     // 0 samples : no sky light ( and no division by 0 below )
-    if(features.skyboxSampleCount == 0u) return result;
+    [branch] if(features.skyboxSampleCount == 0u) return result;
     [loop]
     for(uint i = 0 ; i  < features.skyboxSampleCount ; i++){
         const float3 direction = randomInHemisphere(N);
@@ -745,7 +745,7 @@ namespace Reflection
 
         // the sun
         const float skyVisibility = skyVisibilityAt(info.P , info.N , seed);
-        if(sunBuffer.intensity > 0.0f)
+        [branch] if(sunBuffer.intensity > 0.0f)
         {
             const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
             const float sunNdotL = saturate(dot(info.N , L));
@@ -974,16 +974,15 @@ void main()
         }
         else
         {
-            tspecularDistance = indirectHit * 1.5f;
-        }
+            tspecularDistance = 10.0f / max(length(generalBuffer.playerPosition - info.P) , 1e-3f);
+             }
 
-        // the indirect light is not here : it has its own pass ( PathTracingIndirect ) with its own resolution
 
         float indirectLum = 0.0f;
         if(!isfinite(indirectLum)) indirectLum = 0.0f;
 
         float pdfSSS = 1.0f;
-        if(features.ReSTIRSSS) ss = ReSTIRSSS::generateCandidate(info , load.seed , pdfSSS);
+        [branch] if(features.ReSTIRSSS) ss = ReSTIRSSS::generateCandidate(info , load.seed , pdfSSS);
         
         if(ss.valid && features.ReSTIRSSS)
         {
@@ -997,7 +996,7 @@ void main()
             infoSS.V = normalize(generalBuffer.playerPosition - infoSS.P);
             float3 skyDir;
             const float skyVisibility = skyVisibilityAt(infoSS.P , infoSS.N , load.seed , skyDir);
-            if(sunBuffer.intensity > 0.0f){
+            [branch] if(sunBuffer.intensity > 0.0f){
                 const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
                 const float sunNdotL = saturate(dot(infoSS.N , L));
                 const float3 diff = sunBuffer.diffuse;
@@ -1193,7 +1192,7 @@ void main()
         {   
             float3 skyDir;
             const float skyVisibility = skyVisibilityAt(info.P , info.N , load.seed , skyDir);
-            if(sunBuffer.intensity > 0.0f){
+            [branch] if(sunBuffer.intensity > 0.0f){
                 // sun
                 // the direction of the sun is the direction of the LIGHT : the vector to the sun is the opposite one , and it has to be a unit vector
                 const float3 L = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);

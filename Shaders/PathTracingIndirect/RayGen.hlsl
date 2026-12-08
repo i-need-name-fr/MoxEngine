@@ -548,7 +548,7 @@ void main()
         dHit = 0.0f;
         info = infoFromGBuffer(directPixel);
 
-        if(features.PT)
+        [branch] if(features.PT)
         {
             // a candidate , then the reuse of the sample of the last frame
             pt = ReSTIRPT::generateCandidate(info , seed);

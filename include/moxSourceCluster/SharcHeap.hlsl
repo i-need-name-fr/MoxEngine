@@ -102,7 +102,7 @@ void recordSHaRC(RecordData info)
 #if MOX_SHARC_INDIRECT_WRITE
 
     // the cache is the source of the indirect light : there is nothing new to write ( and writing the slot back as it was would erase the update of another thread )
-    if(features.SHaRC) return;
+    [branch] if(features.SHaRC) return;
 
     const float d = length(info.P - generalBuffer.playerPosition);
     uint index = getIndex(info.P , info.N , d);

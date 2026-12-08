@@ -56,7 +56,7 @@ float calculateShadows(float3 position , float3 direction , float maxDistance)
     ray.TMin = 0.001f;
 
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
-    query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+    query.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0x01 , ray);
     while(query.Proceed())
     {
         if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -82,7 +82,7 @@ float calculateSunShadow(float3 position , float3 direction , float maxDistance 
     if(fadeDistance <= 0.0f)
     {
         RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> firstQuery;
-        firstQuery.TraceRayInline(TLAS , RAY_FLAG_NONE , 0xFF , ray);
+        firstQuery.TraceRayInline(TLAS , RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , ray);
         while(firstQuery.Proceed())
         {
             if(firstQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -238,7 +238,7 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     }
 
     const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-    if(sunBuffer.intensity > 0.0f)
+    [branch] if(sunBuffer.intensity > 0.0f)
     {
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
         // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
@@ -727,7 +727,7 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
     }
 
     const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-    if(sunBuffer.intensity > 0.0f){
+    [branch] if(sunBuffer.intensity > 0.0f){
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
         float sunShadow = 0.0f;
@@ -752,11 +752,11 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
         result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
     }
 
-    if(features.NRC)
+    [branch] if(features.NRC)
     {
         result += AI::NRC::askNRC(data.P , data.N);
     }
-    else if(features.useSHaRCCache)
+    else [branch] if(features.useSHaRCCache)
     {
         result += Sharc::askSHaRC(data.P , data.N , data.metallic);
     }
@@ -849,96 +849,6 @@ GeneralObjectInfo readPrevBuffer(GeneralObjectInfo current , uint2 prevDirectPix
     return a;
 }
 
-#ifndef MOX_RSP_SPATIAL_PROBE_SAMPLES
-#define MOX_RSP_SPATIAL_PROBE_SAMPLES 2u   // the neighbour probes per texel per frame
-#endif
-#ifndef MOX_RSP_SPATIAL_RADIUS
-#define MOX_RSP_SPATIAL_RADIUS 5.0f        // the radius of the disk in probes ( the grid of the probes , NOT the pixels )
-#endif
-
-void spatialProbes(inout uint seed , inout RSP::Reservoir a , const RSP::Probe probe , const uint2 baseProbe , const uint2 buildTexel)
-{
-    const int2 probeCount = int2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY);
-
-    const float depth = length(probe.position - generalBuffer.playerPosition);
-    const float pixelWorld = 2.0f * depth / (max(abs(generalBuffer.projOnly[1][1]) , 1e-4f) * float(generalBuffer.resolutionHeight));
-    const float probeWorld = pixelWorld * float(MOX_RSP_PROBE_SPACING);
-
-    [unroll] for(uint32_t i = 0 ; i < MOX_RSP_SPATIAL_PROBE_SAMPLES ; i++)
-    {
-        const float angle = rand(seed) * 2.0f * PI;
-        float2 offset = PoissonDisk[uint(rand(seed) * 100.0f)] * MOX_RSP_SPATIAL_RADIUS;
-        offset = float2(offset.x * cos(angle) - offset.y * sin(angle) , offset.x * sin(angle) + offset.y * cos(angle));
-        const int2 delta = int2(round(offset));
-        if(all(delta == 0)) continue;   // the probe itself is the temporal candidate
-
-        const int2 nProbe = int2(baseProbe) + delta;
-        if(any(nProbe < 0) || any(nProbe >= probeCount)) continue;
-
-        const RSP::Probe nGeo = RSP::prevProbeBuffer[nProbe.y * probeCount.x + nProbe.x];   // the geometry of the frame that wrote prevReservoirBuffer
-        if(!nGeo.valid) continue;
-
-        float normalW , geometryW;
-        probeSurfaceWeights(probe.position , probe.normal , nGeo , normalW , geometryW);
-
-        const uint2 id = uint2(nProbe) * uint(MOX_RSP_PROBE_BUILD_SIZE) + buildTexel;   // the same texel = the same direction
-        const RSP::Reservoir r = RSP::prevReservoirBuffer[id.y * RSP::RSPGeneral.atlasWidth + id.x];
-        if(r.M == 0u || any(!isfinite(r.radiance))) continue;
-
-        const float parallaxW = saturate(r.radiance.w / max(probeWorld * length(float2(delta)) * 2.0f , 1e-3f));
-
-        const float w = normalW * geometryW * parallaxW * r.W;
-        a.update(r , luminance(r.radiance.xyz) * w , w , rand(seed));
-    }
-}
-
-
-#ifndef MOX_RSP_SPATIAL_DIRECTION_SAMPLES
-#define MOX_RSP_SPATIAL_DIRECTION_SAMPLES 3u
-#endif
-#ifndef MOX_RSP_SPATIAL_DIRECTION_RADIUS
-#define MOX_RSP_SPATIAL_DIRECTION_RADIUS 1.5f   // in texels
-#endif
-
-void spatialDirections(inout uint seed , inout RSP::Reservoir a , const RSP::Probe probe , const uint2 baseProbe , const uint2 buildTexel , const float3 dir)
-{
-    const int2 probeCount = int2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY);
-    if(any(int2(baseProbe) >= probeCount)) return;
-
-    const RSP::Probe nGeo = RSP::prevProbeBuffer[baseProbe.y * probeCount.x + baseProbe.x];
-    if(!nGeo.valid) return;
-
-    float normalW , geometryW;
-    probeSurfaceWeights(probe.position , probe.normal , nGeo , normalW , geometryW);
-    const float surfaceW = normalW * geometryW;
-    if(surfaceW <= 0.01f) return;
-
-    const float directionPower = lerp(MOX_RSP_DIRECTION_POWER , MOX_RSP_DIRECTION_POWER_FAR , saturate(length(probe.position - generalBuffer.playerPosition) / MOX_RSP_FAR_DEPTH));
-
-    [unroll] for(uint32_t i = 0 ; i < MOX_RSP_SPATIAL_DIRECTION_SAMPLES ; i++)
-    {
-        const float angle = rand(seed) * 2.0f * PI;
-        float2 offset = PoissonDisk[uint(rand(seed) * 100.0f)] * MOX_RSP_SPATIAL_DIRECTION_RADIUS;
-        offset = float2(offset.x * cos(angle) - offset.y * sin(angle) , offset.x * sin(angle) + offset.y * cos(angle));
-        const int2 delta = int2(round(offset));
-        if(all(delta == 0)) continue;   // the texel itself
-        const int2 texel = int2(buildTexel) + delta;
-        if(any(texel < 0) || any(texel >= int(MOX_RSP_PROBE_BUILD_SIZE))) continue;
-
-        const float3 texelDir = octahedralDecode((float2(texel) + 0.5f) / float(MOX_RSP_PROBE_BUILD_SIZE));
-        const float directionW = pow(saturate(dot(dir , texelDir)) , directionPower);
-
-        const float w = surfaceW * directionW;
-
-        const uint2 id = baseProbe * uint(MOX_RSP_PROBE_BUILD_SIZE) + uint2(texel);
-        const RSP::Reservoir r = RSP::prevReservoirBuffer[id.y * RSP::RSPGeneral.atlasWidth + id.x];
-        if(r.M == 0u || any(!isfinite(r.radiance))) continue;
-
-        a.update(r , luminance(r.radiance.xyz) * w * r.W , w , rand(seed));
-    }
-}
-
-
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -1029,13 +939,6 @@ void main(uint3 id : SV_DispatchThreadID)
         {
             validUV = false;
         }
-    }
-
-    {   
-        uint spatialSeed = initSeed(id.xy , generalBuffer.frameIndex) + 7919u;
-        spatialProbes(spatialSeed , a , probe , validUV ? prevProbeCoord : probeCoord , uint2(buildTexel));
-        spatialDirections(spatialSeed , a , probe , validUV ? prevProbeCoord : probeCoord , uint2(buildTexel) , dir);
-        a.W = luminance(a.radiance.xyz);   
     }
 
     RSP::Reservoir finalR;

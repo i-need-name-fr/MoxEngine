@@ -53,7 +53,7 @@ void main(uint3 id : SV_DispatchThreadID){
         return;
     }
 
-    if(!generalBuffer.ReLAX){
+    [branch] if(!generalBuffer.ReLAX){
         return;
     }
 

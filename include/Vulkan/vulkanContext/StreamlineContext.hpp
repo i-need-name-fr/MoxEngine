@@ -386,9 +386,9 @@ namespace mox
         {
             sl::DLSSGOptions options{};
             options.mode = sl::DLSSGMode::eOn;
-            options.numFramesToGenerate = 3;
+            options.numFramesToGenerate = 1;
             options.enableUserInterfaceRecomposition = sl::Boolean::eTrue;
-            options.numBackBuffers = 3;
+            options.numBackBuffers = 1;
             const auto result = pDLSSGSetOptions(sl::ViewportHandle(0) , options);
             if(result != sl::Result::eOk)
             {
@@ -401,9 +401,9 @@ namespace mox
         {
             sl::DLSSGOptions options{};
             options.mode = sl::DLSSGMode::eOn;
-            options.numFramesToGenerate = 3;
+            options.numFramesToGenerate = 1;
             options.enableUserInterfaceRecomposition = sl::Boolean::eTrue;
-            options.numBackBuffers = 3;
+            options.numBackBuffers = 1;
 
             sl::DLSSGState state{};
             pDLSSGGetState(sl::ViewportHandle(0), state, &options);

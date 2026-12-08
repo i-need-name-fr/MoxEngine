@@ -89,7 +89,7 @@ void main(uint3 id : SV_DispatchThreadID){
         return;
     }
 
-    if(!generalBuffer.ReBLUR){
+    [branch] if(!generalBuffer.ReBLUR){
         return;
     }
 
@@ -129,7 +129,7 @@ void main(uint3 id : SV_DispatchThreadID){
     }
     
     float3 result = sum / weight;
-    if(features.NKPDTrain || generalBuffer.trainingIndex > 0u)
+    [branch] if(features.NKPDTrain || generalBuffer.trainingIndex > 0u)
     {
         // result = lerp(center , result , saturate(relMSE(result , center)));
         result = center;

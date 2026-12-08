@@ -351,7 +351,7 @@ void main(uint3 id : SV_DispatchThreadID)
         radiance = hitRadiance(hit.pixel);
         dis = hit.distance;
     }
-    else if(features.RSP)
+    else [branch] if(features.RSP)
     {
         radiance = RSP::askRSP(L , info.P , info.N , dis);
     }
