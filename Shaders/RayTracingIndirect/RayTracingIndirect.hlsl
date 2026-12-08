@@ -931,19 +931,31 @@ namespace ReSTIRGI{
     } 
 
 
-    #define MOX_RESTIR_RADIUS 8.0f
+    float spatialRadius(const float viewDist)
+    {
+#if MOX_RESTIR_DISTANCE_RADIUS == 1
+        return min(MOX_RESTIR_DISTANCE_BASE_RADIUS * (1.0f + log(max(viewDist , 1.0f))) , MOX_RESTIR_DISTANCE_MAX_RADIUS);
+#else
+        return MOX_RESTIR_RADIUS;
+#endif
+    }
 
     uint randomNumberIn(inout uint seed , const uint totalCount){
         return uint(rand(seed) * float(totalCount));
     }
 
-    // the loose version of the check of the history ( the neighbour is a different pixel , so the planes may differ more than for the same pixel of the last frame ) :
-    // the normal within ~37 degrees , the point of main within 3% of the distance ( at least 10 cm ) from the plane of the neighbour
     bool checkDisocclusion(const GeneralObjectInfo main , const GeneralObjectInfo neighbour , const float4 neighbourPosition)
     {
         if(neighbourPosition.w == 0.0f) return false;
+        const float viewDist = length(main.P - generalBuffer.playerPosition);
+#if MOX_RESTIR_DISTANCE_RADIUS == 1
+        const float farT = saturate((viewDist - 5.0f) / 45.0f);
+        if(dot(neighbour.N , main.N) < lerp(0.8f , 0.6f , farT)) return false;
+        const float tolerance = max(0.1f , lerp(0.03f , 0.08f , farT) * viewDist);
+#else
         if(dot(neighbour.N , main.N) < 0.8f) return false;
-        const float tolerance = max(0.1f , 0.03f * length(main.P - generalBuffer.playerPosition));
+        const float tolerance = max(0.1f , 0.03f * viewDist);
+#endif
         return abs(dot(main.P - neighbour.P , neighbour.N)) <= tolerance;
     }
 
@@ -955,10 +967,12 @@ namespace ReSTIRGI{
 
         start.weightSum  = targetFunction(start , main);
 
+        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition));
+
         [unroll] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
         {
             const uint id = randomNumberIn(seed , 100);
-            float2 offset = PoissonDisk[id] * MOX_RESTIR_RADIUS;
+            float2 offset = PoissonDisk[id] * radius;
             const float angle = rand(seed) * 2 * PI;
             const float2 rot = float2(cos(angle), sin(angle));
             offset = float2(offset.x * rot.x - offset.y * rot.y, offset.x * rot.y + offset.y * rot.x);
@@ -970,6 +984,7 @@ namespace ReSTIRGI{
 
             ReservoirGI prevGI = prevReSTIRGIBuffer[bufferIndex(pixel , iSize.x , iSize.y)];
             if(!prevGI.valid) continue;
+            prevGI.M = min(prevGI.M , MOX_RESTIR_SPATIAL_M_CAP);
             const int2 directPixel = prevDirectPixelOf(pixel);
 
             if(pixelCheck[directPixel] != COLOR_PIXEL) continue; // if its skybox , we will continue
@@ -1039,7 +1054,7 @@ namespace ReSTIRGI{
         // the first update takes the radiance whole ( noHistory : alpha = 1 ) . the old one : the more the pixel moved , the faster the history is replaced ( quality )
         r.update2(current , w_c , 1.0f , rand(seed));
         prevGI.radiance *= LdotL2;
-        r.update2(prevGI , w_p , 1.0f + 3.0f * motionW , rand(seed));
+        r.update2(prevGI , w_p , 0.5f, rand(seed));
 
         if(!all(isfinite(r.radiance))) return current;
         return r;
@@ -1104,9 +1119,6 @@ namespace RSP
     }
 
 
-    // the reuse of the reservoirs of the probes ( ReservoirRSP , RSPImage ) : the reservoir keeps the DIRECTION ( uv = the octahedral coordinates , getDirection / storeDir ) and the radiance that the probes
-    // give along it . moving such a sample to another pixel does not change the direction , so there is no jacobian : the weight is only the target function . the surface of the neighbour is checked
-    // ( ReSTIRGI::checkDisocclusion ) . radiance.a == 1 : the reservoir holds a sample
     float targetFunctionDirection(ReservoirRSP a , GeneralObjectInfo info)
     {
         const float3 L = a.getDirection();
@@ -1130,10 +1142,12 @@ namespace RSP
         ReservoirRSP start = a;
         if(start.M > 0u) start.weightSum = targetFunctionDirection(start , main);
 
+        const float radius = ReSTIRGI::spatialRadius(length(main.P - generalBuffer.playerPosition));
+
         [unroll] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
         {
             const uint id = uint(rand(seed) * 100.0f);
-            float2 offset = PoissonDisk[id] * MOX_RESTIR_RADIUS;
+            float2 offset = PoissonDisk[id] * radius;
             const float angle = rand(seed) * 2.0f * PI;
             const float2 rot = float2(cos(angle) , sin(angle));
             offset = float2(offset.x * rot.x - offset.y * rot.y , offset.x * rot.y + offset.y * rot.x);
@@ -1144,6 +1158,7 @@ namespace RSP
 
             ReservoirRSP neighbour = prevRSPImage[bufferIndex(pixel , iSize.x , iSize.y)];
             if(neighbour.radiance.a != 1.0f || neighbour.M == 0u || any(!isfinite(neighbour.radiance.xyz))) continue;
+            neighbour.M = min(neighbour.M , MOX_RESTIR_SPATIAL_M_CAP);
 
             const int2 directPixel = prevDirectPixelOf(pixel);
             if(pixelCheck[directPixel] != COLOR_PIXEL) continue;   // the sky
@@ -1170,7 +1185,7 @@ namespace RSP
 
         ReservoirRSP r = (ReservoirRSP)0;
         r.update2(current , targetFunctionDirection(current , info) , 1.0f , rand(seed));
-        r.update2(prevR , targetFunctionDirection(prevR , info) , 1.0f + 3.0f * motionW , rand(seed));
+        r.update2(prevR , targetFunctionDirection(prevR , info) , 0.5f , rand(seed));
         r.radiance.a = 1.0f;   // update2 blends only xyz : the flag is set here
 
         if(!all(isfinite(r.radiance.xyz))) return current;

@@ -69,14 +69,22 @@ static const float PI = 3.14159265f;
 #define PT_NOT_REQUIRED 0
 
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
-#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 2ul
+#define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 4ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
 
 #if MOX_JDU_TRAINING_REQUIRED
-    #define MOX_JDU_TRAINING_MOVING_REQUIRED 0
+    #define MOX_JDU_TRAINING_MOVING_REQUIRED 1
 #endif
 
 #define MOX_JDU_DEBUG 0
+
+#define MOX_JDU_NEURONS 64
+
+#define MOX_JDU_INPUT 416
+
+// the neurons of the two hidden layers of NKPD : the diffuse net and the indirect one ( the teacher of JDU ) . 32 , 64 or 128
+#define MOX_NKPD_NEURONS 32
+#define MOX_NKPD_INDIRECT_NEURONS 128
 
 #define MOX_IS_SPECULAR_TYPE 1 // 0 is || and 1 is &&
 
@@ -90,13 +98,10 @@ static const float PI = 3.14159265f;
 
 */
 
-// 1 : the validation layers of Khronos + the debug messenger ( the checks of every command : the CPU is the slowest part of the frame , the DeviceFault map of the addresses works only with it ) . 0 : off , the real speed
 #define MOX_VALIDATION_REQUIRED 1
 
-// 1 : the time of every pass on the GPU in the log once in a few seconds ( GpuTimers.hpp ) . 0 : no timers
 #define MOX_GPU_TIMERS_REQUIRED 1
 
-// 1 : the tessellation of the meshlets ( LOD 1 .. 4 by the distance , the mesh shader makes up to 192 vertices and 192 triangles , the small meshlets of 32 and 12 are needed ) . 0 : LOD is always 1 , the output of the mesh shader is the size of the meshlet ( 64 and 124 ) : much less memory per group
 #define MOX_TESSELLATION_REQUIRED 0
 
 #define MOX_NKPD_RESOLUTION_DIVISOR 32ul
@@ -389,7 +394,7 @@ struct VSM_params{
     uint32_t physicalPoolResolution;
 #else
 
-    float4x4 viewSpaceMatrix;
+        float4x4 viewSpaceMatrix;
     float3 playerPosition;
     
     float baseDistance;
@@ -417,6 +422,16 @@ struct VSM_params{
 #endif
 
 #define MOX_RESTIR_SPATIAL 2u
+// the M of a neighbour in the spatial reuse ( the local copy only ) : with its whole history it would outweigh the fresh sample
+#define MOX_RESTIR_SPATIAL_M_CAP 4u
+
+#ifndef MOX_RESTIR_DISTANCE_RADIUS
+    #define MOX_RESTIR_DISTANCE_RADIUS 0
+#endif
+
+#define MOX_RESTIR_RADIUS 8.0f
+#define MOX_RESTIR_DISTANCE_BASE_RADIUS 16.0f
+#define MOX_RESTIR_DISTANCE_MAX_RADIUS 64.0f
 
 #ifndef __cplusplus
 // defined below : the methods of ReservoirRSP need them ( HLSL does not see a function that is declared later )
@@ -613,6 +628,8 @@ struct ReservoirSS
     // HLSL does not accept `inline static` with a value ( it has to be static const )
     static const uint maxM = 64;
     static const uint maxR = 5.0f;
+
+
 #endif
 
     void update(ReservoirSS can , const float canW , uint32_t canM , float rnd)
@@ -638,6 +655,8 @@ struct ReservoirSS
             normal = can.normal;
         }
     }
+
+
 };
 
 #define MOX_RESTIR_PT_HIT_COMMITTED 1.0f
@@ -679,6 +698,47 @@ struct ReservoirPT
             hD = can.hD;
             normal = can.normal;
             // the roughness of the sample point travels with the sample : it tells if the sample can be moved to another pixel
+        }
+    }
+
+    void update2(ReservoirPT a , const float canW , const float quality , const float randomValue)
+    {
+        const float w = canW * (a.normal.a == 1.0f ? 1.0f : 0.5f);
+        const bool noHistory = (M == 0u);
+
+        const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
+        const float lumOld = dot(radiance.xyz , lumK);
+        const float lumNew = dot(a.radiance.xyz , lumK);
+        const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
+
+        if(M > 0u && M < MOX_RESTIR_TRUSTED_HISTORY)
+        {
+            const float noise = rsqrt(max(float(M) , 1.0f));                
+            const float t = smoothstep(noise , noise + 0.35f , d);          
+            const float k = lerp(1.0f , 1.0f / float(M) , t);               
+            weightSum *= k;
+            M = max(1u , uint(float(M) * k + 0.5f));
+        }
+
+        const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
+        const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_RSP_MIN_HISTORY) , MOX_RSP_LOSE_BLEND * d * quality));
+
+        float3 candidate = a.radiance;
+        if(M >= MOX_RSP_OUTLIER_MIN_M)
+        {
+            const float maxLum = lumOld * MOX_RSP_OUTLIER_K + MOX_RSP_OUTLIER_ADD;
+            if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
+        }
+        radiance = lerp(radiance , candidate , alpha);
+
+        M = min(M + a.M , MOX_RESTIR_MAX_M);
+        weightSum += w;
+        if(noHistory || (weightSum > 0.0f && weightSum * randomValue < w))
+        {
+            position = a.position;
+            normal = a.normal;
+            nextDir = a.nextDir;
+            hD = a.hD;
         }
     }
 #endif

@@ -1205,7 +1205,7 @@ void main()
                 if(sunNdotL > 0.0f){
                     const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
                     float rawShadow;
-                    const float shadow = calculateSunShadow(offsetRay(infoSS.P , infoSS.N , generalBuffer.playerPosition) , dir , 1000.0f , 200.0f , rawShadow);
+                    const float shadow = calculateSunShadow(offsetRay(infoSS.P , infoSS.N , generalBuffer.playerPosition) , dir , 300.0f , 200.0f , rawShadow);
                     sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
                     sunShadow = (sunLuminance * shadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
                 }
@@ -1409,7 +1409,7 @@ void main()
                     const float3 sunOrigin = pos + L * 0.01f;
                     const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
                     float rawShadow;
-                    float shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , dir , 1000.0f , 200.0f , rawShadow);
+                    float shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , dir , 300.0f , 200.0f , rawShadow);
                     sunAffect = rawShadow == 1.0f || skyVisibility > 0.0f;
                     shadow = (sunLuminance * shadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
                     sunShadow += shadow;

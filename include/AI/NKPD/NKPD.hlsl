@@ -9,7 +9,7 @@ namespace NKPD
 {
 [[vk::binding(  0   ,   MOX_NKPD_INCLUDED    )]] RWStructuredBuffer<AI::NKPD::GeneralData> NKPDGeneral;
 
-// the net : 272 -> 128 -> 128 -> 16 . the input layer : 272 -> 128 ( 16 neighbours x 16 numbers + 16 numbers of the centre )
+// the net : 272 -> N -> N -> 16 , N = MOX_NKPD_NEURONS ( the indirect one : MOX_NKPD_INDIRECT_NEURONS ) . the input layer : 272 -> N ( 16 neighbours x 16 numbers + 16 numbers of the centre )
 [[vk::binding(  1   ,   MOX_NKPD_INCLUDED    )]] RWStructuredBuffer<float> inputGradBuffer;
 [[vk::binding(  2   ,   MOX_NKPD_INCLUDED    )]] RWStructuredBuffer<float> inputWeightBuffer;
 [[vk::binding(  3   ,   MOX_NKPD_INCLUDED    )]] ConstantBuffer<AI::OffsetData> inputOffsetBuffer;
@@ -601,21 +601,29 @@ static const int NP_LAYOUT_TRAINING_OPTIMAL = 3;
         return isfinite(raw) ? clamp(raw , -20.0f , 20.0f) : 0.0f;
     }
 
+    // DXC can not cast an address to a pointer inside of a template : a usual function does it
+    BufPtr toBufPtr(const uint64_t address)
+    {
+        return BufPtr(address);
+    }
+
+    // N : the neurons of the hidden layers , the diffuse and the indirect net have their own
+    template<int N>
     float3 forwardNKPD(const NKPDBuffers net , NKPDOptimal info ,
-                    out Coop272 x , out Coop128 z1 , out Coop128 h1 , out Coop128 z2 , out Coop128 h2 ,
+                    out Coop272 x , out Coop<N> z1 , out Coop<N> h1 , out Coop<N> z2 , out Coop<N> h2 ,
                     out Coop16 o , out float weights[PIXEL_COUNT] , out float3 radiances[PIXEL_COUNT] ,
                     out float history , const float stepSize = 1.0f)
     {
         Coop272 input;
         fillFirstLayerVector(info , weights , input , radiances , stepSize);
         x = input;
-        const BufPtr pInputWeights = BufPtr(net.inputPtr.pWeightBuffer);
-        const BufPtr pHiddenWeights = BufPtr(net.hiddenPtr.pWeightBuffer);
-        const BufPtr pOutputWeights = BufPtr(net.outputPtr.pWeightBuffer);
+        const BufPtr pInputWeights = toBufPtr(net.inputPtr.pWeightBuffer);
+        const BufPtr pHiddenWeights = toBufPtr(net.hiddenPtr.pWeightBuffer);
+        const BufPtr pOutputWeights = toBufPtr(net.outputPtr.pWeightBuffer);
 
-        Coop128 inputResult = coop::matMulAdd<Coop128>(input , NP_F16 , pInputWeights.Get().data , 0 , NP_F16,
+        Coop<N> inputResult = coop::matMulAdd<Coop<N> >(input , NP_F16 , pInputWeights.Get().data , 0 , NP_F16,
                                                     pInputWeights.Get().data , int(net.inputOffset.BIAS_OFFSET) , NP_F16,
-                                                    128 , 272 , NP_LAYOUT_INFERENCING_OPTIMAL , false , 272 * 2 , 0);
+                                                    N , 272 , NP_LAYOUT_INFERENCING_OPTIMAL , false , 272 * 2 , 0);
 
 
         inputResult = coop::clampFinite(inputResult);
@@ -623,9 +631,9 @@ static const int NP_LAYOUT_TRAINING_OPTIMAL = 3;
         inputResult = coop::leakyRelu(inputResult);
         h1 = inputResult;
 
-        Coop128 hiddenResult = coop::matMulAdd<Coop128>(inputResult , NP_F16 , pHiddenWeights.Get().data , 0 , NP_F16,
+        Coop<N> hiddenResult = coop::matMulAdd<Coop<N> >(inputResult , NP_F16 , pHiddenWeights.Get().data , 0 , NP_F16,
                                                     pHiddenWeights.Get().data , int(net.hiddenOffset.BIAS_OFFSET) , NP_F16,
-                                                    128 , 128 , NP_LAYOUT_INFERENCING_OPTIMAL , false , 128 * 2 , 0);
+                                                    N , N , NP_LAYOUT_INFERENCING_OPTIMAL , false , N * 2 , 0);
 
         hiddenResult = coop::clampFinite(hiddenResult);
         z2 = hiddenResult;
@@ -634,7 +642,7 @@ static const int NP_LAYOUT_TRAINING_OPTIMAL = 3;
 
         Coop16 outputResult = coop::matMulAdd<Coop16>(hiddenResult , NP_F16 , pOutputWeights.Get().data , 0 , NP_F16,
                                                     pOutputWeights.Get().data , int(net.outputOffset.BIAS_OFFSET) , NP_F16,
-                                                    16 , 128 , NP_LAYOUT_INFERENCING_OPTIMAL , false , 128 * 2 , 0);
+                                                    16 , N , NP_LAYOUT_INFERENCING_OPTIMAL , false , N * 2 , 0);
 
         outputResult = coop::clampFinite(outputResult);
         o = outputResult;
@@ -718,26 +726,33 @@ static const int NP_LAYOUT_TRAINING_OPTIMAL = 3;
 
     // ask
 
-    float3 askNKPD(NKPDOptimal info , out float history, const float stepSize = 1.0f)
+    template<int N>
+    float3 askNKPDNet(NKPDOptimal info , out float history, const float stepSize)
     {
-        Coop272 x ; Coop128 z1 ; Coop128 h1 ; Coop128 z2 ; Coop128 h2 ;
+        Coop272 x ; Coop<N> z1 ; Coop<N> h1 ; Coop<N> z2 ; Coop<N> h2 ;
         Coop16 o ;
         float weights[PIXEL_COUNT];
         float3 radiances[PIXEL_COUNT];
-        const float3 result = forwardNKPD(getNKPDBuffers(info.useIndirect) , info , x , z1 , h1 , z2 , h2 , o , weights , radiances , history , stepSize);
-        return result;
+        return forwardNKPD<N>(getNKPDBuffers(info.useIndirect) , info , x , z1 , h1 , z2 , h2 , o , weights , radiances , history , stepSize);
+    }
+
+    float3 askNKPD(NKPDOptimal info , out float history, const float stepSize = 1.0f)
+    {
+        if(info.useIndirect) return askNKPDNet<MOX_NKPD_INDIRECT_NEURONS>(info , history , stepSize);
+        return askNKPDNet<MOX_NKPD_NEURONS>(info , history , stepSize);
     }
 
     // backstep
 
-    void processBackStep(const NKPDBuffers net , const float3 ideal , NKPDOptimal info , const bool valid , out float3 result , const float stepSize = 1.0f)
+    template<int N>
+    void processBackStepNet(const NKPDBuffers net , const float3 ideal , NKPDOptimal info , const bool valid , out float3 result , const float stepSize)
     {
-        Coop272 x ; Coop128 z1 ; Coop128 h1 ; Coop128 z2 ; Coop128 h2 ;
+        Coop272 x ; Coop<N> z1 ; Coop<N> h1 ; Coop<N> z2 ; Coop<N> h2 ;
         Coop16 o ;
         float weights[PIXEL_COUNT];
         float3 radiances[PIXEL_COUNT];
         float history;
-        result = forwardNKPD(net , info , x , z1 , h1 , z2 , h2 , o , weights , radiances , history , stepSize);
+        result = forwardNKPD<N>(net , info , x , z1 , h1 , z2 , h2 , o , weights , radiances , history , stepSize);
         float dOut[PIXEL_COUNT];
 
         float wSum = 0.0f;
@@ -765,30 +780,36 @@ static const int NP_LAYOUT_TRAINING_OPTIMAL = 3;
                                             , float16_t(dOut[8]) , float16_t(dOut[9]) ,float16_t(dOut[10]) ,float16_t(dOut[11])
                                             ,float16_t(dOut[12]) ,float16_t(dOut[13]) ,float16_t(dOut[14]) ,float16_t(dOut[15]));
 
-        const BufPtr pInputWeights = BufPtr(net.inputPtr.pWeightBuffer);
-        const BufPtr pHiddenWeights = BufPtr(net.hiddenPtr.pWeightBuffer);
-        const BufPtr pOutputWeights = BufPtr(net.outputPtr.pWeightBuffer);
+        const BufPtr pInputWeights = toBufPtr(net.inputPtr.pWeightBuffer);
+        const BufPtr pHiddenWeights = toBufPtr(net.hiddenPtr.pWeightBuffer);
+        const BufPtr pOutputWeights = toBufPtr(net.outputPtr.pWeightBuffer);
 
-        const BufPtr pInputGrads = BufPtr(net.inputPtr.pGradBuffer);
-        const BufPtr pHiddenGrads = BufPtr(net.hiddenPtr.pGradBuffer);
-        const BufPtr pOutputGrads = BufPtr(net.outputPtr.pGradBuffer);
+        const BufPtr pInputGrads = toBufPtr(net.inputPtr.pGradBuffer);
+        const BufPtr pHiddenGrads = toBufPtr(net.hiddenPtr.pGradBuffer);
+        const BufPtr pOutputGrads = toBufPtr(net.outputPtr.pGradBuffer);
 
-        coop::outerProduct(pOutputGrads.Get().data , 0 , inversedCoop , h2 , NP_LAYOUT_TRAINING_OPTIMAL , NP_F16 , 128 * 2);
+        coop::outerProduct(pOutputGrads.Get().data , 0 , inversedCoop , h2 , NP_LAYOUT_TRAINING_OPTIMAL , NP_F16 , N * 2);
 
 
-        Coop128 layer2 = coop::matMul<Coop128>(inversedCoop , NP_F16 , pOutputWeights.Get().data , int(net.outputOffset.TRAINING_W_OFFSET), NP_F16 , 128 , 16 ,  NP_LAYOUT_TRAINING_OPTIMAL , true , 128 * 2 , 0);
-        Coop128 gate2 = coop::leakyReluGate(z2);
-        Coop128 dz2 = coop::mul(layer2 , gate2);
-        coop::outerProduct(pHiddenGrads.Get().data , 0 , dz2 , h1 , NP_LAYOUT_TRAINING_OPTIMAL , NP_F16 , 128 * 2);
+        Coop<N> layer2 = coop::matMul<Coop<N> >(inversedCoop , NP_F16 , pOutputWeights.Get().data , int(net.outputOffset.TRAINING_W_OFFSET), NP_F16 , N , 16 ,  NP_LAYOUT_TRAINING_OPTIMAL , true , N * 2 , 0);
+        Coop<N> gate2 = coop::leakyReluGate(z2);
+        Coop<N> dz2 = coop::mul(layer2 , gate2);
+        coop::outerProduct(pHiddenGrads.Get().data , 0 , dz2 , h1 , NP_LAYOUT_TRAINING_OPTIMAL , NP_F16 , N * 2);
 
-        Coop128 layer1 = coop::matMul<Coop128>(dz2 , NP_F16 , pHiddenWeights.Get().data , int(net.hiddenOffset.TRAINING_W_OFFSET), NP_F16 , 128 , 128 ,  NP_LAYOUT_TRAINING_OPTIMAL , true , 128 * 2 , 0);
-        Coop128 gate1 = coop::leakyReluGate(z1);
-        Coop128 dz1 = coop::mul(layer1 , gate1);
+        Coop<N> layer1 = coop::matMul<Coop<N> >(dz2 , NP_F16 , pHiddenWeights.Get().data , int(net.hiddenOffset.TRAINING_W_OFFSET), NP_F16 , N , N ,  NP_LAYOUT_TRAINING_OPTIMAL , true , N * 2 , 0);
+        Coop<N> gate1 = coop::leakyReluGate(z1);
+        Coop<N> dz1 = coop::mul(layer1 , gate1);
         coop::outerProduct(pInputGrads.Get().data , 0 , dz1 , x , NP_LAYOUT_TRAINING_OPTIMAL , NP_F16 , 272 * 2);
 
         coop::reduceSum(pOutputGrads.Get().data , net.outputOffset.BIAS_GRAD_OFFSET , inversedCoop);
         coop::reduceSum(pHiddenGrads.Get().data , net.hiddenOffset.BIAS_GRAD_OFFSET , dz2);
         coop::reduceSum(pInputGrads.Get().data , net.inputOffset.BIAS_GRAD_OFFSET , dz1);
+    }
+
+    void processBackStep(const NKPDBuffers net , const float3 ideal , NKPDOptimal info , const bool valid , out float3 result , const float stepSize = 1.0f)
+    {
+        if(info.useIndirect) processBackStepNet<MOX_NKPD_INDIRECT_NEURONS>(net , ideal , info , valid , result , stepSize);
+        else processBackStepNet<MOX_NKPD_NEURONS>(net , ideal , info , valid , result , stepSize);
     }
 
 #endif

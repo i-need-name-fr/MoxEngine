@@ -50,6 +50,8 @@
 {
     StorageBuffer ReSTIRPTBuffer<<CURRENT , ShaderWrite>>
     StorageBuffer ReSTIRPTBuffer<<PREV , ShaderRead>>
+    StorageBuffer ReSTIRGIBuffer<<CURRENT , ShaderRead>>
+
 }
 
 [SharcHeap]

@@ -444,6 +444,8 @@ RSP is faster than ReSTIR GI by about *10 FPS* ( about *5 FPS* at hard scenes ) 
 > So RSP gives a higher FPS in exchange for a slightly lower quality of the picture
 I didnt test how much different it is from SHaRC with Reservoirs , but i can say that the idea of RSP works pretty good
 
+> NOTE (08.12) RSP is now same clean as ReSTIR GI and has same difference in FPS
+
 ## NOTE
 RSP is still raw, there are black dots due to lack of spatial accumulation within probes ( there is only temporal + spatial for directions )
 But i dont really want to add that , i will figure out what can i do to fix those dots
@@ -478,7 +480,7 @@ Also added **spatial accumulation** within probes ( it used to be only direction
 > Problem with black dots appeared to be caused from confidance weight, after setting a macros for disable confidance weight
 > black dots disappeared
 
-RSP still has 40-35 FPS in RayTracing
+RSP still has 40-45 FPS in RayTracing
 
 
 ## PATCH 06.12

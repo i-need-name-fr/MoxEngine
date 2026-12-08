@@ -72,14 +72,14 @@ namespace AI
             }
         }
 
-        Buffer::pNeuralBuffer<128 , 272 , "NKPD_input_Layer"> inputLayer;
-        Buffer::pNeuralBuffer<128 , 128 , "NKPD_hidden_layer"> hiddenLayer;
-        Buffer::pNeuralBuffer<16 , 128 ,"NKPD_output_layer"> outputLayer;
+        Buffer::pNeuralBuffer<MOX_NKPD_NEURONS , 272 , "NKPD_input_Layer"> inputLayer;
+        Buffer::pNeuralBuffer<MOX_NKPD_NEURONS , MOX_NKPD_NEURONS , "NKPD_hidden_layer"> hiddenLayer;
+        Buffer::pNeuralBuffer<16 , MOX_NKPD_NEURONS , "NKPD_output_layer"> outputLayer;
 
         // the SECOND net : the same 3 layers , it learns only on the indirect signal ( the resolution of indirectImage ) . its own counters of Adam ( NKPDGeneralIndirect )
-        Buffer::pNeuralBuffer<128 , 272 , "NKPD_input_Layer_Indirect"> indirectInputLayer;
-        Buffer::pNeuralBuffer<128 , 128 , "NKPD_hidden_layer_Indirect"> indirectHiddenLayer;
-        Buffer::pNeuralBuffer<16 , 128 ,"NKPD_output_layer_Indirect"> indirectOutputLayer;
+        Buffer::pNeuralBuffer<MOX_NKPD_INDIRECT_NEURONS , 272 , "NKPD_input_Layer_Indirect"> indirectInputLayer;
+        Buffer::pNeuralBuffer<MOX_NKPD_INDIRECT_NEURONS , MOX_NKPD_INDIRECT_NEURONS , "NKPD_hidden_layer_Indirect"> indirectHiddenLayer;
+        Buffer::pNeuralBuffer<16 , MOX_NKPD_INDIRECT_NEURONS , "NKPD_output_layer_Indirect"> indirectOutputLayer;
 
         Buffer::pDeviceReadableBuffer NKPDGeneral{};
         Buffer::pDeviceReadableBuffer NKPDGeneralIndirect{};
@@ -190,52 +190,52 @@ namespace AI
             {
                 // needsToWriteFile : the weights are written to the file when the net is destroyed , the same as NRC
                 {
-                    Buffer::NeuralBuffer<128 , 272 , "NKPD_input_Layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<MOX_NKPD_NEURONS , 272 , "NKPD_input_Layer">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
 
-                    inputLayer = std::make_shared<Buffer::NeuralBuffer<128 , 272 , "NKPD_input_Layer">>(info);
+                    inputLayer = std::make_shared<Buffer::NeuralBuffer<MOX_NKPD_NEURONS , 272 , "NKPD_input_Layer">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<128 , 128 , "NKPD_hidden_layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<MOX_NKPD_NEURONS , MOX_NKPD_NEURONS , "NKPD_hidden_layer">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
 
-                    hiddenLayer = std::make_shared<Buffer::NeuralBuffer<128 , 128 , "NKPD_hidden_layer">>(info);
+                    hiddenLayer = std::make_shared<Buffer::NeuralBuffer<MOX_NKPD_NEURONS , MOX_NKPD_NEURONS , "NKPD_hidden_layer">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<16 , MOX_NKPD_NEURONS , "NKPD_output_layer">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
 
-                    outputLayer = std::make_shared<Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer">>(info);
+                    outputLayer = std::make_shared<Buffer::NeuralBuffer<16 , MOX_NKPD_NEURONS , "NKPD_output_layer">>(info);
                 }
 
                 // the second net : the files of its own ( Cache / NKPD_*_Indirect.txt )
                 {
-                    Buffer::NeuralBuffer<128 , 272 , "NKPD_input_Layer_Indirect">::CreateInfo info{};
+                    Buffer::NeuralBuffer<MOX_NKPD_INDIRECT_NEURONS , 272 , "NKPD_input_Layer_Indirect">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
 
-                    indirectInputLayer = std::make_shared<Buffer::NeuralBuffer<128 , 272 , "NKPD_input_Layer_Indirect">>(info);
+                    indirectInputLayer = std::make_shared<Buffer::NeuralBuffer<MOX_NKPD_INDIRECT_NEURONS , 272 , "NKPD_input_Layer_Indirect">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<128 , 128 , "NKPD_hidden_layer_Indirect">::CreateInfo info{};
+                    Buffer::NeuralBuffer<MOX_NKPD_INDIRECT_NEURONS , MOX_NKPD_INDIRECT_NEURONS , "NKPD_hidden_layer_Indirect">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
 
-                    indirectHiddenLayer = std::make_shared<Buffer::NeuralBuffer<128 , 128 , "NKPD_hidden_layer_Indirect">>(info);
+                    indirectHiddenLayer = std::make_shared<Buffer::NeuralBuffer<MOX_NKPD_INDIRECT_NEURONS , MOX_NKPD_INDIRECT_NEURONS , "NKPD_hidden_layer_Indirect">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer_Indirect">::CreateInfo info{};
+                    Buffer::NeuralBuffer<16 , MOX_NKPD_INDIRECT_NEURONS , "NKPD_output_layer_Indirect">::CreateInfo info{};
                     info.context = context;
                     info.needsToWriteFile = true;
 
-                    indirectOutputLayer = std::make_shared<Buffer::NeuralBuffer<16 , 128 , "NKPD_output_layer_Indirect">>(info);
+                    indirectOutputLayer = std::make_shared<Buffer::NeuralBuffer<16 , MOX_NKPD_INDIRECT_NEURONS , "NKPD_output_layer_Indirect">>(info);
                 }
 
                 {

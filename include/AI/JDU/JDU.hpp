@@ -23,9 +23,9 @@ namespace AI
 
         inline static constexpr float LEARNING_RATE = 1e-4f;   
         
-        Buffer::pNeuralBuffer<128 , 272 , "JDU_input_Layer"> inputLayer;
-        Buffer::pNeuralBuffer<128 , 128 , "JDU_hidden_layer"> hiddenLayer;
-        Buffer::pNeuralBuffer<48 , 128 ,"JDU_output_layer"> outputLayer;
+        Buffer::pNeuralBuffer<MOX_JDU_NEURONS , MOX_JDU_INPUT , "JDU_input_Layer"> inputLayer;
+        Buffer::pNeuralBuffer<MOX_JDU_NEURONS , MOX_JDU_NEURONS , "JDU_hidden_layer"> hiddenLayer;
+        Buffer::pNeuralBuffer<48 , MOX_JDU_NEURONS , "JDU_output_layer"> outputLayer;
 
         Buffer::pDeviceReadableBuffer JDUGeneral{};
         std::array<Image::pFrameTarget , 2> indirectrPools{};
@@ -218,7 +218,7 @@ namespace AI
             {
 
                 {
-                    Buffer::NeuralBuffer<128 , 272 , "JDU_input_Layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<MOX_JDU_NEURONS , MOX_JDU_INPUT , "JDU_input_Layer">::CreateInfo info{};
                     info.context = context;
                     #if MOX_JDU_DEBUG
                         info.needsToWriteFile = false;
@@ -227,11 +227,11 @@ namespace AI
                     #endif
                     info.learningRate = LEARNING_RATE;
 
-                    inputLayer = std::make_shared<Buffer::NeuralBuffer<128 , 272 , "JDU_input_Layer">>(info);
+                    inputLayer = std::make_shared<Buffer::NeuralBuffer<MOX_JDU_NEURONS , MOX_JDU_INPUT , "JDU_input_Layer">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<128 , 128 , "JDU_hidden_layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<MOX_JDU_NEURONS , MOX_JDU_NEURONS , "JDU_hidden_layer">::CreateInfo info{};
                     info.context = context;
                     #if MOX_JDU_DEBUG
                         info.needsToWriteFile = false;
@@ -240,11 +240,11 @@ namespace AI
                     #endif
                     info.learningRate = LEARNING_RATE;
 
-                    hiddenLayer = std::make_shared<Buffer::NeuralBuffer<128 , 128 , "JDU_hidden_layer">>(info);
+                    hiddenLayer = std::make_shared<Buffer::NeuralBuffer<MOX_JDU_NEURONS , MOX_JDU_NEURONS , "JDU_hidden_layer">>(info);
                 }
 
                 {
-                    Buffer::NeuralBuffer<48 , 128 , "JDU_output_layer">::CreateInfo info{};
+                    Buffer::NeuralBuffer<48 , MOX_JDU_NEURONS , "JDU_output_layer">::CreateInfo info{};
                     info.context = context;
                     #if MOX_JDU_DEBUG
                         info.needsToWriteFile = false;
@@ -253,7 +253,7 @@ namespace AI
                     #endif
                     info.learningRate = LEARNING_RATE;
 
-                    outputLayer = std::make_shared<Buffer::NeuralBuffer<48 , 128 , "JDU_output_layer">>(info);
+                    outputLayer = std::make_shared<Buffer::NeuralBuffer<48 , MOX_JDU_NEURONS , "JDU_output_layer">>(info);
                 }
 
                 {

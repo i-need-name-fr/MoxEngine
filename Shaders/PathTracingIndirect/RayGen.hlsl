@@ -349,84 +349,7 @@ namespace ReSTIRPT
         return r;
     }
 
-    static const uint PT_COMBINE_M_CAP = 20u;
-    static const float PT_P_HAT_MIN = 1e-3f;
-    static const float PT_W_CAP_FACTOR = 10.0f;
-    static const float PT_SHIFT_RATIO_MAX = 4.0f;
-
-    ReservoirPT combineWithJacobian(ReservoirPT a , ReservoirPT b , GeneralObjectInfo main , const float3 nP , inout uint seed , const uint2 prevDirectCoord)
-    {
-        ReservoirPT output = b;
-        const float candidateW = a.W;
-
-        float jacobian = 1.0f;
-        // a miss is only a direction : the distance is infinite , nothing changes in the jacobian
-        if(b.normal.w == MOX_RESTIR_PT_HIT_COMMITTED)
-        {
-            const float3 Q = b.position;
-            const float3 Q_normal = b.normal.xyz;
-
-            const float3 dirFromQ = Q - nP;
-            const float distN = length(dirFromQ);
-            const float cosN = abs(dot(normalize(-dirFromQ) , Q_normal));
-            const float3 dirFromMine = Q - main.P;
-            const float distMine = length(dirFromMine);
-            const float cosMine = abs(dot(normalize(-dirFromMine) , Q_normal));
-            jacobian = (cosMine * distN * distN) / max(cosN * distMine * distMine , 1e-20);
-            jacobian = clamp(jacobian , 0.0f , 10.0f);
-        }
-        output.M = min(b.M , PT_COMBINE_M_CAP);
-        output.W *= clamp(jacobian , 0.0f , 10.0f);
-        const float p_hat_old = targetFunction(b , main , b.nextDir);
-        output.nextDir = shiftedDirection(output , main.P);
-
-        const float p_hat_old_T = targetFunction(output , main);
-
-        const float p_hat_new = targetFunction(a , main);
-        const float3 newDir = shiftedDirection(a , main.P); 
-        const float3 old_new_direction = a.nextDir;
-        a.nextDir = newDir;
-        const float p_hat_new_T = targetFunction(a , main);
-        a.nextDir = old_new_direction;
-
-#ifdef MOX_MIS_INCLUDED
-
-        GeneralObjectInfo info2 = readPrevBuffer(main , prevDirectCoord);
-
-        const float p_hat_A_x_a = p_hat_new;
-        const float p_hat_B_x_a = targetFunction(a , info2);
-        const float p_hat_B_x_b = targetFunction(output , info2);
-        const float p_hat_A_x_b = p_hat_old_T;
-
-        // the denominator is 0 when no technique could give the sample ( both p_hat are 0 ) : without the guard it is 0 / 0 = NaN
-        const float m_a = float(a.M) * p_hat_A_x_a / max(float(a.M) * p_hat_A_x_a + float(output.M) * p_hat_B_x_a , 1e-20f);
-        const float m_b = float(output.M) * p_hat_B_x_b / max(float(output.M) * p_hat_B_x_b + float(a.M) * p_hat_A_x_b , 1e-20f);
-
-        const float w_c = m_a * p_hat_new_T * a.W;
-        const float w_p = m_b * p_hat_old_T * output.W;
-        ReservoirPT r = (ReservoirPT)0;
-
-        r.update(a , w_c , a.M , rand(seed));
-        r.update(output , w_p , output.M , rand(seed));
-
-        const float p_hat = targetFunction(r , main);
-        r.W = (p_hat > PT_P_HAT_MIN && a.M > 0u) ? r.weightSum / (float(r.M) * p_hat) :    0.0f;
-        if(!isfinite(r.W)) r.W = 0.0f;
-        return r;
-#else
-        if(PT_SHIFT_RATIO_MAX > 0.0f && p_hat_old_T > PT_P_HAT_MIN && p_hat_old_T > PT_SHIFT_RATIO_MAX * p_hat_old) return a;
-        const float weight = clamp(p_hat_old_T * output.W * float(output.M), 0.0f , a.W * 2.0f);;
-
-        a.update(output , weight , output.M , rand(seed));
-
-        const float p_hat_chosen = targetFunction(a , main);
-        a.W = (p_hat_chosen > PT_P_HAT_MIN && a.M > 0u) ? a.weightSum / (float(a.M) * p_hat_chosen) :    0.0f;
-        if(PT_W_CAP_FACTOR > 0.0f && candidateW > 0.0f) a.W = min(a.W , PT_W_CAP_FACTOR * candidateW);
-#endif
-        return a;
-    }
-
-    // the jacobian of moving x2 ( Q ) from the x1 of the neighbour ( nP ) to ours ( P ) : the same formula as in combineWithJacobian
+    // the reuse is the same as in ReSTIR GI ( Shaders/RayTracingIndirect ) : spatial and temporal accumulation with update2
     float shiftJacobian(const float3 Q , const float3 Q_normal , const float3 nP , const float3 P)
     {
         const float3 dirFromQ = Q - nP;
@@ -435,62 +358,119 @@ namespace ReSTIRPT
         const float3 dirFromMine = Q - P;
         const float distMine = length(dirFromMine);
         const float cosMine = abs(dot(normalize(-dirFromMine) , Q_normal));
-        const float jacobian = (cosMine * distN * distN) / max(cosN * distMine * distMine , 1e-20);
-        return clamp(jacobian , 0.0f , 10.0f);
+        return (cosMine * distN * distN) / max(cosN * distMine * distMine , 1e-20);
     }
 
-    // prevIndirectCoord : the reservoir of the last frame ( the resolution of indirectImage ) , prevDirectCoord : the pixel of the G buffer that it was made for ( the full resolution )
-    ReservoirPT temporalReuse(ReservoirPT c , GeneralObjectInfo info , uint2 prevIndirectCoord , uint2 prevDirectCoord , inout uint seed)
+    // moves the sample of another pixel ( its x1 is nP ) to our x1 . false : the move is too big , the sample is not taken
+    bool shiftSample(inout ReservoirPT s , const float3 nP , const float3 P , out float jacobian)
+    {
+        jacobian = 1.0f;
+        // a miss is only a direction : nothing changes
+        if(s.normal.w != MOX_RESTIR_PT_HIT_COMMITTED) return all(isfinite(s.radiance));
+
+        static const float JACOBIAN_MIN = 0.25f;
+        static const float JACOBIAN_MAX = 4.0f;
+        jacobian = shiftJacobian(s.position , s.normal.xyz , nP , P);
+        if(!(jacobian >= JACOBIAN_MIN && jacobian <= JACOBIAN_MAX)) return false;
+
+        const float3 newDir = normalize(s.position - P);
+        s.radiance *= saturate(dot(newDir , normalize(s.position - nP)));
+        s.nextDir = newDir;
+        return all(isfinite(s.radiance));
+    }
+
+    float spatialRadius(const float viewDist)
+    {
+#if MOX_RESTIR_DISTANCE_RADIUS == 1
+        return min(MOX_RESTIR_DISTANCE_BASE_RADIUS * (1.0f + log(max(viewDist , 1.0f))) , MOX_RESTIR_DISTANCE_MAX_RADIUS);
+#else
+        return MOX_RESTIR_RADIUS;
+#endif
+    }
+
+    bool checkNeighbour(const GeneralObjectInfo main , const GeneralObjectInfo neighbour , const float4 neighbourPosition)
+    {
+        if(neighbourPosition.w == 0.0f) return false;
+        const float viewDist = length(main.P - generalBuffer.playerPosition);
+#if MOX_RESTIR_DISTANCE_RADIUS == 1
+        const float farT = saturate((viewDist - 5.0f) / 45.0f);
+        if(dot(neighbour.N , main.N) < lerp(0.8f , 0.6f , farT)) return false;
+        const float tolerance = max(0.1f , lerp(0.03f , 0.08f , farT) * viewDist);
+#else
+        if(dot(neighbour.N , main.N) < 0.8f) return false;
+        const float tolerance = max(0.1f , 0.03f * viewDist);
+#endif
+        return abs(dot(main.P - neighbour.P , neighbour.N)) <= tolerance;
+    }
+
+    void processSpatial(inout uint seed , inout ReservoirPT a , GeneralObjectInfo main , const uint2 prevPixel)
+    {
+        // like in ReSTIR GI : for the diffuse lobe only ( a reflection of a neighbour would blur ours )
+        if(isSpecularMode(main.roughness , main.metallic)) return;
+
+        const uint2 iSize = indirectSize();
+
+        ReservoirPT start = a;
+        start.weightSum = targetFunction(start , main);
+
+        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition));
+
+        [unroll] for(uint i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+        {
+            const uint id = uint(rand(seed) * 100.0f);
+            float2 offset = PoissonDisk[id] * radius;
+            const float angle = rand(seed) * 2 * PI;
+            const float2 rot = float2(cos(angle) , sin(angle));
+            offset = float2(offset.x * rot.x - offset.y * rot.y , offset.x * rot.y + offset.y * rot.x);
+            const int2 delta = int2(round(offset));
+            if(all(delta == 0)) continue;   // the pixel itself is the temporal candidate
+            const int2 pixel = delta + int2(prevPixel);
+
+            if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
+
+            ReservoirPT neighbour = prevReSTIRPTBuffer[bufferIndex(pixel , iSize.x , iSize.y)];
+            if(neighbour.M == 0u) continue;
+            neighbour.M = min(neighbour.M , MOX_RESTIR_SPATIAL_M_CAP);
+            const uint2 directPixel = prevDirectPixelOf(pixel);
+
+            if(pixelCheck[directPixel] != COLOR_PIXEL) continue;
+
+            const GeneralObjectInfo prev = readPrevBuffer(main , directPixel);
+            if(!checkNeighbour(main , prev , prevPositionImage[directPixel])) continue;
+
+            float jacobian;
+            if(!shiftSample(neighbour , prev.P , main.P , jacobian)) continue;
+
+            const float w_p = targetFunction(neighbour , main) * jacobian;
+            start.update2(neighbour , w_p , 1.0f , rand(seed));
+        }
+
+        a = start;
+    }
+
+    static const float MOTION_TOLERANCE = 8.0f;
+
+    ReservoirPT temporalReuse(inout uint seed , ReservoirPT current , const uint2 prevIndirectCoord , const uint2 prevDirectCoord , GeneralObjectInfo info , const float motionW)
     {
         const uint2 iSize = indirectSize();
         ReservoirPT p = prevReSTIRPTBuffer[bufferIndex(prevIndirectCoord , iSize.x , iSize.y)];
+        if(p.M == 0u) return current;
 
-        if(p.M == 0u || p.normal.w == MOX_RESTIR_PT_NON_HIT_COMMITTED) return c;
-        if(!(p.W > 0.0f) || isinf(p.W) || any(isnan(p.radiance)) || any(isinf(p.radiance))) return c;
+        const uint M_CAP = 10u;
+        p.M = min(p.M , M_CAP * max(current.M , 1u));
 
-        p.M = min(p.M , PT_COMBINE_M_CAP * max(c.M , 1u));
+        float jacobian;
+        if(!shiftSample(p , prevPositionImage[prevDirectCoord].xyz , info.P , jacobian)) return current;
 
+        const float w_c = targetFunction(current , info);
+        const float w_p = targetFunction(p , info) * jacobian;
 
         ReservoirPT r = (ReservoirPT)0;
-        {
-            const float p_hat = targetFunction(c , info);
-            r.update(c , p_hat * c.W * float(c.M) , c.M , rand(seed));
-        }
-        {
-            // x2 stays , it is seen from our x1 now : W of the old sample gets the jacobian of this move ( x1 of the old pixel is the position of the last frame )
-            p.W *= shiftJacobian(p.position , p.normal.xyz , prevPositionImage[prevDirectCoord].xyz , info.P);
-            p.nextDir = shiftedDirection(p , info.P);
-            const float p_hat = targetFunction(p , info);
-            r.update(p , p_hat * p.W * float(p.M) , p.M , rand(seed));
-        }
+        r.update2(current , w_c , 1.0f , rand(seed));
+        r.update2(p , w_p , 0.5f , rand(seed));
 
-        const float p_hat_chosen = targetFunction(r , info);
-        r.W = (p_hat_chosen > 1e-30f && r.M > 0u) ? r.weightSum / (float(r.M) * p_hat_chosen) : 0.0f;
+        if(!all(isfinite(r.radiance))) return current;
         return r;
-    }
-    // the version with the ray of visibility and the jacobian ( combineWithJacobian )
-    ReservoirPT temporalReuseJacobian(ReservoirPT c , GeneralObjectInfo info, uint2 prevIndirectCoord , uint2 prevDirectCoord , inout uint seed)
-    {
-        const uint2 iSize = indirectSize();
-        ReservoirPT p = prevReSTIRPTBuffer[bufferIndex(prevIndirectCoord , iSize.x , iSize.y)];
-
-        // now we want to find out if the prev reservoir is even suitable
-        // we will check it simply to throwing our ray to it
-        if(p.normal.w == MOX_RESTIR_PT_NON_HIT_COMMITTED) return c; // if the prev reservoir doesnt have a radiance , we wont check it 
-        // now we get the direction we will check
-        if(p.M == 0) return c;
-        float3 direction = p.position - info.P;
-        const float epsilon = 0.02f;
-        const float d = length(direction) - epsilon;
-        direction = normalize(direction);
-        // the sample is behind the surface : it is not seen from this pixel , the ray is not needed ( the reservoir is not suitable )
-        if(dot(info.N , direction) <= 0.0f) return c;
-
-        const float shadow = calculateShadows(offsetRay(info.P, info.N, generalBuffer.playerPosition) , direction , d);
-        
-        if(shadow != 1.0f) return c; // since we dont want to check reservoir that is not suitable for us 
-        const float3 pP = prevPositionImage[prevDirectCoord].xyz;
-        return combineWithJacobian(c , p ,info , pP , seed , prevDirectCoord);
     }
 }
 
@@ -550,8 +530,9 @@ void main()
 
         [branch] if(features.PT)
         {
-            // a candidate , then the reuse of the sample of the last frame
+            // a candidate , then spatial and temporal reuse of the samples of the last frame
             pt = ReSTIRPT::generateCandidate(info , seed);
+            bool spatialDone = false;
 
             const float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
             if(clipPos.w > 0.0f)
@@ -566,15 +547,35 @@ void main()
                     const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
                     if(checkDisocclusion(directPixel , prevDirect))
                     {
-                        pt = ReSTIRPT::temporalReuseJacobian(pt , info , prevIndirect , prevDirect , seed);
+                        // the motion on the screen in pixels of the G buffer
+                        const float2 dSize = float2(directSize());
+                        const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
+                        const float motionW = smoothstep(0.0f , ReSTIRPT::MOTION_TOLERANCE , length((prevUV - currentUV) * dSize));
+                        ReSTIRPT::processSpatial(seed , pt , info , prevIndirect);
+                        pt = ReSTIRPT::temporalReuse(seed , pt , prevIndirect , prevDirect , info , motionW);
+                        spatialDone = true;
                     }
                 }
             }
+            if(!spatialDone) ReSTIRPT::processSpatial(seed , pt , info , indirectPixel);
 
+            // radiance is the accumulated incoming light ( update2 ) , W is not used
+            if(pt.M > 0u && dot(info.N , pt.nextDir) > 0.0f)
+            {
+                if(isSpecularMode(info.roughness , info.metallic))
+                {
+                    const float3 F0 = lerp(float3(0.04f , 0.04f , 0.04f) , info.albedo , info.metallic);
+                    const float3 F = F_fresnel(F0 , max(dot(info.N , info.V) , 0.0001f));
+                    totalIndirect = pt.radiance * F * calcMultiScatterFactor(F0 , info.roughness);
+                }
+                else
+                {
+                    totalIndirect = pt.radiance * info.albedo * (1.0f - info.metallic);
+                }
+            }
             if(pt.M > 0u)
             {
-                totalIndirect = pt.radiance * pt.W * evalDiffuse(info.albedo , info.N , pt.nextDir , info.metallic);
-                dHit = pt.hD;
+                dHit = (pt.normal.w == MOX_RESTIR_PT_HIT_COMMITTED) ? length(pt.position - info.P) : pt.hD;
             }
         }
     }
@@ -583,8 +584,7 @@ void main()
     indirectImage[indirectPixel] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[indirectPixel] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRPTBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = pt;
-
-    // the result of ReSTIR PT goes into the cache of SHaRC ( the same radiance as indirectImage , without the albedo )
+    ReSTIRGIBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = (ReservoirGI)0;
     if(pixelCheck[directPixel] == COLOR_PIXEL && pt.M > 0u && dHit > 0.0f && !isSpecularMode(info.roughness , info.metallic))
     {
         Sharc::RecordData record;

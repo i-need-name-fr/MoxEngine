@@ -90,6 +90,62 @@ Coop64 construct64(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , f
 [[vk::ext_capability(5394)]]
 [[vk::ext_extension("SPV_NV_cooperative_vector")]]
 [[vk::ext_instruction(80)]]
+Coop<416> construct416(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , float16_t a4 , float16_t a5 , float16_t a6 , float16_t a7 ,
+                      float16_t a8 , float16_t a9 , float16_t a10 , float16_t a11 , float16_t a12 , float16_t a13 , float16_t a14 , float16_t a15 ,
+                      float16_t a16 , float16_t a17 , float16_t a18 , float16_t a19 , float16_t a20 , float16_t a21 , float16_t a22 , float16_t a23 ,
+                      float16_t a24 , float16_t a25 , float16_t a26 , float16_t a27 , float16_t a28 , float16_t a29 , float16_t a30 , float16_t a31 ,
+                      float16_t a32 , float16_t a33 , float16_t a34 , float16_t a35 , float16_t a36 , float16_t a37 , float16_t a38 , float16_t a39 ,
+                      float16_t a40 , float16_t a41 , float16_t a42 , float16_t a43 , float16_t a44 , float16_t a45 , float16_t a46 , float16_t a47 ,
+                      float16_t a48 , float16_t a49 , float16_t a50 , float16_t a51 , float16_t a52 , float16_t a53 , float16_t a54 , float16_t a55 ,
+                      float16_t a56 , float16_t a57 , float16_t a58 , float16_t a59 , float16_t a60 , float16_t a61 , float16_t a62 , float16_t a63 ,
+                      float16_t a64 , float16_t a65 , float16_t a66 , float16_t a67 , float16_t a68 , float16_t a69 , float16_t a70 , float16_t a71 ,
+                      float16_t a72 , float16_t a73 , float16_t a74 , float16_t a75 , float16_t a76 , float16_t a77 , float16_t a78 , float16_t a79 ,
+                      float16_t a80 , float16_t a81 , float16_t a82 , float16_t a83 , float16_t a84 , float16_t a85 , float16_t a86 , float16_t a87 ,
+                      float16_t a88 , float16_t a89 , float16_t a90 , float16_t a91 , float16_t a92 , float16_t a93 , float16_t a94 , float16_t a95 ,
+                      float16_t a96 , float16_t a97 , float16_t a98 , float16_t a99 , float16_t a100 , float16_t a101 , float16_t a102 , float16_t a103 ,
+                      float16_t a104 , float16_t a105 , float16_t a106 , float16_t a107 , float16_t a108 , float16_t a109 , float16_t a110 , float16_t a111 ,
+                      float16_t a112 , float16_t a113 , float16_t a114 , float16_t a115 , float16_t a116 , float16_t a117 , float16_t a118 , float16_t a119 ,
+                      float16_t a120 , float16_t a121 , float16_t a122 , float16_t a123 , float16_t a124 , float16_t a125 , float16_t a126 , float16_t a127 ,
+                      float16_t a128 , float16_t a129 , float16_t a130 , float16_t a131 , float16_t a132 , float16_t a133 , float16_t a134 , float16_t a135 ,
+                      float16_t a136 , float16_t a137 , float16_t a138 , float16_t a139 , float16_t a140 , float16_t a141 , float16_t a142 , float16_t a143 ,
+                      float16_t a144 , float16_t a145 , float16_t a146 , float16_t a147 , float16_t a148 , float16_t a149 , float16_t a150 , float16_t a151 ,
+                      float16_t a152 , float16_t a153 , float16_t a154 , float16_t a155 , float16_t a156 , float16_t a157 , float16_t a158 , float16_t a159 ,
+                      float16_t a160 , float16_t a161 , float16_t a162 , float16_t a163 , float16_t a164 , float16_t a165 , float16_t a166 , float16_t a167 ,
+                      float16_t a168 , float16_t a169 , float16_t a170 , float16_t a171 , float16_t a172 , float16_t a173 , float16_t a174 , float16_t a175 ,
+                      float16_t a176 , float16_t a177 , float16_t a178 , float16_t a179 , float16_t a180 , float16_t a181 , float16_t a182 , float16_t a183 ,
+                      float16_t a184 , float16_t a185 , float16_t a186 , float16_t a187 , float16_t a188 , float16_t a189 , float16_t a190 , float16_t a191 ,
+                      float16_t a192 , float16_t a193 , float16_t a194 , float16_t a195 , float16_t a196 , float16_t a197 , float16_t a198 , float16_t a199 ,
+                      float16_t a200 , float16_t a201 , float16_t a202 , float16_t a203 , float16_t a204 , float16_t a205 , float16_t a206 , float16_t a207 ,
+                      float16_t a208 , float16_t a209 , float16_t a210 , float16_t a211 , float16_t a212 , float16_t a213 , float16_t a214 , float16_t a215 ,
+                      float16_t a216 , float16_t a217 , float16_t a218 , float16_t a219 , float16_t a220 , float16_t a221 , float16_t a222 , float16_t a223 ,
+                      float16_t a224 , float16_t a225 , float16_t a226 , float16_t a227 , float16_t a228 , float16_t a229 , float16_t a230 , float16_t a231 ,
+                      float16_t a232 , float16_t a233 , float16_t a234 , float16_t a235 , float16_t a236 , float16_t a237 , float16_t a238 , float16_t a239 ,
+                      float16_t a240 , float16_t a241 , float16_t a242 , float16_t a243 , float16_t a244 , float16_t a245 , float16_t a246 , float16_t a247 ,
+                      float16_t a248 , float16_t a249 , float16_t a250 , float16_t a251 , float16_t a252 , float16_t a253 , float16_t a254 , float16_t a255 ,
+                      float16_t a256 , float16_t a257 , float16_t a258 , float16_t a259 , float16_t a260 , float16_t a261 , float16_t a262 , float16_t a263 ,
+                      float16_t a264 , float16_t a265 , float16_t a266 , float16_t a267 , float16_t a268 , float16_t a269 , float16_t a270 , float16_t a271 ,
+                      float16_t a272 , float16_t a273 , float16_t a274 , float16_t a275 , float16_t a276 , float16_t a277 , float16_t a278 , float16_t a279 ,
+                      float16_t a280 , float16_t a281 , float16_t a282 , float16_t a283 , float16_t a284 , float16_t a285 , float16_t a286 , float16_t a287 ,
+                      float16_t a288 , float16_t a289 , float16_t a290 , float16_t a291 , float16_t a292 , float16_t a293 , float16_t a294 , float16_t a295 ,
+                      float16_t a296 , float16_t a297 , float16_t a298 , float16_t a299 , float16_t a300 , float16_t a301 , float16_t a302 , float16_t a303 ,
+                      float16_t a304 , float16_t a305 , float16_t a306 , float16_t a307 , float16_t a308 , float16_t a309 , float16_t a310 , float16_t a311 ,
+                      float16_t a312 , float16_t a313 , float16_t a314 , float16_t a315 , float16_t a316 , float16_t a317 , float16_t a318 , float16_t a319 ,
+                      float16_t a320 , float16_t a321 , float16_t a322 , float16_t a323 , float16_t a324 , float16_t a325 , float16_t a326 , float16_t a327 ,
+                      float16_t a328 , float16_t a329 , float16_t a330 , float16_t a331 , float16_t a332 , float16_t a333 , float16_t a334 , float16_t a335 ,
+                      float16_t a336 , float16_t a337 , float16_t a338 , float16_t a339 , float16_t a340 , float16_t a341 , float16_t a342 , float16_t a343 ,
+                      float16_t a344 , float16_t a345 , float16_t a346 , float16_t a347 , float16_t a348 , float16_t a349 , float16_t a350 , float16_t a351 ,
+                      float16_t a352 , float16_t a353 , float16_t a354 , float16_t a355 , float16_t a356 , float16_t a357 , float16_t a358 , float16_t a359 ,
+                      float16_t a360 , float16_t a361 , float16_t a362 , float16_t a363 , float16_t a364 , float16_t a365 , float16_t a366 , float16_t a367 ,
+                      float16_t a368 , float16_t a369 , float16_t a370 , float16_t a371 , float16_t a372 , float16_t a373 , float16_t a374 , float16_t a375 ,
+                      float16_t a376 , float16_t a377 , float16_t a378 , float16_t a379 , float16_t a380 , float16_t a381 , float16_t a382 , float16_t a383 ,
+                      float16_t a384 , float16_t a385 , float16_t a386 , float16_t a387 , float16_t a388 , float16_t a389 , float16_t a390 , float16_t a391 ,
+                      float16_t a392 , float16_t a393 , float16_t a394 , float16_t a395 , float16_t a396 , float16_t a397 , float16_t a398 , float16_t a399 ,
+                      float16_t a400 , float16_t a401 , float16_t a402 , float16_t a403 , float16_t a404 , float16_t a405 , float16_t a406 , float16_t a407 ,
+                      float16_t a408 , float16_t a409 , float16_t a410 , float16_t a411 , float16_t a412 , float16_t a413 , float16_t a414 , float16_t a415);
+
+[[vk::ext_capability(5394)]]
+[[vk::ext_extension("SPV_NV_cooperative_vector")]]
+[[vk::ext_instruction(80)]]
 Coop128 construct128(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , float16_t a4 , float16_t a5 , float16_t a6 , float16_t a7 , float16_t a8 , float16_t a9 , float16_t a10 , float16_t a11 , float16_t a12 , float16_t a13 , float16_t a14 , float16_t a15 , float16_t a16 , float16_t a17 , float16_t a18 , float16_t a19 , float16_t a20 , float16_t a21 , float16_t a22 , float16_t a23 , float16_t a24 , float16_t a25 , float16_t a26 , float16_t a27 , float16_t a28 , float16_t a29 , float16_t a30 , float16_t a31 , float16_t a32 , float16_t a33 , float16_t a34 , float16_t a35 , float16_t a36 , float16_t a37 , float16_t a38 , float16_t a39 , float16_t a40 , float16_t a41 , float16_t a42 , float16_t a43 , float16_t a44 , float16_t a45 , float16_t a46 , float16_t a47 , float16_t a48 , float16_t a49 , float16_t a50 , float16_t a51 , float16_t a52 , float16_t a53 , float16_t a54 , float16_t a55 , float16_t a56 , float16_t a57 , float16_t a58 , float16_t a59 , float16_t a60 , float16_t a61 , float16_t a62 , float16_t a63 , float16_t a64 , float16_t a65 , float16_t a66 , float16_t a67 , float16_t a68 , float16_t a69 , float16_t a70 , float16_t a71 , float16_t a72 , float16_t a73 , float16_t a74 , float16_t a75 , float16_t a76 , float16_t a77 , float16_t a78 , float16_t a79 , float16_t a80 , float16_t a81 , float16_t a82 , float16_t a83 , float16_t a84 , float16_t a85 , float16_t a86 , float16_t a87 , float16_t a88 , float16_t a89 , float16_t a90 , float16_t a91 , float16_t a92 , float16_t a93 , float16_t a94 , float16_t a95 , float16_t a96 , float16_t a97 , float16_t a98 , float16_t a99 , float16_t a100 , float16_t a101 , float16_t a102 , float16_t a103 , float16_t a104 , float16_t a105 , float16_t a106 , float16_t a107 , float16_t a108 , float16_t a109 , float16_t a110 , float16_t a111 , float16_t a112 , float16_t a113 , float16_t a114 , float16_t a115 , float16_t a116 , float16_t a117 , float16_t a118 , float16_t a119 , float16_t a120 , float16_t a121 , float16_t a122 , float16_t a123 , float16_t a124 , float16_t a125 , float16_t a126 , float16_t a127);
 
 [[vk::ext_capability(5394)]]
@@ -260,6 +316,11 @@ Coop16 splat16(const float16_t v)
     return construct16(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
 }
 
+Coop32 splat32(const float16_t v)
+{
+    return construct32(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
+}
+
 Coop64 splat64(const float16_t v)
 {
     return construct64(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
@@ -286,6 +347,11 @@ Coop48 splat48(const float16_t v)
 }
 
 static const float16_t FP16_SAFE_LIMIT = float16_t(30000.0f);
+
+Coop32 clampFinite(Coop32 z)
+{
+    return clamp<Coop32>(z , splat32(-FP16_SAFE_LIMIT) , splat32(FP16_SAFE_LIMIT));
+}
 
 Coop64 clampFinite(Coop64 z)
 {

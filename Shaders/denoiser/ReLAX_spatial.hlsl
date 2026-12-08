@@ -81,7 +81,7 @@ void main(uint3 id : SV_DispatchThreadID){
     float weight= 1.0f;
 
     [unroll]
-    for(uint i = 0 ; i < 32 ; i++){
+    for(uint i = 0 ; i < 16 ; i++){
         uint seed = id.x * 3942u  + id.y * 32849u + 239u * i;
         const uint random = randomNumberIn(seed , 16);
         float2 offset = PoissonDisk[random] * radius;
