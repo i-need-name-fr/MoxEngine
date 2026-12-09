@@ -411,7 +411,7 @@ struct VSM_params{
 #endif
 };
 
-#define MOX_RESTIR_TRUSTED_HISTORY 8
+#define MOX_RESTIR_TRUSTED_HISTORY 16
 #define MOX_RESTIR_MAX_M 32u
 #ifndef MOX_RSP_MIN_HISTORY
 #define MOX_RSP_MIN_HISTORY 0.04f
@@ -882,6 +882,7 @@ struct GeneralFeatures{
     // the dust : the volume of Volumentric is made as DUST ( no fog : only the light of the sun and the lamps in the air , added to the picture ) . it replaces the fog while it is on
     uint32_t dustMode;
     uint32_t RSP;
+    uint32_t RSPPT;
     uint32_t useSHaRCCache;
     uint32_t CSM;
 #else
@@ -937,6 +938,7 @@ struct GeneralFeatures{
     float highCount;
     uint dustMode;
     uint32_t RSP;
+    uint32_t RSPPT;
     uint32_t useSHaRCCache;
     uint32_t CSM;
 #endif

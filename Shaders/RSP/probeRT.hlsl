@@ -776,6 +776,109 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
     return result;
 }
 
+struct PTHit
+{
+    float3 accumulatedColor;
+    float3 throughput;
+};
+
+void computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x1Pos , inout PTHit load){
+    if(!info.didHit){
+        return;
+    }
+    uint lightCount , lightIndices[lg::MAX_LIGHT_PER_CELL];
+    findLightIndices(info.worldPos , lightIndices , lightCount);
+
+    GeneralObjectInfo data = (GeneralObjectInfo)0;
+    data.albedo = info.albedo;
+    data.metallic = info.metallic;
+    data.roughness = info.roughness;
+    data.N = info.normal;
+    data.P = info.worldPos;
+    
+    const float3 saveAlbedo = max(info.albedo , 1e-20);
+
+    if(lightCount){
+        const uint id = (uint)(rand(seed) * lightCount);
+        lg::LightSource light = lightBuffer[lightIndices[id]];
+        if(light.type == MOX_AREA_LIGHT_TYPE_DISK)
+        {
+            float3 U , V;
+            diskBasis(light.direction , U , V);
+            const float A = PI * light.sourceRadius * light.sourceRadius;
+            const float pdf_A = 1.0f / max(A , 1e-3f);
+
+            const float x1 = rand(seed);
+            const float x2 = rand(seed);
+            const float r = sqrt(x1) * light.sourceRadius;
+            const float phi = 2.0f * PI * x2;
+            const float3 lightPos = light.position + r * cos(phi) * U + r * sin(phi) * V;
+            float3 L = lightPos - data.P;
+            const float d = length(L);
+            const float epsilon = 1e-3f;
+            L = normalize(L);
+            float3 diffuse, specular;
+            computeLight(data ,L , diffuse , specular );
+            const float NdotL = saturate(dot(data.N , L));  
+            const float DdotL = saturate(dot(-L , light.direction));
+            float shadow = (NdotL > 0.0f ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , d - epsilon) : 0.0f);
+            float window = calculateLightWindow(light , d);
+            
+            diffuse /= saveAlbedo;
+
+            load.accumulatedColor += diffuse * light.diffuse * shadow * window * NdotL * DdotL * lightCount / max(pdf_A * d * d , 0.0001f) * load.throughput;
+        }
+        else
+        {
+            float3 diffuse, specular;
+
+            const float3 V = normalize(x1Pos - info.worldPos);
+            data.V = V;
+            float3 L = light.position - data.P;
+            L = normalize(L);
+            float3 lightPos = light.position;
+            float3 realL = lightPos - info.worldPos;
+            const float dist = length(realL);
+            realL = normalize(realL);
+            
+            computeLight(data ,realL , diffuse , specular );
+
+            const float NdotL = saturate(dot(data.N , realL));  
+            float shadow = (NdotL > 0.0f ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , dist) : 0.0f);
+            float window = lightAttenuation(light, dist);
+            diffuse /= saveAlbedo;
+            load.accumulatedColor += NdotL * light.diffuse * (diffuse) * shadow  * window * lightCount * load.throughput;
+        }
+    }
+
+    const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
+    [branch] if(sunBuffer.intensity > 0.0f){
+        float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
+        const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
+        float sunShadow = 0.0f;
+        float sunAffect = 0.0f;
+        const float NdotL =  clamp(dot(data.N , L),  0.0f , 1.0f);
+        if(NdotL > 0.0f){
+            float rawShadow;
+            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+            sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
+        }
+        computeLight(data , L , sunDiffuse , sunSpecular);
+        sunDiffuse /= saveAlbedo;
+        load.accumulatedColor += (sunDiffuse) * NdotL * sunBuffer.diffuse  * sunShadow * sunAffect * load.throughput;
+    }
+
+    // if(skyVisibility > 0.0f){
+    //     const float3 skyV = normalize(x1Pos - data.P);
+    //     const float3 skyF0 = lerp(float3(0.04f , 0.04f , 0.04f) , data.albedo , data.metallic);
+    //     const float skyNdotV = max(dot(data.N , skyV) , 0.0001f);
+    //     const float3 skyF = F_fresnel(skyF0 , skyNdotV);
+    //     const float3 skyKD = (1.0f - skyF) * (1.0f - data.metallic);
+    //     load.accumulatedColor += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo * load.throughput;
+    // }
+
+}
+
 struct GIHit
 {
     float3 radiance;
@@ -783,6 +886,8 @@ struct GIHit
     bool didhit;
     float distance;
 };
+
+
 
 GIHit GITraceRay(const float3 P , const float3 N , const float3 direction , inout uint seed)
 {
@@ -824,6 +929,128 @@ GIHit GITraceRay(const float3 P , const float3 N , const float3 direction , inou
     GIHit info;
     info.direction = nextDir;
     info.radiance = radiance;
+    info.distance = length(hitData.worldPos - P);
+    info.didhit = true;
+    return info;
+}
+
+float3 pathTail(const HitRayPayLoad hit , inout uint seed)
+{
+    [branch] if(features.NRC)
+    {
+        return AI::NRC::askNRC(hit.worldPos , hit.normal) * (1.0f - hit.metallic);
+    }
+    else [branch] if(features.useSHaRCCache)
+    {
+        return Sharc::askSHaRC(hit.worldPos , hit.normal , hit.metallic);
+    }
+
+    float pdf;
+    float3 L;
+    sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , hit.normal , L , pdf);
+    float distance;
+    const float3 Li = RSP::askPrevRSP(L , hit.worldPos , hit.normal , distance);
+    return Li * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , hit.normal , L , hit.metallic) / max(pdf , 1e-4f);
+}
+
+GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , inout uint seed)
+{
+    const float cosA = 1.0f - 2.0f / (float(MOX_RSP_PROBE_BUILD_SIZE) * float(MOX_RSP_PROBE_BUILD_SIZE));
+    const float sinA = sqrt(saturate(1.0f - cosA * cosA));
+    const float3 nextDir = coneSamplingVector(seed , direction , 1.0f , sinA);
+
+    RayDesc ray;
+    ray.Origin = offsetRay(P , N , generalBuffer.playerPosition);
+    ray.Direction = nextDir;
+    ray.TMax = 200.0f;
+    ray.TMin = 0.01f;
+
+    HitRayPayLoad hitData;
+    bool hasTail = true; // will be used for NRC , prev RSP or SHaRC
+
+    PTHit load;
+    load.accumulatedColor = 0.0f;
+    load.throughput = 1.0f;
+
+    float3 prevX1 = P;
+    HitRayPayLoad tailHit = (HitRayPayLoad)0;
+
+    [unroll] for(uint32_t i = 0 ; i < MAX_PT_RAY_CAST ; i++)
+    {
+
+        RayQuery<RAY_FLAG_NONE> query;
+        query.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
+        while(query.Proceed())
+        {
+            if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
+            {
+                if(checkTransHit(query.CandidateTriangleBarycentrics() , query.CandidatePrimitiveIndex() , query.CandidateInstanceID()))
+                {
+                    query.CommitNonOpaqueTriangleHit();
+                }
+            }
+        }
+
+        const HitRayPayLoad hit = readGIHit(query);
+
+        if(i == 0)
+        {
+            hitData = hit;
+        }
+
+        if(hit.didHit)
+        {
+            if(i > 0) load.throughput *= hit.albedo;
+            computeDiffuseLightAt(hit , seed , prevX1 , load);
+            tailHit = hit;
+            if(i + 1 == MAX_PT_RAY_CAST) break; 
+
+            float3 L; float pdf;
+            sampleDiffuseDirection(float2(randNoise() , randNoise()) , hit.normal , L , pdf);
+            if(pdf <= 0.0f) break; 
+            const float3 fcos = evalDiffuse(float3(1.0f , 1.0f , 1.0f) , hit.normal , L , hit.metallic);
+
+            load.throughput *= (fcos / pdf);
+            const float3 carried = load.throughput * hitData.albedo;
+            const float chance = clamp(max(carried.x , max(carried.y , carried.z)) , 0.05f , 0.95f);
+            if(chance < rand(seed))
+            {
+                hasTail = false; 
+                break;
+            }
+            load.throughput /= chance;
+
+            prevX1 = hit.worldPos;
+            ray.Direction = L;
+            ray.Origin = offsetRay(hit.worldPos , hit.normal , generalBuffer.playerPosition);;
+        }
+        else
+        {
+            const float3 color = IBL.SampleLevel(txSampler , ray.Direction , 0).xyz * sunBuffer.intensity;
+            load.accumulatedColor += color * load.throughput;
+            hasTail = false;
+            break;
+        }
+    }
+
+    if(!hitData.didHit)
+    {
+        GIHit info;
+        info.direction = nextDir;
+        info.radiance = hitData.albedo;
+        info.distance = 10000.0f;
+        info.didhit = false;
+        return info;
+    }
+
+    if(hasTail)
+    {
+        load.accumulatedColor += load.throughput * pathTail(tailHit , seed);
+    }
+
+    GIHit info;
+    info.direction = nextDir;
+    info.radiance = load.accumulatedColor * hitData.albedo;
     info.distance = length(hitData.worldPos - P);
     info.didhit = true;
     return info;
@@ -886,7 +1113,17 @@ void main(uint3 id : SV_DispatchThreadID)
     for(uint32_t i  = 0 ; i < MOX_RSP_RAY_CAST_REQUIRED ; i++)
     {
         uint seed = initSeed(id.xy , generalBuffer.frameIndex) + i * 93458u;
-        GIHit info = GITraceRay(probe.position , probe.normal , dir , seed);
+        GIHit info;
+
+        [branch] if(features.RSPPT)
+        {
+            info = GITraceRayPT(probe.position , probe.normal , dir , seed);
+        }
+        else
+        {
+            info = GITraceRay(probe.position , probe.normal , dir , seed);
+        }
+
         const float normalW = saturate(dot(probe.normal , info.direction));
         const float dirW = saturate(dot(dir , info.direction));
         const float w = dirW * normalW;

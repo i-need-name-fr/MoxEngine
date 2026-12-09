@@ -929,7 +929,7 @@ namespace mox
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get() , rspUpdate.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
@@ -1089,6 +1089,7 @@ namespace mox
             featureSettings.NKPDTrain = false;
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = false;
+            featureSettings.RSPPT = false;
             featureSettings.CSM = false;
             featureSettings.useSHaRCCache = false;
 
@@ -1581,16 +1582,23 @@ namespace mox
                 }
             }
 
-            if(!info.PT)
+            gui::Separator();
             {
-                gui::Separator();
+                if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
                 {
-                    if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
-                    {
-                        info.RSP = !info.RSP;
-                        info.SHaRC = false;
-                        info.ReSTIRGI = false;
-                    }
+                    info.RSP = !info.RSP;
+                    info.SHaRC = false;
+                    info.ReSTIRGI = false;
+                    info.RSPPT = info.PT ? true : info.RSPPT;
+                }
+            }
+
+            gui::Separator();
+            if(info.RSP)
+            {
+                if(gui::Button(info.RSPPT ? "RSPPT ON" : "RSPPT OFF"))
+                {
+                    info.RSPPT = !info.RSPPT;
                 }
             }
 

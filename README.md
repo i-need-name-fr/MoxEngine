@@ -34,7 +34,7 @@ This engine by that time contains such features as :
 12. IBL ( diffuse irradiance of the sky )
 13. JDU - Joint Denoiser Upscaler , a small MLP on Cooperative Vector that denoises and upscales the indirect light
 14. ReSTIR Surface Scattering ( subsurface scattering with reservoirs )
-15. RSP - Reservoir Screen Probes , own idea of Global Illumination ( Ray Tracing only )
+15. RSP - Reservoir Screen Probes , own idea of Global Illumination ( Ray Tracing and Path Tracing ) , the cleanest indirect light of the engine at **35 - 50 FPS** ( without Frame Generation )
 16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
 17. GPU timers for every pass
 18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
@@ -50,7 +50,7 @@ Which is Responsible for denoising a little the output result by making it stabl
 2. NRC
 3. ReSTIR PT
 4. Reservoir Radiance Caching ( the idea based on SHaRC )
-5. RSP ( Reservoir Screen Probes , own idea , Ray Tracing only )
+5. RSP and RSP PT ( Reservoir Screen Probes , own idea , Ray Tracing and Path Tracing )
 
 ## Workthough all these features
 
@@ -270,6 +270,30 @@ The second place ( before the update )
 <p>
   <img src="docs/images/indirect_rt_rsp_nrc_2.webp" width="49%">
 </p>
+
+### 4. Path Tracing : RSP PT + ReSTIR PT vs PT + ReSTIR PT
+
+**RSP PT** is now the cleanest picture and it is much cheaper : **40 - 47 FPS** against **33 - 37 FPS** of the plain Path Tracing
+
+> All the FPS numbers here are **without Frame Generation**
+
+**RSP PT + ReSTIR PT** on the left , **PT + ReSTIR PT** on the right
+
+The first place ( 47 FPS vs 37 FPS on these shots )
+
+<p>
+  <img src="docs/images/indirect_pt_rsppt_1.webp" width="49%">
+  <img src="docs/images/indirect_pt_restirpt_1.webp" width="49%">
+</p>
+
+The second place ( 40 FPS vs 33 FPS on these shots )
+
+<p>
+  <img src="docs/images/indirect_pt_rsppt_2.webp" width="49%">
+  <img src="docs/images/indirect_pt_restirpt_2.webp" width="49%">
+</p>
+
+> RSP works at **35 - 50 FPS** both in Ray Tracing and in Path Tracing ( RSP PT ) , without Frame Generation
 
 ### Memory of ReSTIR GI and RSP
 
@@ -522,4 +546,19 @@ After few tests , i found out that probes itself was already clean within tempor
 | 3840x2160 | 253.1 MiB | 33.6 MiB | 126.6 MiB | **160.2 MiB** | -92.9 MiB ( -37% ) |
 
 > The atlas and the probes are only about *13%* of the memory of ReSTIR GI , the main part of the cost of RSP is the reservoir of every pixel of the indirect image ( 32 bytes instead of 64 )
+
+## PATCH 09.12
+
+Added **RSP PT** , the path traced version of RSP
+1. The rays of the probes now make several bounces ( *MAX_PT_RAY_CAST* ) with russian roulette , the rest of the path ( the tail ) comes from NRC , SHaRC or RSP of the previous frame
+2. In Path Tracing the diffuse bounce of ReSTIR PT asks the probes instead of tracing a path , the mirror surfaces still trace their rays
+3. The passes of RSP are added into the graph of Path Tracing
+
+**RSP is now the cleanest indirect light of the engine** , it works at **35 - 50 FPS** in Ray Tracing and in Path Tracing ( without Frame Generation )
+> The pictures are in *COMPARISON OF THE INDIRECT LIGHT* , part 4
+> The price of it : the probes do not check the visibility for every pixel , so the small contact details can be softer than in the plain Path Tracing
+
+[FIX] the indirect light of the sun and of the disk lamps was almost lost , if there was no point light near the hit
+> the view direction of the hit was set only for the point lights , without it the Fresnel was 1 and the diffuse part was 0
+> fixed in the probes of RSP , ReSTIR GI , the reflections of Ray Tracing and SHaRC
 > The numbers are what each technique needs on its own : the engine keeps both , so the buffers of ReSTIR GI stay allocated while RSP is on

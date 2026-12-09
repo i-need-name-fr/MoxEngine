@@ -725,6 +725,7 @@ namespace ReSTIRGI{
         data.roughness = info.roughness;
         data.N = info.normal;
         data.P = info.worldPos;
+        data.V = normalize(x1Pos - info.worldPos);   // every light needs V : with V = 0 the Fresnel is 1 and the diffuse of the sun and of the disk lamps is lost
         
         const float3 saveAlbedo = max(info.albedo , 1e-20);
 

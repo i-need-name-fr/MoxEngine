@@ -24,6 +24,8 @@
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
 #define MOX_JDU_INCLUDED 9
 #include "../../include/AI/JDU/JDU.hlsl"
+#define MOX_RSP_INCLUDED 10
+#include "../../include/moxSourceCluster/RSP.hlsl"
 
 
 #define RT_SHADOW_MISS 0
@@ -285,7 +287,23 @@ namespace ReSTIRPT
         r.normal.w = MOX_RESTIR_PT_NON_HIT_COMMITTED;
 
         const bool spec = isSpecularMode(info.roughness , info.metallic);
-        if(!spec)
+
+        [branch] if(features.RSP && features.RSPPT && !spec)
+        {
+            sampleDiffuseDirection(float2(randNoise() , randNoise()) , info.N , L , pdf);
+            if(pdf <= 0.0f)
+            {
+                r.hD = 990ul;
+                return r;
+            }
+
+            float distance;
+            r.radiance = RSP::askRSP(L , info.P , info.N , distance);
+            r.hD = min(990.0f , distance);
+            r.position = info.P + L * distance;
+            r.normal.xyz = -L;
+        }
+        else [branch] if(!spec)
         {
             sampleDiffuseDirection(float2(randNoise() , randNoise()), info.N , L , pdf);
             if(pdf > 0.0f)
@@ -299,7 +317,7 @@ namespace ReSTIRPT
                 TraceRay(TLAS , RAY_FLAG_NONE , 0x01 , RT_SECONDARY_BOUNCE_HIT , 0 , RT_SECONDARY_BOUNCE_MISS , ray , bounce);
                 fcos = evalDiffuse(info.albedo, info.N , L , info.metallic);
                 r.radiance = bounce.accumulatedColor;
-                r.hD = min(990ul , bounce.hitDistance);
+                r.hD = min(990.0f , bounce.hitDistance);
                 r.normal.w = (bounce.didHit ? MOX_RESTIR_PT_HIT_COMMITTED : MOX_RESTIR_PT_NON_HIT_COMMITTED);
                 r.normal.xyz = bounce.normal.xyz;
                 r.position = bounce.hitPoint;
@@ -307,7 +325,7 @@ namespace ReSTIRPT
             else
             {
                 r.radiance = 0.0f;
-                r.hD = 990ul;
+                r.hD = 999.0f;
             }
             if(pdf <= 0.0f) return r;
         }
