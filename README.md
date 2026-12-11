@@ -407,6 +407,7 @@ To include cluster in .mox file , you have to:
 
 [EXAMPLE]
 > for **smox file**
+
 "
 export NRC
 {
@@ -416,6 +417,7 @@ export NRC
 "
 
 >> for **mox file**
+
 "
 
 import<<0>> "include/AI/NRC/NRC.smox"
