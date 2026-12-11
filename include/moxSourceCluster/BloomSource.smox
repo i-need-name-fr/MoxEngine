@@ -1,0 +1,7 @@
+export BloomSource
+{
+    UniformBuffer bloomBuffer
+    StorageImage bloomImages
+    Sampler bloomSampler
+    Texture bloomTexture
+}

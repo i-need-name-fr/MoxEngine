@@ -1,0 +1,17 @@
+export VertexHeap
+{
+    StorageBuffer vertices
+    StorageBuffer indices
+    StorageBuffer LUT_Buffer
+    StorageBuffer meshBuffer
+    StorageBuffer instanceBuffer
+    StorageBuffer instanceLayoutBuffer
+    StorageBuffer mVertices
+    StorageBuffer mIndices
+    StorageBuffer geometryBuffer
+    StorageBuffer meshlets
+    StorageBuffer boundBuffer
+    StorageBuffer indirectBuffer
+    StorageBuffer slotsBuffer
+    AccelerationStructure TLAS
+}

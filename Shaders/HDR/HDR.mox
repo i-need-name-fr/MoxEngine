@@ -1,8 +1,8 @@
 [stage:compute]
 [dispatch: 8 , 8 , 1]
-#include SceneBuffers<<0>>
-#include SceneImages<<1>>
-#include BloomSource<<2>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/SceneImages.smox"
+import<<2>> "include/moxSourceCluster/BloomSource.smox"
 
 [SceneBuffers]
 {

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../NeuralBuffer/NeuralBuffer.hpp"
-#include "../../moxSourceCluster/SourceCluster.hpp"
+#include "../../moxSourceCluster/MDLAutoCluster.hpp"
 #include "../../moxSourceCluster/IndirectExtent.hpp"
 namespace mox
 {
@@ -9,7 +9,7 @@ namespace Source
 {
 namespace AI
 {
-    class NKPD final : public SourceCluster
+    class NKPD final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -61,7 +61,7 @@ namespace AI
         inline static const std::string requestTranslateName = "__MOX_NKPD_REQUEST_TRANSLATE_TO_NAME__";
         inline static const std::string requestAnnulmentName = "__MOX_NKPD_REQUEST_ANNULMENT__";
 
-        explicit NKPD(moxContext2* context) : SourceCluster(context , Name)
+        explicit NKPD(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             const auto result = _implInit();
             if(!result.has_value())
@@ -364,76 +364,10 @@ namespace AI
 
             try
             {
-                // the layout : 0 NKPDGeneral , then 3 x 7 ( grad , weight , offset , staging grad , staging weight , ptr , param ) , the same order as NeuralBuffer::addBindings
                 {
-                    std::vector<DescriptorLayoutData> data{};
-                    data.reserve(46);
-                    data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-
-                    for(uint32_t layer = 0 ; layer < 3 ; layer++)
-                    {
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                    }
-
-                    // binding 22 : variancePool ( current ) , 23 : the previous one ( once , after the 3 layers )
-                    data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1});
-                    data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1});
-
-                    // bindings 24 .. 44 : the 3 layers of the second net ( the same 7 buffers of a layer ) , 45 : its counters
-                    for(uint32_t layer = 0 ; layer < 3 ; layer++)
-                    {
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1});
-                        data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-                    }
-                    data.push_back({VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1});
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.push_back(std::move(std::make_shared<DescriptorLayout>(info)));
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
-
-                // 2 descriptor buffers , the same as SceneImages : dbuffers[id] has variancePool[id] as the current ( 22 ) and variancePool[!id] as the previous ( 23 ) , id = frameIndex % 2
-                for(const uint32_t id : {0u , 1u})
-                {
-                    std::vector<DescriptorData2> data{};
-                    data.push_back(mox::DescriptorData2::createData(NKPDGeneral.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0));
-
-                    inputLayer->addBindings(data , 1);
-                    hiddenLayer->addBindings(data , 8);
-                    outputLayer->addBindings(data , 15);
-
-                    data.push_back(DescriptorData2::createData(variancePool[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0));
-                    data.push_back(DescriptorData2::createData(variancePool[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0));
-
-                    indirectInputLayer->addBindings(data , 24);
-                    indirectHiddenLayer->addBindings(data , 31);
-                    indirectOutputLayer->addBindings(data , 38);
-                    data.push_back(mox::DescriptorData2::createData(NKPDGeneralIndirect.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 45 , 0));
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.push_back(std::move(std::make_shared<DescriptorBuffer2>(info)));
-                }
-                containsPingPong = true;
             }
             catch(std::exception &e)
             {

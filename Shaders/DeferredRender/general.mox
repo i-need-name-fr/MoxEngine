@@ -1,5 +1,5 @@
 [stage:graphics]
 #include TextureHub<<0>>
-#include SceneBuffers<<1>>
-#include SceneImages<<2>>
-#include VertexHeap<<3>>
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/moxSourceCluster/SceneImages.smox"
+import<<3>> "include/moxObject/VertexHeap.smox"

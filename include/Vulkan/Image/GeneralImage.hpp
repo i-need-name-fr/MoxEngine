@@ -90,20 +90,17 @@ namespace Image
             return recordClean(cmd , access , stage , exact(mip , layer));
         }
 
-        // only the clear command of the whole image , the image has to be in TRANSFER_WRITE already ( translate / translateUndefined to TRANSFER_WRITE first )
         void clean(VkCommandBuffer& cmd) noexcept
         {
             clearRange(cmd , whole());
         }
 
-        // the access of the whole image ( all the accesses of the subresources together )
         virtual VkAccessFlags2 access() const noexcept
         {
             return combinedAccess();
         }
 
         [[nodiscard]] VkImage Image(const uint32_t layer = 0) const noexcept {(void)layer; return image;}
-        // the view of the layer and the mip ( Texture , Skybox and FrameTarget have the full view only , layer and mip are for MultiView )
         virtual VkImageView ViewAt(const uint32_t layer = 0 , const uint32_t mip = 0) noexcept = 0;
 
         // for Streamline ( DLSS )
@@ -215,7 +212,6 @@ namespace Image
             return barrier;
         }
 
-        // all the subresources are in this state ( after the commands that were recorded by hand , like the mip maps of a texture )
         void setState(const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) noexcept
         {
             std::fill(accesses.begin() , accesses.end() , access);

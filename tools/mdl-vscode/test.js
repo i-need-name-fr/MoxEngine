@@ -3,7 +3,7 @@
 // node test.js [folder with .mox files]
 const fs = require('fs');
 const path = require('path');
-const { validate, DEFAULT_SETS } = require('./validate');
+const { validate, validateSmox, DEFAULT_SETS } = require('./validate');
 
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) { failed++; console.log('FAIL', name, extra); } };
@@ -11,13 +11,21 @@ const check = (name, ok, extra = '') => { if (!ok) { failed++; console.log('FAIL
 // 1. every real file has to be clean
 const root = process.argv[2] || path.join(__dirname, '..', '..', 'Shaders');
 let files = 0;
+// the path of an import is counted from the project root , the same as in extension.js
+const projectRoot = path.join(__dirname, '..', '..');
+const realImports = {
+    readImport: (f) => {
+        const full = path.resolve(projectRoot, f);
+        return fs.existsSync(full) ? { found: true, text: fs.readFileSync(full, 'utf8') } : { found: false, fullPath: full };
+    },
+};
 const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
         if (e.isDirectory()) walk(p);
         else if (e.name.endsWith('.mox')) {
             files++;
-            const d = validate(fs.readFileSync(p, 'utf8'), DEFAULT_SETS);
+            const d = validate(fs.readFileSync(p, 'utf8'), DEFAULT_SETS, realImports);
             check(p, d.length === 0, JSON.stringify(d));
         }
     }
@@ -121,6 +129,58 @@ badRaw('dispatch in the set', '[stage:compute]\n#include NKPD<<0>>\n[NKPD]\n{\n 
 // the position of the error has to point into the line
 const d = validate('#include NKPD<<0>>\n[NKPD]\n{\n StorageBuffer a<<ShaderReed>>\n}\n', known)[0];
 check('position', d.line === 3 && d.start === 18 && d.end === 28, JSON.stringify(d));
+
+// .smox
+const X = (body) => `export HRC\n{\n${body}\n}\n`;
+const smoxOk = (name, text) => { const d = validateSmox(text).diags; check(name, d.length === 0, JSON.stringify(d)); };
+const smoxBad = (name, text, part) => { const d = validateSmox(text).diags; check(name, d.some(x => x.message.includes(part)), JSON.stringify(d)); };
+
+smoxOk('smox all types', X(' StorageBuffer a\n UniformBuffer b\n ConstantBuffer c\n StorageImage d<<PREV>>\n StorageImage d << CURRENT >>\n Texture e\n SampledImage f\n Sampler g\n AccelerationStructure h'));
+smoxOk('smox comments and crlf', '// hi\r\nexport A\r\n{\r\n\t// x\r\n\tSampler s\r\n}\r\n');
+smoxBad('smox no export', '{\n}\n', 'no export before');
+smoxBad('smox empty file', '', 'no export was found');
+smoxBad('smox wrong export', 'export\n{\n}\n', 'wrong export');
+smoxBad('smox two exports', 'export A\nexport B\n{\n Sampler s\n}\n', 'only one per file');
+smoxBad('smox GENERAL', 'export GENERAL\n{\n Sampler s\n}\n', 'can not be exported');
+smoxBad('smox no block', 'export A\n', 'no block');
+smoxBad('smox not closed', 'export A\n{\n Sampler s\n', 'not closed');
+smoxBad('smox outside', 'export A\n Sampler s\n', 'has to be inside');
+smoxBad('smox unknown type', X(' Foo a'), 'unknown type');
+smoxBad('smox access written', X(' StorageBuffer a<<ShaderRead>>'), 'unknown ping pong side');
+smoxBad('smox number side', X(' StorageImage a<<1>>'), 'unknown ping pong side');
+smoxBad('smox garbage', X(' StorageBuffer a b'), 'unsupported format');
+smoxBad('smox with and without', X(' StorageImage a\n StorageImage a<<PREV>>'), 'both with and without');
+smoxBad('smox sides differ', X(' StorageImage a<<PREV>>\n StorageBuffer a<<CURRENT>>'), 'different type');
+smoxBad('smox other type', X(' StorageImage a\n StorageBuffer a'), 'another type');
+smoxBad('smox twice', X(' StorageImage a\n StorageImage a'), 'does nothing');
+
+// import in a .mox
+const smoxFiles = {
+    'h.smox': X(' StorageBuffer buf\n StorageImage img<<PREV>>\n StorageImage img<<CURRENT>>\n StorageBuffer half<<CURRENT>>\n UniformBuffer ubo\n Sampler s'),
+    'broken.smox': 'export B\n{\n Foo a\n}\n',
+};
+const io = { readImport: (f) => (f in smoxFiles ? { found: true, text: smoxFiles[f] } : { found: false, hint: f === '../root.smox' ? 'root.smox' : undefined }) };
+const imp = (body) => `[stage:compute]\nimport<<9>> "h.smox"\n[HRC]\n{\n${body}\n}\n`;
+const impOk = (name, text) => { const d = validate(text, known, io); check(name, d.length === 0, JSON.stringify(d)); };
+const impBad = (name, text, part) => { const d = validate(text, known, io); check(name, d.some(x => x.message.includes(part)), JSON.stringify(d)); };
+
+impOk('import good', imp(' StorageBuffer buf<<ShaderWrite>>\n StorageImage img<<CURRENT , ShaderWrite>>\n StorageImage img<<PREV , ShaderRead>>\n ConstantBuffer ubo<<ShaderRead>>'));
+impOk('import twice', '[stage:compute]\nimport<<9>> "h.smox"\nimport <<9>>  "h.smox"\n');
+impOk('import new name is known', '[stage:compute]\nimport<<0>> "n.smox"\n'.replace('n.smox', 'h.smox'));
+impBad('import no file', '[stage:compute]\nimport<<9>> "none.smox"\n', 'does not exist');
+impBad('import hint', '[stage:compute]\nimport<<9>> "../root.smox"\n', 'write "root.smox"');
+impBad('import broken file', '[stage:compute]\nimport<<9>> "broken.smox"\n', 'line 3 : unknown type');
+impBad('import wrong line', '[stage:compute]\nimport "h.smox"\n', 'wrong import');
+impBad('import no quote', '[stage:compute]\nimport<<9>> "h.smox\n', 'wrong import');
+impBad('import index busy', '[stage:compute]\n#include NKPD<<9>>\nimport<<9>> "h.smox"\n', 'already used');
+impBad('import name busy', '[stage:compute]\n#include HRC<<3>>\nimport<<9>> "h.smox"\n', 'already included');
+impBad('import in set', '[stage:compute]\n#include NKPD<<0>>\n[NKPD]\n{\nimport<<9>> "h.smox"\n}\n', 'outside of the sets');
+impBad('import no name', imp(' StorageBuffer nope<<ShaderRead>>'), 'has no descriptor');
+impBad('import wrong type', imp(' StorageImage buf<<ShaderRead>>'), 'wrong type');
+impBad('import pp missing', imp(' StorageImage img<<ShaderRead>>'), 'needs CURRENT or PREV');
+impBad('import pp extra', imp(' StorageBuffer buf<<PREV , ShaderRead>>'), 'not a ping pong');
+impBad('import pp no side', imp(' StorageBuffer half<<PREV , ShaderRead>>'), 'no PREV side');
+impBad('sampler in mox', imp(' Sampler s<<ShaderRead>>'), 'only in a .smox');
 
 console.log(failed ? `FAILED : ${failed}` : 'all tests passed');
 process.exit(failed ? 1 : 0);

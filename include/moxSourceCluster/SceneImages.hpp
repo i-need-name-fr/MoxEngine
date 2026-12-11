@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 #include "IndirectExtent.hpp"
 #include "../Vulkan/Image/Images.hpp"
 #include "../utils/MultiScatterRoughness/MSR.hpp"
@@ -9,7 +9,7 @@ namespace mox
 {
 namespace Source
 {
-    class SceneImages final : public SourceCluster
+    class SceneImages final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -41,7 +41,7 @@ namespace Source
 
         inline static const std::string Name = "SceneImages";
 
-        explicit SceneImages(const CreateInfo& info) : SourceCluster(info.context , Name)
+        explicit SceneImages(const CreateInfo& info) : mox::MDL::MDLAutoCluster(info.context , Name)
         {
             {
                 const auto result = _implInit(info);
@@ -53,18 +53,10 @@ namespace Source
                 }
             }
 
-            {
-                const auto result = _implCreateDL();
-                if(!result.has_value())
-                {
-                    engineLogger(result);
-                    processDelete();
-                    THROW_MESSAGE;
-                }
-            }
+            _implUseView("HiZImage" , HiZImage->fullView);
 
             {
-                const auto result = _implCreateDB();
+                const auto result = CreateDescriptorBuffer_Layouts();
                 if(!result.has_value())
                 {
                     engineLogger(result);
@@ -550,7 +542,6 @@ namespace Source
                 }
 
 
-                containsPingPong = true;
             }
             catch(std::exception&e)
             {
@@ -578,123 +569,6 @@ namespace Source
                 }
             }
 
-            return {};
-        }
-
-
-        MOX_NO_DISCARD ErrorDataOutput<void> _implCreateDB() noexcept
-        {
-            try
-            {
-                dbuffers.resize(2);
-                for(const auto& id : {0 , 1})
-                {
-                    std::vector<DescriptorData2> data(45);
-                    data[0] = DescriptorData2::createData(positionImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 0 , 0);
-                    data[1] = DescriptorData2::createData(positionImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1 , 0);
-
-                    data[2] = DescriptorData2::createData(depthImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 2 , 0);
-                    data[3] = DescriptorData2::createData(depthImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 3 , 0);
-
-                    data[4] = DescriptorData2::createData(normalImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 4 , 0);
-                    data[5] = DescriptorData2::createData(normalImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 5 , 0);
-
-                    data[6] = DescriptorData2::createData(diffuseImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 6 , 0);
-                    data[7] = DescriptorData2::createData(diffuseImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 7 , 0);
-
-                    data[8] = DescriptorData2::createData(diffuseDistance[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 8 , 0);
-                    data[9] = DescriptorData2::createData(diffuseDistance[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 9 , 0);
-
-                    data[10] = DescriptorData2::createData(specularImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 10 , 0);
-                    data[11] = DescriptorData2::createData(specularImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 11 , 0);
-
-                    data[12] = DescriptorData2::createData(specularDistance[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 12 , 0);
-                    data[13] = DescriptorData2::createData(specularDistance[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 13 , 0);
-
-                    data[14] = DescriptorData2::createData(indirectImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 14 , 0);
-                    data[15] = DescriptorData2::createData(indirectImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 15 , 0);
-
-                    data[16] = DescriptorData2::createData(indirectDistance[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 16 , 0);
-                    data[17] = DescriptorData2::createData(indirectDistance[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 17 , 0);
-
-                    data[18] = DescriptorData2::createData(albedoImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 18 , 0);
-                    data[19] = DescriptorData2::createData(roughnessImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 19 , 0);
-                    data[20] = DescriptorData2::createData(metallicImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 20 , 0);
-                    data[21] = DescriptorData2::createData(objectAOImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 21 , 0);
-
-                    data[22] = DescriptorData2::createData(shadowImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0);
-                    data[23] = DescriptorData2::createData(shadowImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0);
-
-                    data[24] = DescriptorData2::createData(ambientImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 24, 0);
-                    data[25] = DescriptorData2::createData(ambientImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 25 , 0);
-
-                    data[26] = DescriptorData2::createData(fShadowImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 26 , 0);
-                    data[27] = DescriptorData2::createData(fAmbientImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 27 , 0);
-
-                    data[28] = DescriptorData2::createData(HDRImage[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 28, 0);
-                    data[29] = DescriptorData2::createData(HDRImage[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 29 , 0);
-
-                    data[30] = DescriptorData2::createData(finalImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 30 , 0);
-                    data[31] = DescriptorData2::createData(guiImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 31 , 0);
-                    data[32] = DescriptorData2::createData(guiCleanImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 32 , 0);
-
-                    data[33] = DescriptorData2::createData(pixelCheck.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 33 , 0);
-                    data[34] = DescriptorData2::createData(motionVector.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 34 , 0);
-                    data[35] = DescriptorData2::createData(viewImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 35 , 0);
-                    data[36] = DescriptorData2::createData(HiZImage->fullView , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 36 , 0);
-                    data[37] = DescriptorData2::createData(MultiScatterRoughness.get() , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 37 , 0);
-                    data[38] = DescriptorData2::createData(tmpDiffuseImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 38 , 0);
-                    data[39] = DescriptorData2::createData(tmpSpecularImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 39 , 0);
-                    data[40] = DescriptorData2::createData(diffuseHistoryImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 40 , 0);
-                    data[41] = DescriptorData2::createData(specularHistoryImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 41 , 0);
-                    // the output of DLSS ( the real resolution of the window ) , one image , no ping pong
-                    data[42] = DescriptorData2::createData(DLSSImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 42 , 0);
-                    data[43] = DescriptorData2::createData(rawSignalImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 43 , 0);
-                    data[44] = DescriptorData2::createData(indirectFullImage.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 44 , 0);
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers[id] = std::make_shared<DescriptorBuffer2>(info);
-                }
-
-            }
-            catch(std::exception& e)
-            {
-                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to create DB for SceneImages"});
-            }
-            return {};
-        }
-
-        MOX_NO_DISCARD ErrorDataOutput<void> _implCreateDL() noexcept
-        {
-            try
-            {
-                std::vector<DescriptorLayoutData> data(45);
-                for(auto& d : data)
-                {
-                    d = {.type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , .count = 1};
-                }
-
-                data[36] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                data[37] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-
-                DescriptorLayout::CreateInfo info{};
-                info.context = context;
-                info.data = data;
-                info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                info.pNext = nullptr;
-                info.stage = VK_SHADER_STAGE_ALL;
-
-                dlayouts.resize(1);
-                dlayouts[0] = std::make_shared<DescriptorLayout>(info);
-            }
-            catch(std::exception& e)
-            {
-                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "failed to create DL for SceneImages"});
-            }
             return {};
         }
 

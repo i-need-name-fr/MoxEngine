@@ -1,5 +1,5 @@
 [stage:compute]
-#include SceneImages<<0>>
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
 
 [SceneImages]
 {

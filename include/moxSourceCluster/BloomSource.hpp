@@ -4,7 +4,7 @@
 #include "../Vulkan/Image/Images.hpp"
 #include "../Vulkan/Image/Images.hpp"
 #include "../Vulkan/Image/Images.hpp"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 
 namespace mox
@@ -12,7 +12,7 @@ namespace mox
 namespace Source
 {
     #define MOX_BLOOM_IMAGE_COUNT 5
-    class BloomSource : public SourceCluster
+    class BloomSource : public mox::MDL::MDLAutoCluster
     {
     public: 
 
@@ -28,7 +28,7 @@ namespace Source
             std::filesystem::path downscale;
         };
 
-        explicit BloomSource(const CreateInfo info) : SourceCluster(info.context,  Name)
+        explicit BloomSource(const CreateInfo info) : mox::MDL::MDLAutoCluster(info.context , Name)
         {
             const auto result = _implInit(info);
             if(!result.has_value())
@@ -123,9 +123,6 @@ namespace Source
         void _implTranslateBloom(VkCommandBuffer& cmd)
         {
             constexpr uint32_t levels = MOX_BLOOM_IMAGE_COUNT;
-            // the bloom lives in the RENDER ( PostProcess writes the level 0 in the pixels of the render , HDR reads it by the pixel of the render ) : the pyramid is built over this size . with the size of the window
-            // the passes ran over the part of the layer that nobody rewrites ( outside of the render ) : the up pass adds into the level 0 in place , so that part grew every frame and leaked through the blur
-            // into the last ~40 pixels of the picture ( the white strip at the right and at the bottom )
             const VkExtent2D full = context->getResolutionExtent();
 
             {
@@ -284,36 +281,27 @@ namespace Source
                 }
 
                 {
-                    std::vector<DescriptorLayoutData> data(4);
-                    data[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[1] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[2] = {VK_DESCRIPTOR_TYPE_SAMPLER , 1};
-                    data[3] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.push_back(std::make_shared<DescriptorLayout>(info));
-                    containsPingPong = false;
+                    const auto result = _implAddSource(sampler.get() , "bloomSampler");
+                    MOX_CHECK_RESULT(result)
                 }
 
                 {
-                    std::vector<DescriptorData2> data(4);
-                    data[0] = DescriptorData2::createData(bloomBuffer.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 0 , 0);
-                    data[1] = DescriptorData2::createData(bloomImages->fullView , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1 , 0);
-                    data[2] = DescriptorData2::createData(sampler.get(), 2 , 0);
-                    data[3] = DescriptorData2::createData(bloomImages->fullView , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 3 , 0);
+                    const auto result = _implAddSource(bloomBuffer.get() , "bloomBuffer");
+                    MOX_CHECK_RESULT(result)
+                }
 
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
+                {
+                    const auto result = _implAddSource(bloomImages.get() , "bloomTexture");
+                    MOX_CHECK_RESULT(result)
+                }
 
-                    dbuffers.push_back(std::make_shared<DescriptorBuffer2>(info));
+                // all the levels , not only the layer 0
+                _implUseView("bloomImages" , bloomImages->fullView);
+                _implUseView("bloomTexture" , bloomImages->fullView);
+
+                {
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
 
                 downPipe = _implCreatePipe(input.downscale , sizeof(PushDown));

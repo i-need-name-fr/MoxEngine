@@ -1,6 +1,27 @@
 # MDL - Mox Descriptor Language
 
-Highlighting and validation of the `.mox` files ( MDL ) in VS Code .
+Highlighting and validation of the `.mox` and `.smox` files ( MDL ) in VS Code .
+
+## .smox and import
+
+```
+export HRC
+{
+    StorageBuffer HRCReservoirBuffer
+    StorageImage history<<PREV>>
+    StorageImage history<<CURRENT>>
+    Sampler linearSampler
+    AccelerationStructure scene
+}
+```
+
+In a `.mox` : `import<<9>> "include/moxSourceCluster/HRC.smox"` . The path is counted from the root of the project ( the folder with `CMakeLists.txt` above the `.mox` file ) .
+
+Checked while typing :
+
+- the `.smox` : one `export` , one block , the types ( with `Sampler` and `AccelerationStructure` , which exist only here ) , `PREV` / `CURRENT` , repeated names
+- `import` : the file exists , it has no errors , the name of the set and the index are free
+- the variables of an imported set : the name , the type and the ping pong are the same as in the `.smox`
 
 ## What is checked
 
@@ -18,8 +39,8 @@ The settings : `mdl.extraSets` , `mdl.sourceGlobs` . The command : `MDL : Rescan
 ## Install ( any machine )
 
 ```
-code --install-extension mdl-validator-0.1.0.vsix
+code --install-extension mdl-validator-0.2.0.vsix
 ```
 
 Rebuild after a change : `python build_vsix.py` . Test of the rules : `node test.js` .
-The rules have to be the same as in `include/MDLCompiler/MDLCompiler.hpp` .
+The rules have to be the same as in `include/MDLCompiler/MDLCompiler.hpp` and `include/MDLCompiler/MDLLib.hpp` .

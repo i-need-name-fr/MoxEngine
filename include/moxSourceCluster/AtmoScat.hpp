@@ -4,14 +4,14 @@
 #include "../Vulkan/Sampler/Sampler.hpp"
 #include "../Vulkan/Image/Images.hpp"
 #include "../Vulkan/Image/Images.hpp"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 
 namespace mox
 {
 namespace Source
 {
 
-    class AtmoScat final : public SourceCluster
+    class AtmoScat final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -41,7 +41,7 @@ namespace Source
 
         inline static const std::string Name = "AtmoScat";
 
-        explicit AtmoScat(moxContext2* context) __attribute__((nonnull)) : SourceCluster(context , Name) 
+        explicit AtmoScat(moxContext2* context) __attribute__((nonnull)) : mox::MDL::MDLAutoCluster(context , Name) 
         {
             {
                 const auto result = checkRequirements(VkReqTypeLogicalDevice | VkReqTypePhysicalDevice | VkReqTypeQueueManager , context);
@@ -68,14 +68,11 @@ namespace Source
 
     private:
 
-        // the barriers are made by SourceCluster::requestBarrier : FrameTarget , Skybox ( all 6 faces ) and every other BaseImage and the buffers are all known to the base class
 
         pSampler clampSampler{nullptr};
 
-        // NOT [[noreturn]] : the function returns , and for a function that is marked noreturn the compiler puts a trap ( int3 ) after the last line : the crash 0x80000003 on the shutdown
         void processDelete() noexcept override
         {
-            // the descriptor buffer is destroyed first ( the base class ) , then the resources it pointed to
             SourceCluster::processDelete();
 
             transmissionLUT = nullptr;
@@ -92,7 +89,6 @@ namespace Source
             Image::FrameTarget::CreateInfo info{};
             info.context = context;
             info.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-            // written by a compute shader ( storage ) and read by the next ones through a sampler ( sampled )
             info.imageUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
             info.extent = {width , height};
             info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -112,7 +108,6 @@ namespace Source
         {
             Image::Skybox::CreateInfo info{};
             info.context = context;
-            // not a texture from a file : the cube is written by the shaders ( the format is R16G16B16A16_SFLOAT ) . STORAGE_BIT makes the storageView ( the 2D array of the 6 faces )
             info.isTexture = false;
             info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
             info.extent = {resolution , resolution};
@@ -160,33 +155,6 @@ namespace Source
                     return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_FAILED_CREATION , "failed to create AtmoScat , since a cube has no storageView ( it needs VK_IMAGE_USAGE_STORAGE_BIT )"});
                 }
 
-                // the layout : see the table at the top of the file
-                {
-                    std::vector<DescriptorLayoutData> data(12);
-                    data[0] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[1] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[2] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[3] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[4] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    data[5] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[6] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    data[7] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    data[8] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    data[9] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    data[10] = {VK_DESCRIPTOR_TYPE_SAMPLER , 1};
-                    data[11] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.resize(1);
-                    dlayouts[0] = std::make_shared<DescriptorLayout>(info);
-                }
-
                 // the sources : the names of the HLSL variables ( the barrier is made for the whole image )
                 {
                     const auto result = _implAddSource(transmissionLUT.get() , "transmissionLUT");
@@ -218,34 +186,46 @@ namespace Source
                     MOX_CHECK_RESULT(result)
                 }
 
-                // the descriptor buffer : nothing changes , it is made once . the same image is written through the storage binding and read through the sampled one ,
-                // the cubes : the storage binding takes the 2D array view of the faces , the sampled one takes the cube view
                 {
-                    std::vector<DescriptorData2> data{};
-                    data.reserve(12);
-                    data.push_back(DescriptorData2::createData(transmissionLUT.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 0 , 0));
-                    data.push_back(DescriptorData2::createData(multiscatterLUT.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1 , 0));
-                    data.push_back(DescriptorData2::createData(skyViewLUT.get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 2 , 0));
-                    data.push_back(DescriptorData2::createData(skybox->storageView , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 3 , 0));
-                    data.push_back(DescriptorData2::createData(skybox->view , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 4 , 0));
-                    data.push_back(DescriptorData2::createData(IBL->storageView , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 5 , 0));
-                    data.push_back(DescriptorData2::createData(IBL->view , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 6 , 0));
-                    data.push_back(DescriptorData2::createData(transmissionLUT.get() , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 7 , 0));
-                    data.push_back(DescriptorData2::createData(multiscatterLUT.get() , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 8 , 0));
-                    data.push_back(DescriptorData2::createData(skyViewLUT.get() , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 9 , 0));
-                    data.push_back(DescriptorData2::createData(clampSampler.get() , 10 , 0));
-                    data.push_back(DescriptorData2::createData(skyBuffer.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 11 , 0));
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.resize(1);
-                    dbuffers[0] = std::make_shared<DescriptorBuffer2>(info);
+                    const auto result = _implAddSource(clampSampler.get() , "acSamp");
+                    MOX_CHECK_RESULT(result)
                 }
 
-                containsPingPong = false;
+                // the same images under the second name of the shader : the storage one and the sampled one
+                {
+                    const auto result = _implAddSource(skybox.get() , "RWSkybox");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(IBL.get() , "RWIBL");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(transmissionLUT.get() , "txTransmissionLUT");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(multiscatterLUT.get() , "txMultiScatterLUT");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(skyViewLUT.get() , "txSkyViewLUT");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                _implUseView("RWSkybox" , skybox->storageView);
+                _implUseView("skybox" , skybox->view);
+                _implUseView("RWIBL" , IBL->storageView);
+                _implUseView("IBL" , IBL->view);
+
+                {
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
+                }
             }
             catch(std::exception& e)
             {

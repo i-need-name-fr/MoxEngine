@@ -1,6 +1,6 @@
 [stage:compute]
-#include NKPD<<0>>
-#include SceneBuffers<<1>>
+import<<0>> "include/AI/NKPD/NKPD.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
 
 [NKPD]
 {

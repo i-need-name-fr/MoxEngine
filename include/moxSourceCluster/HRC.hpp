@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 
 namespace mox
 {
@@ -29,7 +29,7 @@ namespace Source
 
     */
 
-    class HRC : public SourceCluster
+    class HRC : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -42,7 +42,7 @@ namespace Source
             moxContext2* context;
         };
 
-        explicit HRC(const CreateInfo& info) : SourceCluster(info.context , Name)
+        explicit HRC(const CreateInfo& info) : mox::MDL::MDLAutoCluster(info.context , Name)
         {
             const auto result = _implInit(info.context);
             if(!result.has_value())
@@ -70,8 +70,6 @@ namespace Source
         MOX_NO_DISCARD ErrorDataOutput<void> _implInit(moxContext2* context) noexcept
         __attribute__((nonnull))
         {
-            // the buffers , the descriptor layout , the descriptor buffer and _implAddSource go here
-
             try
             {
                 {
@@ -87,34 +85,12 @@ namespace Source
                 }
 
                 {
-                    std::vector<DescriptorLayoutData> data(1);
-                    data[0] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.data = data;
-                    info.context = context;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-
-                    dlayouts.push_back(std::make_shared<DescriptorLayout>(info));
-                }
-
-                {
-                    std::vector<DescriptorData2> data(1);
-
-                    data[0] = DescriptorData2::createData(HRCReservoirBuffer.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0);
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.push_back(std::make_shared<DescriptorBuffer2>(info));
-                }
-
-                {
                     const auto result = _implAddSource(HRCReservoirBuffer.get() , "HRCReservoirBuffer");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = CreateDescriptorBuffer_Layouts();
                     MOX_CHECK_RESULT(result)
                 }
             }
@@ -123,7 +99,6 @@ namespace Source
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED_CREATION , "failed to create source for HRC");
             }
 
-            containsPingPong = false;
             return {};
         }
     };

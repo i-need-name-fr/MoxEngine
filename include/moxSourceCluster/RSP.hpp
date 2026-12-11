@@ -2,7 +2,7 @@
 
 #include <random>
 #include "../shaderStructures/shaderStructure.h"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 #include "IndirectExtent.hpp"
 
@@ -29,7 +29,7 @@ namespace Source
 
     */
 
-    class RSP final : public SourceCluster
+    class RSP final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -46,7 +46,7 @@ namespace Source
         std::array<Buffer::pDeviceStaticBuffer , 2> reservoirBuffers{};
         std::array<Buffer::pDeviceStaticBuffer , 2> reservoirIndirect{};
         
-        explicit RSP(moxContext2* context) : SourceCluster(context , Name)
+        explicit RSP(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             const auto result = _implInit();
             if(!result.has_value())
@@ -158,48 +158,6 @@ namespace Source
                 }
 
                 {
-                    std::vector<DescriptorLayoutData> data(7);
-                    data[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1};
-                    data[1] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
-                    data[2] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
-                    data[3] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
-                    data[4] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
-                    data[5] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
-                    data[6] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
-
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr; 
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.push_back(std::make_shared<DescriptorLayout>(info));
-                }
-
-                {
-                    for(const auto id : {0 , 1})
-                    {
-                        std::vector<DescriptorData2> data(7);
-                        data[0] = DescriptorData2::createData(RSPGeneral.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 0 , 0 );
-                        data[1] = DescriptorData2::createData(reservoirBuffers[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1 , 0 );
-                        data[2] = DescriptorData2::createData(reservoirBuffers[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 2 , 0 );
-                        data[3] = DescriptorData2::createData(probeBuffers[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 3 , 0 );
-                        data[4] = DescriptorData2::createData(probeBuffers[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 4 , 0 );
-                        data[5] = DescriptorData2::createData(reservoirIndirect[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 5 , 0 );
-                        data[6] = DescriptorData2::createData(reservoirIndirect[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 6 , 0 );
-
-                        DescriptorBuffer2::CreateInfo info{};
-                        info.data = data;
-                        info.context = context;
-                        info.layout = dlayouts[0].get();
-
-                        dbuffers.push_back(std::make_shared<DescriptorBuffer2>(info));
-                    }
-                }
-
-                {
                     const auto result = _implAddSource(RSPGeneral.get(), "RSPGeneral");
                     MOX_CHECK_RESULT(result)
                 }
@@ -216,6 +174,11 @@ namespace Source
 
                 {
                     const auto result = _implAddSource({reservoirIndirect[0].get() , reservoirIndirect[1].get()}, "RSPImage");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = CreateDescriptorBuffer_Layouts();
                     MOX_CHECK_RESULT(result)
                 }
             }
@@ -236,7 +199,6 @@ namespace Source
                 MOX_CHECK_RESULT(result)
             }
 
-            containsPingPong = true;
             return {};
         }  
     };

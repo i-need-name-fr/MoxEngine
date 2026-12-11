@@ -1,6 +1,6 @@
 [stage:compute]
 [dispatch: 1 , 1 , 1]
-#include SceneBuffers<<0>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
 
 [SceneBuffers]
 {

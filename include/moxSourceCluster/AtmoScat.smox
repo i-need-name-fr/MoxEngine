@@ -1,0 +1,15 @@
+export AtmoScat
+{
+    StorageImage transmissionLUT
+    StorageImage multiscatterLUT
+    StorageImage skyViewLUT
+    StorageImage RWSkybox
+    Texture skybox
+    StorageImage RWIBL
+    Texture IBL
+    Texture txTransmissionLUT
+    Texture txMultiScatterLUT
+    Texture txSkyViewLUT
+    Sampler acSamp
+    UniformBuffer skyBuffer
+}

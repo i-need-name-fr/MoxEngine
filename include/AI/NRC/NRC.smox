@@ -1,0 +1,21 @@
+export NRC
+{
+    StorageBuffer hashGridBuffer
+    StorageBuffer HashGridInfos
+    StorageBuffer trainingBuffer
+    StorageBuffer NRCGeneralData
+    StorageBuffer inputGradBuffer
+    StorageBuffer inputWeightBuffer
+    UniformBuffer inputOffsetBuffer
+    StorageBuffer inputStagingGradBuffer
+    StorageBuffer inputStagingWeightBuffer
+    UniformBuffer inputPtrBuffer
+    StorageBuffer inputParamBuffer
+    StorageBuffer outputGradBuffer
+    StorageBuffer outputWeightBuffer
+    UniformBuffer outputOffsetBuffer
+    StorageBuffer outputStagingGradBuffer
+    StorageBuffer outputStagingWeightBuffer
+    UniformBuffer outputPtrBuffer
+    StorageBuffer outputParamBuffer
+}

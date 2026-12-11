@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 #include "IndirectExtent.hpp"
 #include "../Vulkan/Image/Images.hpp"
 
@@ -8,7 +8,7 @@ namespace mox
 {
 namespace Source
 {
-    class CascadeShadow final : public SourceCluster
+    class CascadeShadow final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -25,7 +25,7 @@ namespace Source
 
         SetTypicalOperators(CascadeShadow)
 
-        explicit CascadeShadow(moxContext2* context) : SourceCluster(context , Name)
+        explicit CascadeShadow(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             const auto result = _implInit();
             if(!result.has_value())
@@ -112,42 +112,19 @@ namespace Source
                 }
 
                 {
-                    std::vector<DescriptorLayoutData> data(2);
-                    data[0] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  1};
-                    data[1] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-
-                    dlayouts.push_back(std::make_shared<DescriptorLayout>(info));
-                }
-
-                {
-                    std::vector<DescriptorData2> data(2);
-                    // the view of the WHOLE array : createData( image ) takes ViewAt( 0 ) = the view of the layer 0 only , the cascades 1 .. 3 would read nothing
-                    data[0] = DescriptorData2::createData(cascadePool->fullView , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 0 , 0);
-                    data[1] = DescriptorData2::createData(cascadeInfos.get(), VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1 , 0);
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.push_back(std::make_shared<DescriptorBuffer2>(info));
-                }
-
-                {
                     const auto pool = _implAddSource(static_cast<Image::BaseImage*>(cascadePool.get()) , "cascadePool");
                     if(!pool.has_value()) return pool;
                     const auto infos = _implAddSource(static_cast<Buffer::BufferBase2*>(cascadeInfos.get()) , "cascadeInfos");
                     if(!infos.has_value()) return infos;
                 }
 
-                containsPingPong = false;
+                // the whole array , not only the layer 0
+                _implUseView("cascadePool" , cascadePool->fullView);
+
+                {
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
+                }
             }
             catch(std::exception& e)
             {

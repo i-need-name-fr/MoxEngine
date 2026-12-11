@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 namespace mox{
 
     // the corner of the grid with the smallest x y z ( world space ) : the player snapped down to a whole cell , minus half of the cube
@@ -34,7 +34,7 @@ namespace mox{
 namespace Source
 {
 
-    class LightHub final : public SourceCluster{
+    class LightHub final : public mox::MDL::MDLAutoCluster{
     public:
 
         struct CreateInfo{
@@ -47,7 +47,7 @@ namespace Source
         
         inline static const std::string Name = "LightHub";
 
-        explicit LightHub(const CreateInfo &info) : SourceCluster(info.context , Name)
+        explicit LightHub(const CreateInfo &info) : mox::MDL::MDLAutoCluster(info.context , Name)
         {
             {
                 const auto result = checkRequirements(VkReqTypeQueueManager| VkReqTypeLogicalDevice | VkReqTypePhysicalDevice , info.context);
@@ -367,27 +367,6 @@ namespace Source
         [[nodiscard]] ErrorDataOutput<void> _implInitBuffers(moxContext2* context) noexcept{
             try{
 
-                {
-                    // first the descriptor layout
-                    std::vector<DescriptorLayoutData> data(6);
-                    data[0] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[1] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[2] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[3] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[4] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[5] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-                    dlayouts.resize(1);
-                    dlayouts[0] = std::make_shared<DescriptorLayout>(info);
-                }
-
                 // now all buffers
                 // light buffer
                 {
@@ -491,29 +470,10 @@ namespace Source
                     const auto result = _implAddSource(forwardInfo.get() , "forwardInfo");
                     if(!result.has_value()) return result;
                 }
-                // descriptor buffer
                 {
-                    std::vector<DescriptorData2> data(6);
-                    data[0] = DescriptorData2::createData(lightBuffer.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0);
-                    data[1] = DescriptorData2::createData(lightCellBuffer.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1 , 0);
-                    data[2] = DescriptorData2::createData(lightCascadeBuffer.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 2 , 0);
-                    // the order of LightHub.hlsl : 3 - tileLightIndices , 4 - lightCountPerTile
-                    data[3] = DescriptorData2::createData(tileLightIndices.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 3 , 0);
-                    data[4] = DescriptorData2::createData(lightCountPerTile.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 4 , 0);
-                    data[5] = DescriptorData2::createData(forwardInfo.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 5 , 0);
-
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.resize(1);
-
-                    dbuffers[0] = std::make_shared<DescriptorBuffer2>(info);
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
-
-                containsPingPong = false;
             }
             catch(std::exception& e){
                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_FAILED_CREATION , "failed to create LightManager for new world grid type "});

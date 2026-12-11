@@ -1,0 +1,7 @@
+export VolSource
+{
+    UniformBuffer fogBuffer
+    Texture txFogImageArray<<CURRENT>>
+    StorageImage RWFogImageArray<<CURRENT>>
+    Texture txFogHistory<<PREV>>
+}

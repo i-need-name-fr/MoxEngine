@@ -1,11 +1,11 @@
 [stage:compute]
 [dispatch: 8 , 8 , 1]
-#include SceneBuffers<<0>>
-#include SceneImages<<1>>
-#include AtmoScat<<2>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/SceneImages.smox"
+import<<2>> "include/moxSourceCluster/AtmoScat.smox"
 #include TextureHub<<3>>
-#include RSP<<4>>
-#include CascadeShadow<<5>>
+import<<4>> "include/moxSourceCluster/RSP.smox"
+import<<5>> "include/moxSourceCluster/CascadeShadow.smox"
 
 [SceneBuffers]
 {

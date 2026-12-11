@@ -1,6 +1,6 @@
 [stage:compute]
-#include SceneBuffers<<0>>
-#include NRC<<1>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/AI/NRC/NRC.smox"
 
 [SceneBuffers]
 {

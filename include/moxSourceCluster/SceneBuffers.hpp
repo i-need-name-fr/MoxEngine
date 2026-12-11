@@ -2,7 +2,7 @@
 
 #include <random>
 #include "../shaderStructures/shaderStructure.h"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 
 namespace mox
 {
@@ -20,7 +20,7 @@ namespace Source
 
     */
 
-    class SceneBuffers final : public SourceCluster
+    class SceneBuffers final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -39,7 +39,7 @@ namespace Source
 
         inline static const std::string Name = "SceneBuffers";
 
-        explicit SceneBuffers(moxContext2* context) : SourceCluster(context , Name)
+        explicit SceneBuffers(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             {
                 const auto result = checkRequirements(VkReqTypeLogicalDevice | VkReqTypePhysicalDevice | VkReqTypeQueueManager , context);
@@ -130,24 +130,6 @@ namespace Source
                     }
                 }
 
-                // the layout : 0 , 1 , 2 are ConstantBuffer in the shader ( uniform ) , 3 , 4 , 5 are RWStructuredBuffer ( storage )
-                {
-                    std::vector<DescriptorLayoutData> data(6 , DescriptorLayoutData{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , .count = 1});
-                    data[3] = {.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , .count = 1};
-                    data[4] = {.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , .count = 1};
-                    data[5] = {.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , .count = 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.resize(1);
-                    dlayouts[0] = std::make_shared<DescriptorLayout>(info);
-                }
-
                 // the sources : the names are the names of the variables in SceneBuffers.hlsl
                 {
                     const auto result = _implAddSource(generalBuffer.get() , "generalBuffer");
@@ -179,27 +161,10 @@ namespace Source
                     MOX_CHECK_RESULT(result)
                 }
 
-                // the descriptor buffer : the buffers never change , so it is made once ( there is no ping pong , one descriptor buffer )
                 {
-                    std::vector<DescriptorData2> data{};
-                    data.reserve(6);
-                    data.push_back(DescriptorData2::createData(generalBuffer.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 0 , 0));
-                    data.push_back(DescriptorData2::createData(features.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1 , 0));
-                    data.push_back(DescriptorData2::createData(sunBuffer.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 2 , 0));
-                    data.push_back(DescriptorData2::createData(SSAO_kernel.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 3 , 0));
-                    data.push_back(DescriptorData2::createData( histoGram.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 4 , 0));
-                    data.push_back(DescriptorData2::createData(EVBuffer.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 5 , 0));
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.resize(1);
-                    dbuffers[0] = std::make_shared<DescriptorBuffer2>(info);
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
-
-                containsPingPong = false;
             }
             catch(std::exception& e)
             {

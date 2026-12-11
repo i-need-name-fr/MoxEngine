@@ -1,0 +1,10 @@
+export RSP
+{
+    UniformBuffer RSPGeneral
+    StorageBuffer reservoirBuffer<<CURRENT>>
+    StorageBuffer reservoirBuffer<<PREV>>
+    StorageBuffer probeBuffer<<CURRENT>>
+    StorageBuffer probeBuffer<<PREV>>
+    StorageBuffer RSPImage<<CURRENT>>
+    StorageBuffer RSPImage<<PREV>>
+}

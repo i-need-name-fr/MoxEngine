@@ -1,0 +1,29 @@
+export JDU
+{
+    StorageBuffer JDUGeneral
+    StorageBuffer inputGradBuffer
+    StorageBuffer inputWeightBuffer
+    UniformBuffer inputOffsetBuffer
+    StorageBuffer inputStagingGradBuffer
+    StorageBuffer inputStagingWeightBuffer
+    UniformBuffer inputPtrBuffer
+    StorageBuffer inputParamBuffer
+    StorageBuffer hiddenGradBuffer
+    StorageBuffer hiddenWeightBuffer
+    UniformBuffer hiddenOffsetBuffer
+    StorageBuffer hiddenStagingGradBuffer
+    StorageBuffer hiddenStagingWeightBuffer
+    UniformBuffer hiddenPtrBuffer
+    StorageBuffer hiddenParamBuffer
+    StorageBuffer outputGradBuffer
+    StorageBuffer outputWeightBuffer
+    UniformBuffer outputOffsetBuffer
+    StorageBuffer outputStagingGradBuffer
+    StorageBuffer outputStagingWeightBuffer
+    UniformBuffer outputPtrBuffer
+    StorageBuffer outputParamBuffer
+    StorageImage indirectPool<<CURRENT>>
+    StorageImage indirectPool<<PREV>>
+    StorageImage jduHistory<<CURRENT>>
+    StorageImage jduHistory<<PREV>>
+}

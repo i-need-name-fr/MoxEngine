@@ -1,0 +1,5 @@
+export CascadeShadow
+{
+    Texture cascadePool
+    StorageBuffer cascadeInfos
+}

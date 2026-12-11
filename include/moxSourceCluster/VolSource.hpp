@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../shaderStructures/shaderStructure.h"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 
 namespace mox
 {
@@ -11,7 +11,7 @@ namespace Source
 
     */
 
-    class VolSource final : public SourceCluster
+    class VolSource final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -34,7 +34,7 @@ namespace Source
 
         inline static const std::string Name = "VolSource";
 
-        explicit VolSource(moxContext2* context) : SourceCluster(context , Name)
+        explicit VolSource(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             {
                 const auto result = checkRequirements(VkReqTypeLogicalDevice | VkReqTypePhysicalDevice | VkReqTypeQueueManager | VkReqTypeSwapchain , context);
@@ -75,7 +75,6 @@ namespace Source
             {
                 extent = {std::max(1u , context->getResolutionExtent().width / screenDivisor) , std::max(1u , context->getResolutionExtent().height / screenDivisor)};
 
-                // the fog data : a uniform buffer , the CPU changes it ( DeviceReadableBuffer )
                 {
                     Buffer::DeviceReadableBuffer::CreateInfo info{};
                     info.context = context;
@@ -95,7 +94,6 @@ namespace Source
                     info.imageUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                     info.extent = extent;
                     info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-                    // the view of ONE layer is a 2D view , fullView ( all the layers ) is always a 2D array
                     info.viewType = VK_IMAGE_VIEW_TYPE_2D;
                     info.imageType = VK_IMAGE_TYPE_2D;
                     info.clear.float32[0] = 0.0f;
@@ -105,25 +103,6 @@ namespace Source
 
                     fogImage[0] = std::make_shared<FogImage>(info);
                     fogImage[1] = std::make_shared<FogImage>(info);
-                }
-
-                // the layout : 0 uniform buffer , 1 sampled image ( Texture2DArray , the volume of this frame ) , 2 storage image ( RWTexture2DArray ) , 3 sampled image ( the volume of the last frame )
-                {
-                    std::vector<DescriptorLayoutData> data(4);
-                    data[0] = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[1] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-                    data[2] = {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[3] = {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.resize(1);
-                    dlayouts[0] = std::make_shared<DescriptorLayout>(info);
                 }
 
                 {
@@ -140,27 +119,19 @@ namespace Source
                     }
                 }
 
-                // the descriptor buffers : the one with the number p ( = frameIndex % 2 ) is used by the frame with the parity p , the same rule as moxPingPongIndex :
-                // the "next" image ( PING_PONG_CURRENT: 1 ) is fogImage[p] , the "prev" one ( PING_PONG_CURRENT: 0 ) is fogImage[1 - p]
-                dbuffers.resize(2);
-                for(uint32_t parity = 0 ; parity < 2 ; parity++)
+                // all the layers , not only the layer 0
+                for(uint32_t index = 0 ; index < 2 ; index++)
                 {
-                    std::vector<DescriptorData2> data{};
-                    data.reserve(4);
-                    data.push_back(DescriptorData2::createData(fogBuffer.get() , VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 0 , 0));
-                    data.push_back(DescriptorData2::createData(fogImage[parity]->fullView , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 1 , 0));
-                    data.push_back(DescriptorData2::createData(fogImage[parity]->fullView , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 2 , 0));
-                    data.push_back(DescriptorData2::createData(fogImage[1u - parity]->fullView , VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE , 3 , 0));
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers[parity] = std::make_shared<DescriptorBuffer2>(info);
+                    for(const char* base : {"txFogImageArray" , "RWFogImageArray" , "txFogHistory"})
+                    {
+                        _implUseView(moxPingPongName(base , index) , fogImage[index]->fullView);
+                    }
                 }
 
-                containsPingPong = true;
+                {
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
+                }
             }
             catch(std::exception& e)
             {

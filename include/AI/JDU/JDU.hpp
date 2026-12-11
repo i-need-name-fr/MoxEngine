@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../NeuralBuffer/NeuralBuffer.hpp"
-#include "../../moxSourceCluster/SourceCluster.hpp"
+#include "../../moxSourceCluster/MDLAutoCluster.hpp"
 #include "../../moxSourceCluster/IndirectExtent.hpp"
 
 namespace mox
@@ -10,7 +10,7 @@ namespace Source
 {
 namespace AI
 {
-    class JDU : public SourceCluster
+    class JDU : public mox::MDL::MDLAutoCluster
     {
     public:
         enum class TranslateType
@@ -104,7 +104,7 @@ namespace AI
             transition(false , VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
         }
 
-        explicit JDU(moxContext2* context) : SourceCluster(context , "JDU")
+        explicit JDU(moxContext2* context) : mox::MDL::MDLAutoCluster(context , "JDU")
         {
             const auto result = _implInit();
             if(!result.has_value())
@@ -342,73 +342,9 @@ namespace AI
                 }
 
                 {
-                    std::vector<DescriptorLayoutData> data(26);
-                    data[0]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-
-                    data[1]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[2]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[3]= {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[4]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[5]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[6]= {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[7]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-
-                    data[8]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[9]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[10]= {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[11]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[12]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[13]= {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[14]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-
-                    data[15]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[16]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[17]= {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[18]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[19]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-                    data[20]= {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER , 1};
-                    data[21]= {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1};
-
-                    data[22]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[23]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-
-                    data[24]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-                    data[25]= {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data =data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.stage = VK_SHADER_STAGE_ALL;
-                    info.pNext = nullptr;
-
-                    dlayouts.push_back(std::make_shared<DescriptorLayout>(info));
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
-
-                {
-                    for(const auto id : {0 , 1})
-                    {
-                        std::vector<DescriptorData2> data;
-                        data.reserve(26);
-                        data.push_back(DescriptorData2::createData(JDUGeneral.get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0 ));
-                        inputLayer->addBindings(data , 1);
-                        hiddenLayer->addBindings(data , 8);
-                        outputLayer->addBindings(data , 15);
-                        data.push_back(DescriptorData2::createData(indirectrPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 22 , 0));
-                        data.push_back(DescriptorData2::createData(indirectrPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 23 , 0));
-                        data.push_back(DescriptorData2::createData(historyPools[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 24 , 0));
-                        data.push_back(DescriptorData2::createData(historyPools[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_IMAGE , 25 , 0));
-
-                        DescriptorBuffer2::CreateInfo info{};
-                        info.context = context;
-                        info.layout = dlayouts[0].get();
-                        info.data = data;
-                        dbuffers.push_back(std::make_shared<DescriptorBuffer2>(info));
-                    }
-
-                }
-
-                containsPingPong = true;
             }
             catch(std::exception &e)
             {

@@ -1,0 +1,9 @@
+export LightHub
+{
+    StorageBuffer lightBuffer
+    StorageBuffer lightCellBuffer
+    UniformBuffer lightCascadeBuffer
+    StorageBuffer tileLightIndices
+    StorageBuffer lightCountPerTile
+    UniformBuffer forwardInfo
+}

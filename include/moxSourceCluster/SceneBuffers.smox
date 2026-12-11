@@ -1,0 +1,9 @@
+export SceneBuffers
+{
+    UniformBuffer generalBuffer
+    UniformBuffer features
+    UniformBuffer sunBuffer
+    StorageBuffer SSAO_kernel
+    StorageBuffer histoGram
+    StorageBuffer EVBuffer
+}

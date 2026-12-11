@@ -1,8 +1,8 @@
 {
   "name": "mdl-validator",
   "displayName": "MDL - Mox Descriptor Language",
-  "description": "Syntax highlighting and validation of .mox files ( MDL ) : the sets , the brackets , the types , the access , the ping pong and the bindings .",
-  "version": "0.1.0",
+  "description": "Syntax highlighting and validation of .mox and .smox files ( MDL ) : the imports , the sets , the brackets , the types , the access , the ping pong and the bindings .",
+  "version": "0.2.0",
   "publisher": "pe3",
   "license": "UNLICENSED",
   "engines": { "vscode": "^1.80.0" },
@@ -14,7 +14,7 @@
       {
         "id": "mdl",
         "aliases": [ "MDL", "Mox Descriptor Language" ],
-        "extensions": [ ".mox", ".mdl" ],
+        "extensions": [ ".mox", ".smox", ".mdl" ],
         "configuration": "./language-configuration.json"
       }
     ],

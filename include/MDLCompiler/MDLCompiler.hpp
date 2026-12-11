@@ -107,8 +107,8 @@ namespace MDL
         import<<index>> "path to the .smox"
 
 
-        it will go to that file , the location of file should be in path of project
-        "include/moxSource/HRC.smox" for example
+        it will go to that file , the path is counted from the root of the project ( the folder with CMakeLists.txt above the .mox file )
+        "include/moxSourceCluster/HRC.smox" for example
         the name of the set is the name after export in that file , and every variable of [name] is checked against it
         
         */
@@ -226,6 +226,22 @@ namespace MDL
             }
 
             return "Unknown";
+        }
+
+        // the closest folder above the file which has CMakeLists.txt , empty if there is no such folder
+        // ( then the path of an import is counted from the working directory )
+        inline static std::filesystem::path _implProjectRoot(const std::filesystem::path& file) noexcept
+        {
+            std::error_code error{};
+            std::filesystem::path dir = std::filesystem::absolute(file , error).lexically_normal().parent_path();
+            while(!error && !dir.empty())
+            {
+                if(std::filesystem::exists(dir / "CMakeLists.txt" , error)) return dir;
+                if(dir == dir.parent_path()) break;
+                dir = dir.parent_path();
+            }
+
+            return {};
         }
 
         // the variable of an imported set has to exist in its .smox with the same type and ping pong
@@ -462,7 +478,7 @@ namespace MDL
                     if(importedPaths.contains(sPath)) continue; // wont be counted as a mistake
 
                     ErrorDataOutput<void> error{};
-                    const pMDLImporter imp = std::make_shared<MDLImporter>(std::filesystem::path(sPath) , error);
+                    const pMDLImporter imp = std::make_shared<MDLImporter>(_implProjectRoot(filePath) / sPath , error);
                     if(!error.has_value())
                     {
                         MOX_RETURN_ERROR(error.error().first , std::format("File | {} | line {} : failed to import {} : {}" , fileName , lineNumber , sPath , error.error().second));

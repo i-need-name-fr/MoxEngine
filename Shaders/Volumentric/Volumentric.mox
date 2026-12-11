@@ -1,9 +1,9 @@
 [stage:compute]
-#include VolSource<<0>>
-#include SceneBuffers<<1>>
-#include LightHub<<2>>
+import<<0>> "include/moxSourceCluster/VolSource.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/moxSourceCluster/LightHub.smox"
 #include TextureHub<<3>>
-#include VertexHeap<<4>>
+import<<4>> "include/moxObject/VertexHeap.smox"
 
 [VolSource]
 {

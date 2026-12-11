@@ -1,15 +1,15 @@
 [stage:compute]
 [dispatch: 8 , 8 , 1]
-#include SceneBuffers<<0>>
-#include SceneImages<<1>>
-#include AtmoScat<<2>>
-#include VertexHeap<<3>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/SceneImages.smox"
+import<<2>> "include/moxSourceCluster/AtmoScat.smox"
+import<<3>> "include/moxObject/VertexHeap.smox"
 #include TextureHub<<4>>
-#include LightHub<<5>>
-#include SceneReSTIR<<6>>
-#include RSP<<7>>
-#include NRC<<8>>
-#include HRC<<9>>
+import<<5>> "include/moxSourceCluster/LightHub.smox"
+import<<6>> "include/moxSourceCluster/SceneReSTIR.smox"
+import<<7>> "include/moxSourceCluster/RSP.smox"
+import<<8>> "include/AI/NRC/NRC.smox"
+import<<9>> "include/moxSourceCluster/HRC.smox"
 
 [SceneBuffers]
 {

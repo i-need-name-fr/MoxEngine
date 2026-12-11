@@ -1,5 +1,5 @@
-#include SceneBuffers<<0>>
-#include LightHub<<1>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/LightHub.smox"
 
 [stage:compute]
 

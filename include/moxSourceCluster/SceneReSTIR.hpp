@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../shaderStructures/shaderStructure.h"
-#include "SourceCluster.hpp"
+#include "MDLAutoCluster.hpp"
 #include "IndirectExtent.hpp"
 
 namespace mox
@@ -9,7 +9,7 @@ namespace mox
 namespace Source
 {
 
-    class SceneReSTIR final : public SourceCluster
+    class SceneReSTIR final : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -29,7 +29,7 @@ namespace Source
 
         inline static const std::string Name = "SceneReSTIR";
 
-        explicit SceneReSTIR(moxContext2* context) : SourceCluster(context , Name)
+        explicit SceneReSTIR(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             {
                 const auto result = checkRequirements(VkReqTypeLogicalDevice | VkReqTypePhysicalDevice | VkReqTypeQueueManager | VkReqTypeSwapchain , context);
@@ -136,43 +136,10 @@ namespace Source
                     MOX_CHECK_RESULT(result)
                 }
 
-                // the layout : 6 storage buffers
                 {
-                    std::vector<DescriptorLayoutData> data(6 , DescriptorLayoutData{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , .count = 1});
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.resize(1);
-                    dlayouts[0] = std::make_shared<DescriptorLayout>(info);
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
-
-                // two descriptor buffers , the number id is used in the frames with frameIndex % 2 == id : the buffer [id] is "next" and [!id] is "prev"
-                dbuffers.resize(2);
-                for(const auto& id : {0 , 1})
-                {
-                    std::vector<DescriptorData2> data{};
-                    data.reserve(6);
-                    data.push_back(DescriptorData2::createData(ReSTIRGIBuffer[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 0 , 0));
-                    data.push_back(DescriptorData2::createData(ReSTIRGIBuffer[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 1 , 0));
-                    data.push_back(DescriptorData2::createData(ReSTIRPTBuffer[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 2 , 0));
-                    data.push_back(DescriptorData2::createData(ReSTIRPTBuffer[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 3 , 0));
-                    data.push_back(DescriptorData2::createData(ReSTIRSSBuffer[id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 4 , 0));
-                    data.push_back(DescriptorData2::createData(ReSTIRSSBuffer[!id].get() , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , 5 , 0));
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers[id] = std::make_shared<DescriptorBuffer2>(info);
-                }
-
-                containsPingPong = true;
             }
             catch(std::exception& e)
             {

@@ -1,5 +1,5 @@
 [stage:compute]
-#include JDU<<0>>
+import<<0>> "include/AI/JDU/JDU.smox"
 
 [JDU]
 {

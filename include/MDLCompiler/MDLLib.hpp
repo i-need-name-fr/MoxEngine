@@ -29,6 +29,7 @@ namespace MDL
 {
     struct MVEDescriptorInfo
     {
+        std::string name;
         VkDescriptorType dType;
         uint32_t binding = 0; 
         uint32_t hasPingpong;
@@ -88,6 +89,8 @@ namespace MDL
             {
                 if(data.binding >= infos.size()) MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to sort binding , since the binding has unsupported index , Name -> {}" , __Name ));
                 infos[data.binding] = data;
+                // the name without _0 / _1 , the side is in pingPongIndex
+                infos[data.binding].name = data.hasPingpong ? name.substr(0 , name.size() - 2) : name;
             }
             
             return infos;
@@ -106,6 +109,8 @@ namespace MDL
             if(name == UniformBuffer || name == ConstantBuffer) return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             if(name == StorageImage) return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             if(name == Texture || name == SampledImage) return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+            if(name == Sampler) return VK_DESCRIPTOR_TYPE_SAMPLER;
+            if(name == AccelerationStructure) return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
             return VK_DESCRIPTOR_TYPE_MAX_ENUM;   // unknown name
         }
 
@@ -115,6 +120,8 @@ namespace MDL
         inline static constexpr std::string_view Texture = "Texture";
         inline static constexpr std::string_view ConstantBuffer = "ConstantBuffer";
         inline static constexpr std::string_view SampledImage = "SampledImage";
+        inline static constexpr std::string_view Sampler = "Sampler";
+        inline static constexpr std::string_view AccelerationStructure = "AccelerationStructure";
 
         inline static constexpr std::string_view PPCurrent = "CURRENT";
         inline static constexpr std::string_view PPPrev = "PREV";
@@ -219,7 +226,6 @@ namespace MDL
                 int consumed = 0;
                 bool hasPingpong = false;
 
-                // the ping pong form goes first , %n is written only if the closing >> was found
                 if(sscanf(line.c_str() , "%255s %255[^ \t<>] << %255[^ \t<>] >>%n" , type , name , side , &consumed) == 3 && consumed > 0 && line[consumed] == '\0')
                 {
                     const std::string_view sSide = side;
@@ -228,7 +234,6 @@ namespace MDL
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : unknown ping pong side -> {} , expected : {} or {}" , fileName , lineCount , sSide , PPPrev , PPCurrent));
                     }
 
-                    // 0 = PREV , 1 = CURRENT , the same as in the .mox files
                     pingpongIndex = (sSide == PPCurrent) ? 1 : 0;
                     hasPingpong = true;
                 }
@@ -245,16 +250,14 @@ namespace MDL
                 const VkDescriptorType dType = TranslateToDescriptorType(type);
                 if(dType == VK_DESCRIPTOR_TYPE_MAX_ENUM)
                 {
-                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : unknown descriptor type -> {} , expected : {} , {} , {} , {} , {} or {}" , fileName , lineCount , type , StorageBuffer , UniformBuffer , ConstantBuffer , StorageImage , Texture , SampledImage));
+                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : unknown descriptor type -> {} , expected : {} , {} , {} , {} , {} , {} , {} or {}" , fileName , lineCount , type , StorageBuffer , UniformBuffer , ConstantBuffer , StorageImage , Texture , SampledImage , Sampler , AccelerationStructure));
                 }
 
-                // the same name with and without a ping pong index is not allowed
                 if(hasPingpong ? __data.contains(sName) : (containsAttachment(sName , 0) || containsAttachment(sName , 1)))
                 {
                     MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the descriptor {} is declared both with and without {} / {}" , fileName , lineCount , sName , PPPrev , PPCurrent));
                 }
 
-                // both sides of a ping pong resource have to be the same type
                 if(hasPingpong)
                 {
                     const MVEDescriptorInfo* otherSide = getInfo(sName , 1 , 1 - pingpongIndex);

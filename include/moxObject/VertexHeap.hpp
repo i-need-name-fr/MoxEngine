@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../moxSourceCluster/SourceCluster.hpp"
+#include "../moxSourceCluster/MDLAutoCluster.hpp"
 #include "../Vulkan/AS2/TLAS2.hpp"
 #include "../moxSourceCluster/LightHub.hpp"
 #include "../moxSourceCluster/TextureHub.hpp"
@@ -40,7 +40,7 @@ namespace mox
     
 namespace Source
 {
-    class VertexHeap : public SourceCluster
+    class VertexHeap : public mox::MDL::MDLAutoCluster
     {
         // Entity does not inherit the heap ( the constructor of the heap works only after End() ) , it uses the static recording functions of the protected part
         friend class mox::Entity;
@@ -58,10 +58,6 @@ namespace Source
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false> meshletIndexBuffer{nullptr};
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false> meshletBoundBuffer{nullptr};
         inline static Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false> geometryBuffer{nullptr};
-        // 3 commands of VkDrawMeshTasksIndirectCommandEXT :
-        //   [ 0 ] the DRAW : { the groups of the task shader = ceil( visible / TASK_GROUP_SIZE ) , 1 , 1 } , vkCmdDrawMeshTasksIndirectEXT reads it
-        //   [ 1 ] the COUNT : groupCountX = how many meshlets are in slotsBuffer ( the culling adds into it , the task shader reads it ) , groupCountY = how many groups of the culling have finished ( the last one makes [ 0 ] from the count ) , groupCountZ = the visible instances
-        //   [ 2 ] the REPORT for the CPU : the last group of the culling writes it every frame , annulmentIndirect does NOT touch it : X = the visible meshlets , Y = the visible instances , Z = the meshlets that did not fit ( an overflow )
         inline static Buffer::pDeviceReadableBuffer indirectBuffer{};
         inline static Buffer::pDeviceReadableBuffer slotsBuffer{};      // the list of the visible meshlets ( VisibleMeshlet ) : the culling writes into the slot that InterlockedAdd of the counter gives
         inline static std::uint32_t slotsCapacity = 0;                  // how many VisibleMeshlet slotsBuffer holds : the culling must not write more
@@ -106,7 +102,7 @@ namespace Source
             return {};
         }
 
-        explicit VertexHeap() : SourceCluster(_implGetContext() , "VertexHeap")
+        explicit VertexHeap() : mox::MDL::MDLAutoCluster(_implGetContext() , "VertexHeap")
         {
             std::lock_guard<std::recursive_mutex> guard(heapMutex);
 
@@ -677,28 +673,9 @@ namespace Source
                     }
                 }
 
-                // the TLAS is the binding after the last buffer ( 13 in VertexHeap.hlsl )
-                constexpr uint32_t tlasBinding = static_cast<uint32_t>(std::tuple_size_v<decltype(slots)>);
-
                 if(!tlas || !tlas->pAS)
                 {
                     return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_FAILED_CREATION , "failed to create the descriptors of Vertex Heap , since the TLAS does not exist"});
-                }
-
-                {
-                    std::vector<DescriptorLayoutData> data(tlasBinding + 1 , DescriptorLayoutData{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , .count = 1});
-
-                    data[tlasBinding] = {.type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR , .count = 1};
-
-                    DescriptorLayout::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-                    info.pNext = nullptr;
-                    info.stage = VK_SHADER_STAGE_ALL;
-
-                    dlayouts.resize(1);
-                    dlayouts[0] = std::make_shared<DescriptorLayout>(info);
                 }
 
                 for(const auto& slot : slots)
@@ -713,26 +690,9 @@ namespace Source
                 }
 
                 {
-                    std::vector<DescriptorData2> data{};
-                    data.reserve(tlasBinding + 1);
-                    for(uint32_t binding = 0 ; binding < slots.size() ; binding++)
-                    {
-                        data.push_back(DescriptorData2::createData(slots[binding].buffer , VK_DESCRIPTOR_TYPE_STORAGE_BUFFER , binding , 0));
-                    }
-
-                    // push_back , not data[tlasBinding] = ... : the vector has only the buffers so far , reserve() does not make the elements
-                    data.push_back(DescriptorData2::createData(tlas.get() , tlasBinding , 0));
-
-                    DescriptorBuffer2::CreateInfo info{};
-                    info.context = context;
-                    info.data = data;
-                    info.layout = dlayouts[0].get();
-
-                    dbuffers.resize(1);
-                    dbuffers[0] = std::make_shared<DescriptorBuffer2>(info);
+                    const auto result = CreateDescriptorBuffer_Layouts();
+                    MOX_CHECK_RESULT(result)
                 }
-
-                containsPingPong = false;
             }
             catch(std::exception& e)
             {

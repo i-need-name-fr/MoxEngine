@@ -1,8 +1,8 @@
 [stage:compute]
 [dispatch: 8 , 8 , 1]
-#include SceneImages<<0>>
-#include RSP<<1>>
-#include SceneBuffers<<2>>
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/RSP.smox"
+import<<2>> "include/moxSourceCluster/SceneBuffers.smox"
 
 [SceneImages]
 {
