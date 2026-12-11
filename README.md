@@ -394,6 +394,34 @@ Examples
   <img src="docs/images/mdl_forward_options.png" width="45%">
 </p>
 
+## MDL UPDATE (11.12)
+
+Added ability to create directories in **.smox files** 
+format is pretty simple: you write **export <name>** like "export NRC" and it is defined as a name of cluster
+Next is setting all the attachments for that cluster.
+
+To include cluster in .mox file , you have to:
+1. write **import**
+2. set index for cluster "import<<0>>"
+3. write an exact pass for source cluster , it starts from project dir
+
+[EXAMPLE]
+> for **smox file**
+"
+export NRC
+{
+  StorageBuffer buffer // if it has ping pong system it will be buffer<<CURRENT>>
+}
+
+"
+
+>> for **mox file**
+"
+
+import<<0>> "include/AI/NRC/NRC.smox"
+
+"
+
 # RENDER GRAPH
 > RenderGraph - a system that contains multiple **NodePass** , each has own barriers and so on
 > RenderGraph has multiple pathes to exectute
@@ -620,6 +648,8 @@ So HRC **never reads its own values back into itself** : a wrong value can not f
 - **Quality** : there is practically no difference in the picture
 - **FPS** : the difference with HRC is **2 - 3 FPS** at most in Path Tracing
 - **RSP** and **RSP PT** run at **50 - 80 FPS** ( without Frame Generation ) , compared to about **20 - 30 FPS** that the engine had before with the plain ReSTIR GI and the plain Path Tracing
+
+## MDL UPDATE
 
 Added new **MDLAutoCluster** as an extension for *SourceCluster*
 [PROBLEM]
