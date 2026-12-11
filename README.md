@@ -7,15 +7,15 @@ For example :
 2. PE1 (personalEngine)
 
 # BY THE NUMBERS
-About **49 800 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **49 600 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 99 | ~29 200 |
-| HLSL | 104 | ~19 300 |
-| MDL ( *.mox* ) | 41 | ~1 300 |
+| C++ ( header only engine ) | 101 | ~29 300 |
+| HLSL | 103 | ~18 800 |
+| MDL ( *.mox* + *.smox* ) | 54 | ~1 500 |
 
-39 passes , 41 pipelines , 14 source clusters , 86 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 90 commits
+38 passes , 40 pipelines , 15 source clusters , 85 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 98 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -620,3 +620,12 @@ So HRC **never reads its own values back into itself** : a wrong value can not f
 - **Quality** : there is practically no difference in the picture
 - **FPS** : the difference with HRC is **2 - 3 FPS** at most in Path Tracing
 - **RSP** and **RSP PT** run at **50 - 80 FPS** ( without Frame Generation ) , compared to about **20 - 30 FPS** that the engine had before with the plain ReSTIR GI and the plain Path Tracing
+
+Added new **MDLAutoCluster** as an extension for *SourceCluster*
+[PROBLEM]
+Problem with SourceCluster that u have to manually create all Descriptor Layouts and Descriptor Buffers. 
+Now MDLAutoCluster will do it for you , new file .smox has information about *what type of bindings are in that file*
+
+## NOTE:
+MDLAutoCluster does not support Arrays in descriptors , for example Texture2D texturesp[3]
+Only as a data type Texture2DArray 
