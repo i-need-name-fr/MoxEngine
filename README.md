@@ -280,6 +280,7 @@ The second place ( before the update )
 **RSP PT + ReSTIR PT** on the left , **PT + ReSTIR PT** on the right
 
 The first place ( 47 FPS vs 37 FPS on these shots )
+> NOTE: all of these FPS are old values , newer patch contains new FPS
 
 <p>
   <img src="docs/images/indirect_pt_rsppt_1.webp" width="49%">
@@ -287,6 +288,7 @@ The first place ( 47 FPS vs 37 FPS on these shots )
 </p>
 
 The second place ( 40 FPS vs 33 FPS on these shots )
+> NOTE: all of these FPS are old values , newer patch contains new FPS
 
 <p>
   <img src="docs/images/indirect_pt_rsppt_2.webp" width="49%">
