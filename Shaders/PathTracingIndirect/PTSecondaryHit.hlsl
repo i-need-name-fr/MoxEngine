@@ -13,10 +13,7 @@
 #include "../../include/moxSourceCluster/LightHub.hlsl"
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
-#define MOX_SHARC_HEAP_INCLUDED 7
-#define MOX_SHARC_INDIRECT_WRITE 1
-#include "../../include/moxSourceCluster/SharcHeap.hlsl"
-#define MOX_NRC_INCLUDED 8
+#define MOX_NRC_INCLUDED 7
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
 
@@ -589,7 +586,7 @@ GeneralObjectInfo readHitData(const float2 barycentrics , out float objectAO){
         objectAO = textureHub[id].SampleLevel(txSampler , uv , 0).x;
     }
 
-    // the normal looks at the ray ( a back face , or a normal map that tilts the normal away at a groove ) : the same as GI_hit.hlsl and getHitInfo of SHaRC do . without it
+    // the normal looks at the ray ( a back face , or a normal map that tilts the normal away at a groove ) : the same as GI_hit.hlsl does . without it
     // offsetRay moved the origin of the next ray / of the shadow rays to the WRONG side of the surface
     if(dot(normal , V) < 0.0f) normal = -normal;
 
@@ -647,11 +644,6 @@ void processSecondaryBounce(inout RayPayLoadSecondary load , in float2 barycentr
         [branch] if(features.NRC) 
         {
             load.accumulatedColor += load.throughput * AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
-        }
-        else [branch] if(features.useSHaRCCache)
-        {
-            // float3 getGradRadiance(const float3 P , const float3 N , const float d)
-            load.accumulatedColor += load.throughput * Sharc::getGradRadiance(info.P , info.N , length(generalBuffer.playerPosition - info.P)) * info.albedo * (1.0f - info.metallic);
         }
         return;
     }

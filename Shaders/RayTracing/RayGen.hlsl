@@ -13,9 +13,7 @@
 #include "../../include/moxSourceCluster/LightHub.hlsl"
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
-#define MOX_SHARC_HEAP_INCLUDED 7
-#include "../../include/moxSourceCluster/SharcHeap.hlsl"
-#define MOX_NRC_INCLUDED 8
+#define MOX_NRC_INCLUDED 7
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"

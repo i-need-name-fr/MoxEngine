@@ -80,7 +80,7 @@ static const float PI = 3.14159265f;
 
 #define MOX_JDU_NEURONS 64
 
-#define MOX_JDU_INPUT 416
+#define MOX_JDU_INPUT 160
 
 // the neurons of the two hidden layers of NKPD : the diffuse net and the indirect one ( the teacher of JDU ) . 32 , 64 or 128
 #define MOX_NKPD_NEURONS 32
@@ -438,6 +438,12 @@ struct VSM_params{
 float2 octahedralEncode(float3 dir);
 float3 octahedralDecode(float2 uv);
 #endif
+
+#define MOX_HRC_GRID_SIZE 1.0f
+#define MOX_HRC_GRID_X 50.0f
+#define MOX_HRC_GRID_Y 30.0f
+#define MOX_HRC_GRID_Z 50.0f
+
 
 struct ReservoirRSP
 {
@@ -867,7 +873,6 @@ struct GeneralFeatures{
     uint32_t NKPD;
     uint32_t NKPDTrain;
     uint32_t ReSTIRSSS;
-    uint32_t SHaRC;
 
     uint32_t Tesselation;
 
@@ -883,7 +888,6 @@ struct GeneralFeatures{
     uint32_t dustMode;
     uint32_t RSP;
     uint32_t RSPPT;
-    uint32_t useSHaRCCache;
     uint32_t CSM;
 #else
 
@@ -926,7 +930,6 @@ struct GeneralFeatures{
     uint32_t NKPD;
     uint32_t NKPDTrain;
     uint32_t ReSTIRSSS;
-    uint32_t SHaRC;
 
     uint32_t Tesselation;
 
@@ -939,7 +942,6 @@ struct GeneralFeatures{
     uint dustMode;
     uint32_t RSP;
     uint32_t RSPPT;
-    uint32_t useSHaRCCache;
     uint32_t CSM;
 #endif
 };
@@ -1363,93 +1365,6 @@ namespace AI
     }
 }
 
-#define MOX_SHARC_LAYER_COUNT 4
-#define MOX_SHARC_RESOLUTION_DIVISOR 8
-
-// the update of Sharc::Reservoir ( the same meaning as MOX_RSP_* )
-#define MOX_SHARC_MAX_M 32u
-#define MOX_SHARC_MIN_HISTORY 0.04f      // the least share of a new sample in the light of the cell
-#define MOX_SHARC_LOSE_BLEND 0.1f        // how much of the colour difference is added to the share
-#define MOX_SHARC_DISTANCE_RETURN 0.1f   // how fast the hit distance returns from the nearest one to the current one
-#define MOX_SHARC_OUTLIER_MIN_M 4u
-#define MOX_SHARC_OUTLIER_K 3.0f
-#define MOX_SHARC_OUTLIER_ADD 0.1f
-
-namespace Sharc
-{
-    struct TableInfo
-    {
-        float cellSize;
-        uint32_t T;
-        uint32_t offset;
-        float minDistance;
-    };
-
-    struct Reservoir
-    {
-#ifdef __cplusplus
-        alignas(16) glm::vec4 radiance;
-#else
-        float4 radiance;
-#endif
-        uint32_t M;
-        float W;
-        float weightSum;
-        uint32_t valid;
-
-#ifndef __cplusplus
-        void update(Reservoir a , const float canW , const float quality , const float randNum)
-        {
-            const bool noHistory = (M == 0u);
-
-            const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
-            const float lumOld = dot(radiance.xyz , lumK);
-            const float lumNew = dot(a.radiance.xyz , lumK);
-            const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
-
-            if(M > 0u)
-            {
-                const float noise = rsqrt(max(float(M) , 1.0f));
-                const float t = smoothstep(noise , noise + 0.35f , d);
-                const float k = lerp(1.0f , 1.0f / float(M) , t);
-                weightSum *= k;
-                M = max(1u , uint(float(M) * k + 0.5f));
-            }
-
-            const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
-            const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_SHARC_MIN_HISTORY) , MOX_SHARC_LOSE_BLEND * d * quality));
-
-            float3 candidate = a.radiance.xyz;
-            if(M >= MOX_SHARC_OUTLIER_MIN_M)
-            {
-                const float maxLum = lumOld * MOX_SHARC_OUTLIER_K + MOX_SHARC_OUTLIER_ADD;
-                if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
-            }
-            radiance.xyz = lerp(radiance.xyz , candidate , alpha);
-
-            const uint sumM = M + a.M;
-            const uint newM = min(sumM , MOX_SHARC_MAX_M);
-            if(sumM > newM) weightSum *= float(newM) / float(max(sumM , 1u));
-            M = newM;
-            weightSum += canW;
-
-            if(noHistory)
-            {
-                radiance.w = a.radiance.w;
-            }
-            else if(weightSum > 0.0f && weightSum * randNum < canW)
-            {
-                // the nearest hit wins , the distance returns to the current one slowly
-                radiance.w = lerp(min(radiance.w , a.radiance.w) , a.radiance.w , MOX_SHARC_DISTANCE_RETURN);
-            }
-            valid = 1u;
-        }
-#endif
-    };
-#ifdef __cplusplus
-#endif
-}
-
 #define MOX_CSM_MAX_CASCADE 4
 // the cascades 0 .. 2 look along the sun . the last one looks DOWN from above the player ( the top down depth for the sky visibility : is there anything above the point ? )
 #define MOX_CSM_SKY_CASCADE 3
@@ -1471,7 +1386,7 @@ namespace CSM
     };
 }
 
-#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 2
+#define MOX_RSP_PROBE_RESOLUTION_DIVISOR 3
 #define MOX_RSP_PROBE_BUILD_SIZE 4
 #define MOX_RSP_PROBE_SPACING (MOX_INDIRECT_DIVISOR_RESOLUTION * MOX_RSP_PROBE_RESOLUTION_DIVISOR * MOX_RSP_PROBE_BUILD_SIZE)
 #define MOX_RSP_RAY_CAST_REQUIRED 2ul

@@ -7,9 +7,9 @@
 #include TextureHub<<4>>
 #include LightHub<<5>>
 #include SceneReSTIR<<6>>
-#include SharcHeap<<7>>
-#include RSP<<8>>
-#include NRC<<9>>
+#include RSP<<7>>
+#include NRC<<8>>
+#include HRC<<9>>
 
 [SceneBuffers]
 {
@@ -36,12 +36,6 @@
     UniformBuffer lightCascadeBuffer<<ShaderRead>>
 }
 
-[SharcHeap]
-{
-    StorageBuffer tableBuffer<<ShaderRead>>
-    StorageBuffer tableInfoBuffer<<ShaderRead>>
-}
-
 [RSP]
 {
     UniformBuffer RSPGeneral<<ShaderRead>>
@@ -61,4 +55,9 @@
     UniformBuffer outputOffsetBuffer<<ShaderRead>>
     UniformBuffer outputPtrBuffer<<ShaderRead>>
     StorageBuffer outputWeightBuffer<<ShaderRead>>
+}
+
+[HRC]
+{
+    StorageBuffer HRCReservoirBuffer<<ShaderWrite>>
 }

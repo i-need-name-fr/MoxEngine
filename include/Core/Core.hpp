@@ -8,7 +8,7 @@
 #include "../moxSourceCluster/AtmoScat.hpp"
 #include "../moxSourceCluster/LightHub.hpp"
 #include "../moxSourceCluster/TextureHub.hpp"
-#include "../moxSourceCluster/SharcHeap.hpp"
+#include "../moxSourceCluster/HRC.hpp"
 #include "../moxSourceCluster/VolSource.hpp"
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/BloomSource.hpp"
@@ -39,7 +39,7 @@ namespace mox
             Source::pLightHub lights{};
             Source::pTextureHub textures{};
             Source::pAtmoScat atmo{};
-            Source::pSharcHeap sharc{};
+            Source::pHRC hrc{};
             Source::AI::pNeuralRadianceCache nrc{};
             Source::AI::pNKPD nkpd;
             Source::AI::pJDU jdu{};
@@ -138,7 +138,6 @@ namespace mox
             guiPass = nullptr;
             rt = nullptr;
             pt = nullptr;
-            sharcPass = nullptr;
             mrt = nullptr;
             pProcess = nullptr;
             volumentric = nullptr;
@@ -200,7 +199,7 @@ namespace mox
             eForge = nullptr;
 
             step("the sources");
-            sources.sharc = nullptr;
+            sources.hrc = nullptr;
             sources.vol = nullptr;
             sources.lights = nullptr;
             sources.atmo = nullptr;
@@ -291,9 +290,9 @@ namespace mox
                     sources.vol = std::make_shared<Source::VolSource>(ctx);
 
                     {
-                        Source::SharcHeap::CreateInfo sharc{};
-                        sharc.context = ctx;
-                        sources.sharc = std::make_shared<Source::SharcHeap>(sharc);
+                        Source::HRC::CreateInfo hrc{};
+                        hrc.context = ctx;
+                        sources.hrc = std::make_shared<Source::HRC>(hrc);
                     }
 
                     {
@@ -495,7 +494,7 @@ namespace mox
         
         MOX_NO_DISCARD ErrorDataOutput<void> initPasses() noexcept
         {
-            if(!context || !sources.buffers || !sources.images || !sources.restir || !sources.lights || !sources.textures || !sources.atmo || !sources.vol || !sources.sharc)
+            if(!context || !sources.buffers || !sources.images || !sources.restir || !sources.lights || !sources.textures || !sources.atmo || !sources.vol || !sources.hrc)
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create the passes , since the sources are not created ( initSources )");
             }
@@ -512,7 +511,7 @@ namespace mox
                 {
                     SourceCluster* clusters[] = {
                         sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
-                        sources.lights.get() , sources.restir.get() , sources.sharc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
+                        sources.lights.get() , sources.restir.get() , sources.hrc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
                         sources.rsp.get() , sources.csm.get()
                     };
 
@@ -572,19 +571,6 @@ namespace mox
                     info.context = ctx;
                     info.path_S = "../Shaders/mRT/mRT";
                     mrt = std::make_shared<Passes::mRTPass>(info);
-                }
-
-                {
-                    const VkExtent2D res = ctx->getResolutionExtent();
-                    const VkExtent2D tiles = {(res.width + MOX_SHARC_RESOLUTION_DIVISOR - 1u) / MOX_SHARC_RESOLUTION_DIVISOR , (res.height + MOX_SHARC_RESOLUTION_DIVISOR - 1u) / MOX_SHARC_RESOLUTION_DIVISOR};
-
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "SHaRCPass";
-                    info.path_S = "../Shaders/SHaRC/SHaRCPass";
-                    info.dispatchExtent = ComputeNode::threadsFor(tiles);
-                    info.condition = [](const GeneralFeatures& f){return f.SHaRC != 0;};
-                    sharcPass = std::make_shared<ComputeNode>(info);
                 }
 
                 {
@@ -890,7 +876,7 @@ namespace mox
                 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get()
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get()
                         , rspUpdate.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
@@ -929,7 +915,7 @@ namespace mox
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , sharcPass.get() , rspUpdate.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , rspUpdate.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
@@ -1091,7 +1077,6 @@ namespace mox
             featureSettings.RSP = false;
             featureSettings.RSPPT = false;
             featureSettings.CSM = false;
-            featureSettings.useSHaRCCache = false;
 
             featureSettings.lowCount = 0.65f;
             featureSettings.highCount = 0.90f;
@@ -1522,7 +1507,6 @@ namespace mox
                     if(gui::Button(info.NRC ? "NRC ON" : "NRC OFF"))
                     {
                         info.NRC = !info.NRC;
-                        info.useSHaRCCache = false;
                     }
                 }
                 gui::Separator();
@@ -1549,14 +1533,6 @@ namespace mox
                 gui::Spacing();
             }
 
-            gui::Separator();
-            {
-                if(gui::Button(info.useSHaRCCache ? "SHaRC Cache ON" : "SHaRC Cache OFF"))
-                {
-                    info.useSHaRCCache = !info.useSHaRCCache;
-                    info.NRC = false;
-                }
-            }
             gui::Separator();
 
             if(gui::Button(Passes::mRTPass::enabled ? "G buffer : mRT ( ray tracing )" : "G buffer : raster ( mesh shaders )")){
@@ -1587,7 +1563,6 @@ namespace mox
                 if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
                 {
                     info.RSP = !info.RSP;
-                    info.SHaRC = false;
                     info.ReSTIRGI = false;
                     info.RSPPT = info.PT ? true : info.RSPPT;
                 }
@@ -1615,7 +1590,6 @@ namespace mox
                         if(gui::Button(info.ReSTIRGI ? "ReSTIR GI : ON" : "ReSTIR GI : OFF")){
                             info.ReSTIRGI = !info.ReSTIRGI;
                             info.NRCFull = false;
-                            info.SHaRC = false;
                             info.RSP = false;
                         }
                     }
@@ -1630,24 +1604,12 @@ namespace mox
                     gui::EndDisabled();
                     gui::Separator();
 
-                    {
-                        if(gui::Button(info.SHaRC ? "SHaRC: ON" : "SHaRC: OFF")){
-                            info.SHaRC = !info.SHaRC;
-                            info.ReSTIRGI = false;
-                            info.NRCFull = false;
-                            info.RSP = false;
-                        }
-                    }
-
-                    gui::Separator();
-
                     gui::BeginDisabled(!info.RT);
                     {
                         if(gui::Button(info.NRCFull ? "NRCFull ON" : "NRCFull OFF"))
                         {
                             info.NRCFull = !info.NRCFull;
                             info.NRC = false;
-                            info.SHaRC = false;
                         }
                     }
                     gui::EndDisabled();
@@ -1883,7 +1845,6 @@ namespace mox
 
         Passes::pPostProcess pProcess{};
         Passes::pVolumentric volumentric{};
-        pComputeNode sharcPass{};
         Passes::pmRTPass mrt{};
 
         Passes::pRayTracing rt{};

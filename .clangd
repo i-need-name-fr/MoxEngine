@@ -1,0 +1,6 @@
+CompileFlags:
+  CompilationDatabase: build
+  Add:
+    - -IC:/Users/mosha/sdk/streamline-release-2.14.16/extracted/include
+    - -IC:/Users/mosha/MoxEngine
+    - -IC:/Users/mosha/MoxEngine/include

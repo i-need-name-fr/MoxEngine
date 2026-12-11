@@ -34,7 +34,7 @@ This engine by that time contains such features as :
 12. IBL ( diffuse irradiance of the sky )
 13. JDU - Joint Denoiser Upscaler , a small MLP on Cooperative Vector that denoises and upscales the indirect light
 14. ReSTIR Surface Scattering ( subsurface scattering with reservoirs )
-15. RSP - Reservoir Screen Probes , own idea of Global Illumination ( Ray Tracing and Path Tracing ) , the cleanest indirect light of the engine at **35 - 50 FPS** ( without Frame Generation )
+15. RSP - Reservoir Screen Probes , own idea of Global Illumination ( Ray Tracing and Path Tracing ) , the cleanest indirect light of the engine at **50 - 80 FPS** ( without Frame Generation ) . RSP works too well
 16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
 17. GPU timers for every pass
 18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
@@ -49,7 +49,7 @@ Which is Responsible for denoising a little the output result by making it stabl
 1. ReSTIR GI
 2. NRC
 3. ReSTIR PT
-4. Reservoir Radiance Caching ( the idea based on SHaRC )
+4. HRC - Hashed Reservoir Caching ( own idea , the multibounce for RSP )
 5. RSP and RSP PT ( Reservoir Screen Probes , own idea , Ray Tracing and Path Tracing )
 
 ## Workthough all these features
@@ -293,7 +293,7 @@ The second place ( 40 FPS vs 33 FPS on these shots )
   <img src="docs/images/indirect_pt_restirpt_2.webp" width="49%">
 </p>
 
-> RSP works at **35 - 50 FPS** both in Ray Tracing and in Path Tracing ( RSP PT ) , without Frame Generation
+> **RSP works too well** : with HRC both **RSP** and **RSP PT** run at **50 - 80 FPS** without Frame Generation , and the picture stays clean ( see *PATCH 11.12* )
 
 ### Memory of ReSTIR GI and RSP
 
@@ -554,7 +554,7 @@ Added **RSP PT** , the path traced version of RSP
 2. In Path Tracing the diffuse bounce of ReSTIR PT asks the probes instead of tracing a path , the mirror surfaces still trace their rays
 3. The passes of RSP are added into the graph of Path Tracing
 
-**RSP is now the cleanest indirect light of the engine** , it works at **35 - 50 FPS** in Ray Tracing and in Path Tracing ( without Frame Generation )
+**RSP is now the cleanest indirect light of the engine** , and honestly it works too well : up to **70 FPS** without Frame Generation
 > The pictures are in *COMPARISON OF THE INDIRECT LIGHT* , part 4
 > The price of it : the probes do not check the visibility for every pixel , so the small contact details can be softer than in the plain Path Tracing
 
@@ -562,3 +562,41 @@ Added **RSP PT** , the path traced version of RSP
 > the view direction of the hit was set only for the point lights , without it the Fresnel was 1 and the diffuse part was 0
 > fixed in the probes of RSP , ReSTIR GI , the reflections of Ray Tracing and SHaRC
 > The numbers are what each technique needs on its own : the engine keeps both , so the buffers of ReSTIR GI stay allocated while RSP is on
+
+## PATCH 11.12
+
+Added **HRC** - **Hashed Reservoir Caching** , it replaces SHaRC
+
+**THE PROBLEM** : the probes of RSP live in *Screen Space* , so for the multibounce they know nothing about the places outside of the screen
+**SOLUTION** : a cache in *World Space* , that remembers what light comes to a place **from a direction**
+
+## How HRC works
+
+The world is divided into cells ( 1 m ) , every cell has **8 reservoirs** , one for each octant of the direction . So the key is *position + direction* , not *position + normal* as in SHaRC
+
+## How the history is created
+
+1. Every ray of a probe writes its result into the cell of the probe , in the direction of the ray
+2. The sample was made at the point of the probe , but the reservoir belongs to the whole cell , so it is moved to the center of the cell with a **jacobian** ( the samples that change too much are not written )
+3. Every write adds to the history ( *M* ) of the reservoir
+4. A reservoir is **valid** only after enough history ( *M >= 16* ) , before that nobody reads it
+
+## How HRC is used
+
+In **RSP PT** , starting from the second hit , the path can ask HRC . If the reservoir is valid , the path takes the cached light and **stops** , no more rays are traced , since HRC already knows what comes next
+> It is much cheaper than tracing : it is only one read of a buffer
+
+## Why the history is always clean
+
+The result of every path is stored separately from what is shown on the screen :
+- **for the picture** : the whole path , with HRC or with the tail ( NRC or RSP of the previous frame )
+- **for the cache** : only the light that the rays really traced , **before** HRC and the tail were added
+
+So HRC **never reads its own values back into itself** : a wrong value can not feed itself and stay in the cache , it is always replaced by new traced samples
+> In the basic **RSP** the cache is only written , from the radiance of the probes
+
+## Results
+
+- **Quality** : there is practically no difference in the picture
+- **FPS** : the difference with HRC is **2 - 3 FPS** at most in Path Tracing
+- **RSP** and **RSP PT** run at **50 - 80 FPS** ( without Frame Generation ) , compared to about **20 - 30 FPS** that the engine had before with the plain ReSTIR GI and the plain Path Tracing

@@ -15,16 +15,13 @@
 #include "../../include/moxSourceCluster/LightHub.hlsl"
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
-#define MOX_SHARC_HEAP_INCLUDED 7
-#define MOX_SHARC_INDIRECT_WRITE 1
-#include "../../include/moxSourceCluster/SharcHeap.hlsl"
-#define MOX_NRC_INCLUDED 8
+#define MOX_NRC_INCLUDED 7
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
-#define MOX_JDU_INCLUDED 9
+#define MOX_JDU_INCLUDED 8
 #include "../../include/AI/JDU/JDU.hlsl"
-#define MOX_RSP_INCLUDED 10
+#define MOX_RSP_INCLUDED 9
 #include "../../include/moxSourceCluster/RSP.hlsl"
 
 
@@ -603,15 +600,5 @@ void main()
     indirectDistance[indirectPixel] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRPTBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = pt;
     ReSTIRGIBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = (ReservoirGI)0;
-    if(pixelCheck[directPixel] == COLOR_PIXEL && pt.M > 0u && dHit > 0.0f && !isSpecularMode(info.roughness , info.metallic))
-    {
-        Sharc::RecordData record;
-        record.radiance = totalIndirect / albedoSafe;
-        record.P = info.P;
-        record.N = info.N;
-        record.distance = dHit;
-        record.seed = seed;
-        Sharc::recordSHaRC(record);
-    }
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

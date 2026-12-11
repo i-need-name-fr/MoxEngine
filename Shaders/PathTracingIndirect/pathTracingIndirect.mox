@@ -5,10 +5,9 @@
 #include TextureHub<<4>>
 #include LightHub<<5>>
 #include SceneReSTIR<<6>>
-#include SharcHeap<<7>>
-#include NRC<<8>>
-#include JDU<<9>>
-#include RSP<<10>>
+#include NRC<<7>>
+#include JDU<<8>>
+#include RSP<<9>>
 
 [stage:raytracing]
 
@@ -53,12 +52,6 @@
     StorageBuffer ReSTIRPTBuffer<<PREV , ShaderRead>>
     StorageBuffer ReSTIRGIBuffer<<CURRENT , ShaderRead>>
 
-}
-
-[SharcHeap]
-{
-    StorageBuffer tableBuffer<<ShaderBoth>>
-    StorageBuffer tableInfoBuffer<<ShaderRead>>
 }
 
 [NRC]

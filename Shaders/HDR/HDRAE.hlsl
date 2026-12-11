@@ -14,14 +14,29 @@ uint32_t computeBit(const float3 radiance)
     return min(uint(t * 254.0f + 1.0f), 255u);
 }
 
+groupshared uint localHist[256];
+
 [shader("compute")]
 [numthreads(8 , 8 ,1)]
-void main(uint3 id : SV_DispatchThreadID)
+void main(uint3 id : SV_DispatchThreadID , uint gi : SV_GroupIndex)
 {
+    [unroll]
+    for(uint k = 0 ; k < 4 ; k++) localHist[gi * 4 + k] = 0;
+    GroupMemoryBarrierWithGroupSync();
+
     uint32_t width , height;
     DLSSImage.GetDimensions(width , height);
-    uint2 size = uint2(width , height);
-    if(any(id.xy >= size)) return;
-    const uint32_t bit = computeBit(DLSSImage[id.xy].xyz);
-    InterlockedAdd(histoGram[bit] , 1);
+    if(all(id.xy < uint2(width , height)))      // no early return : every thread has to reach the barriers
+    {
+        const uint32_t bit = computeBit(DLSSImage[id.xy].xyz);
+        InterlockedAdd(localHist[bit] , 1);
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    [unroll]
+    for(uint b = 0 ; b < 4 ; b++)
+    {
+        const uint count = localHist[gi * 4 + b];
+        if(count != 0) InterlockedAdd(histoGram[gi * 4 + b] , count);
+    }
 }

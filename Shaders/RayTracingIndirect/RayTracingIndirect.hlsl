@@ -13,13 +13,10 @@
 #include "../../include/moxSourceCluster/LightHub.hlsl"
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
-#define MOX_SHARC_HEAP_INCLUDED 7
-#define MOX_SHARC_INDIRECT_WRITE 1
-#include "../../include/moxSourceCluster/SharcHeap.hlsl"
-#define MOX_NRC_INCLUDED 8
+#define MOX_NRC_INCLUDED 7
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
-#define MOX_RSP_INCLUDED 10
+#define MOX_RSP_INCLUDED 9
 #include "../../include/moxSourceCluster/RSP.hlsl"
 
 struct HitRayPayLoad{
@@ -394,7 +391,7 @@ GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDir
 // two pixels in this shader : indirectPixel is a pixel of indirectImage / the reservoirs ( any resolution , see MOX_INDIRECT_DIVISOR_RESOLUTION ) ,
 // directPixel is a pixel of the G buffer ( the full resolution ) . they are never mixed : the sizes are always taken from GetDimensions ( IndirectPixels.hlsl )
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
-#define MOX_JDU_INCLUDED 9
+#define MOX_JDU_INCLUDED 8
 #include "../../include/AI/JDU/JDU.hlsl"
 
 GeneralObjectInfo infoFromGBuffer(uint2 directPixel){
@@ -817,10 +814,6 @@ namespace ReSTIRGI{
         {
             result += AI::NRC::askNRC(data.P , data.N);
         }
-        else [branch] if(features.useSHaRCCache)
-        {
-            result += Sharc::askSHaRC(data.P , data.N , data.metallic);
-        }
         else
         {
             result += previousBounce(data);
@@ -1088,7 +1081,7 @@ namespace ReSTIRGI{
                 // the reservoir of prevIndirect was made for this pixel of the G buffer ( the jitter of the last frame ) : its position and normal are the ones the jacobian needs
                 const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
                 if(historyMatchesPosition(info.P , prevDirect)){
-                    // the motion on the screen : from the pixel of the G buffer that this indirect pixel looks at to the point where the same surface was in the last frame ( the same measure as the SHaRC )
+                    // the motion on the screen : from the pixel of the G buffer that this indirect pixel looks at to the point where the same surface was in the last frame 
                     const uint2 directPixel = indirectToDirectPixel(indirectPixel , indirectJitter(indirectPixel , generalBuffer.frameIndex));
                     const float2 dSize = float2(directSize());
                     const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
@@ -1275,15 +1268,6 @@ void main(uint3 id : SV_DispatchThreadID)
                 totalIndirect = gi.bounce(info.albedo , info.N , info.metallic , info.P);
             }
         }
-        else [branch] if(features.SHaRC)
-        {
-            const float d = length(generalBuffer.playerPosition - info.P);
-            const uint index = Sharc::getIndex(info.P , info.N , d);
-            const Sharc::Reservoir sharc = Sharc::tableBuffer[index];
-            dHit = (sharc.valid != 0u) ? max(sharc.radiance.w , 1.0f) : 10000.0f;
-            const float3 rad = Sharc::getGradRadiance(info.P , info.N , d);
-            totalIndirect = rad * info.albedo * (1.0f - info.metallic);
-        }
         else [branch] if(features.NRCFull)
         {
             totalIndirect = AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
@@ -1305,17 +1289,6 @@ void main(uint3 id : SV_DispatchThreadID)
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRGIBuffer[bufferIndex(id.xy , width , height)] = gi;
     RSP::RSPImage[bufferIndex(id.xy , width , height)] = rsp;
-
-    if(pixelCheck[directPixel] == COLOR_PIXEL && dHit > 0.0f && !isSpecularMode(info.roughness , info.metallic))
-    {
-        Sharc::RecordData record;
-        record.radiance = totalIndirect / albedoSafe;
-        record.P = info.P;
-        record.N = info.N;
-        record.distance = dHit;
-        record.seed = seed;
-        Sharc::recordSHaRC(record);
-    }
 
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

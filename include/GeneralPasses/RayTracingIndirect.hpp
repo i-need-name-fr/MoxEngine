@@ -41,7 +41,7 @@ namespace Passes
             return _implCreatePipe();
         }
 
-        // this pass is only in the graph of the ray tracing mode : the shader itself chooses the source of the indirect light ( ReSTIR GI , SHaRC , NRC ) by the features , so it runs every frame
+        // this pass is only in the graph of the ray tracing mode : the shader itself chooses the source of the indirect light ( ReSTIR GI , RSP , NRC ) by the features , so it runs every frame
         virtual bool requestExecution() const noexcept override
         {
             return true;

@@ -13,14 +13,14 @@
 #include "../../include/moxSourceCluster/LightHub.hlsl"
 #define MOX_RESTIR_INCLUDED 6
 #include "../../include/moxSourceCluster/SceneResTIR.hlsl"
-#define MOX_SHARC_HEAP_INCLUDED 7
-#include "../../include/moxSourceCluster/SharcHeap.hlsl"
-#define MOX_RSP_INCLUDED 8
+#define MOX_RSP_INCLUDED 7
 #include "../../include/moxSourceCluster/RSP.hlsl"
-#define MOX_NRC_INCLUDED 9
+#define MOX_NRC_INCLUDED 8
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
+#define MOX_HRC_INCLUDED 9
+#include "../../include/moxSourceCluster/HRC.hlsl"
 
 
 struct [raypayload] HitRayPayLoad{
@@ -756,10 +756,6 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
     {
         result += AI::NRC::askNRC(data.P , data.N);
     }
-    else [branch] if(features.useSHaRCCache)
-    {
-        result += Sharc::askSHaRC(data.P , data.N , data.metallic);
-    }
     else
     {
         float bouncePdf;
@@ -781,6 +777,9 @@ struct PTHit
     float3 accumulatedColor;
     float3 throughput;
 };
+
+// outputs the direct too now
+// 
 
 void computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x1Pos , inout PTHit load){
     if(!info.didHit){
@@ -882,11 +881,13 @@ void computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x1P
 struct GIHit
 {
     float3 radiance;
+    float3 indirect;
     float3 direction;
     bool didhit;
     float distance;
+    float3 hitPos;
+    float3 hitNormal;   // 0 for the sky
 };
-
 
 
 GIHit GITraceRay(const float3 P , const float3 N , const float3 direction , inout uint seed)
@@ -922,6 +923,9 @@ GIHit GITraceRay(const float3 P , const float3 N , const float3 direction , inou
         info.radiance = hitData.albedo;
         info.distance = 10000.0f;
         info.didhit = false;
+        info.indirect = 0.0f;
+        info.hitPos = 0.0f;
+        info.hitNormal = 0.0f;
         return info;
     }
 
@@ -931,6 +935,9 @@ GIHit GITraceRay(const float3 P , const float3 N , const float3 direction , inou
     info.radiance = radiance;
     info.distance = length(hitData.worldPos - P);
     info.didhit = true;
+    info.indirect = 0.0f;
+    info.hitPos = hitData.worldPos;
+    info.hitNormal = hitData.normal;
     return info;
 }
 
@@ -940,10 +947,6 @@ float3 pathTail(const HitRayPayLoad hit , inout uint seed)
     {
         return AI::NRC::askNRC(hit.worldPos , hit.normal) * (1.0f - hit.metallic);
     }
-    else [branch] if(features.useSHaRCCache)
-    {
-        return Sharc::askSHaRC(hit.worldPos , hit.normal , hit.metallic);
-    }
 
     float pdf;
     float3 L;
@@ -952,6 +955,9 @@ float3 pathTail(const HitRayPayLoad hit , inout uint seed)
     const float3 Li = RSP::askPrevRSP(L , hit.worldPos , hit.normal , distance);
     return Li * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , hit.normal , L , hit.metallic) / max(pdf , 1e-4f);
 }
+
+// needs to output direct , the direct can be earned by first bounce 
+
 
 GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , inout uint seed)
 {
@@ -966,7 +972,7 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
     ray.TMin = 0.01f;
 
     HitRayPayLoad hitData;
-    bool hasTail = true; // will be used for NRC , prev RSP or SHaRC
+    bool hasTail = true; // will be used for NRC or prev RSP
 
     PTHit load;
     load.accumulatedColor = 0.0f;
@@ -974,6 +980,10 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
 
     float3 prevX1 = P;
     HitRayPayLoad tailHit = (HitRayPayLoad)0;
+
+    float3 indirect = 0.0f;
+    float3 direct = 0.0f;
+    bool usedHRC = false;
 
     [unroll] for(uint32_t i = 0 ; i < MAX_PT_RAY_CAST ; i++)
     {
@@ -1013,6 +1023,7 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
             load.throughput *= (fcos / pdf);
             const float3 carried = load.throughput * hitData.albedo;
             const float chance = clamp(max(carried.x , max(carried.y , carried.z)) , 0.05f , 0.95f);
+
             if(chance < rand(seed))
             {
                 hasTail = false; 
@@ -1023,6 +1034,22 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
             prevX1 = hit.worldPos;
             ray.Direction = L;
             ray.Origin = offsetRay(hit.worldPos , hit.normal , generalBuffer.playerPosition);;
+
+            if(i == 0)
+            {
+                direct = load.accumulatedColor ;
+            }
+
+            if(i >= 1 && chance * 2 > rand(seed) && HRC::askValidHRCAt(HRC::HRCReservoirBuffer[HRC::getHRCIndex(hit.worldPos , ray.Direction)])) // if the sample is VALID
+            // if the change is lower and if the HRC has valid history
+            // however HRC's history will always get updated
+            {
+                indirect = load.accumulatedColor; // we want only clean data , without HRC , therefore if we asked HRC , we need to know what was the value before that
+                load.accumulatedColor += load.throughput * HRC::askHRC(hit.worldPos , ray.Direction); // the same point as the check above , ray.Origin can be in the next cell
+                hasTail = false; // we dont need tail since the HRC is already multibounce
+                usedHRC = true;
+                break; // if we use HRC as a multibounce , we dont need to trace all other rays , HRC will do it for free , due to having clean cache
+            }
         }
         else
         {
@@ -1040,19 +1067,32 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
         info.radiance = hitData.albedo;
         info.distance = 10000.0f;
         info.didhit = false;
+        info.indirect = hitData.albedo; // the sky is what comes from this direction , HRC has to store it
+        info.hitPos = 0.0f;
+        info.hitNormal = 0.0f;
         return info;
+    }
+
+    if(!usedHRC)
+    {
+        indirect = load.accumulatedColor; // direct + bounces , before the tail
     }
 
     if(hasTail)
     {
-        load.accumulatedColor += load.throughput * pathTail(tailHit , seed);
+        load.accumulatedColor += load.throughput * pathTail(tailHit , seed); // we dont want to read multibounce here , since it might not also be valid , we only want PURE data
     }
+
+    // so basically everything else in accumulated color is basically indirect 
 
     GIHit info;
     info.direction = nextDir;
     info.radiance = load.accumulatedColor * hitData.albedo;
     info.distance = length(hitData.worldPos - P);
     info.didhit = true;
+    info.indirect = indirect * hitData.albedo; // the same scale as radiance : the light that comes to P
+    info.hitPos = hitData.worldPos;
+    info.hitNormal = hitData.normal;
     return info;
 }
 
@@ -1109,6 +1149,9 @@ void main(uint3 id : SV_DispatchThreadID)
     float missWeight = 0.0f;
     float missCount = 0.0f;
 
+    float3 indirect = 0.0f;
+    GIHit lastRay = (GIHit)0;   // the geometry of one ray of the texel , for the write of HRC
+
     [unroll]
     for(uint32_t i  = 0 ; i < MOX_RSP_RAY_CAST_REQUIRED ; i++)
     {
@@ -1128,6 +1171,9 @@ void main(uint3 id : SV_DispatchThreadID)
         const float dirW = saturate(dot(dir , info.direction));
         const float w = dirW * normalW;
         radiance += info.radiance * w;
+        lastRay = info;
+        indirect += info.indirect * w; // we wont check if its RSPPT or not , since if it will be 0.0f
+        // it still will be devided by weightSum = 0.0f
         weightSum += w;
 
         if(info.didhit)
@@ -1144,7 +1190,9 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     const bool texelHit = (float(missCount) <= float(MOX_RSP_RAY_CAST_REQUIRED) * 0.5f) && (hitWeight > 0.0f);
     float distance = texelHit ? hit / max(hitWeight , 1e-3f) : miss / max(missWeight , 1e-3f);
+
     radiance /= max(weightSum , 1e-4f);
+    indirect /= max(weightSum , 1e-4f);
 
     RSP::Reservoir a;
     a.radiance = float4(radiance , distance);
@@ -1192,4 +1240,25 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     RSP::reservoirBuffer[index] = finalR;
+
+    // now we update the information in HRC , we wont be using Reservoir.radiance as a filtered and denoised example , since the Reservoir.radiance might contain HRC 
+    // and we want only CLEAN 
+    if(weightSum <= 0.0f) return;   // the rays went under the surface of the probe : their 0 is not a sample
+
+    uint hrcSeed = initSeed(id.xy , generalBuffer.frameIndex) + 7919u;
+    [branch] if(features.RSPPT)
+    {
+
+        // if its RSP PT required , we read data from float3 indirect 
+        HRC::writeHRC(hrcSeed , indirect , probe.position , lastRay.direction , lastRay.hitPos , lastRay.hitNormal);
+
+    }
+    else
+    {
+
+        // otherwise if its a basic RSP , we still want to write cache , however it will be more difficult , since the position and normal are from probe
+        // we read radiance , since its clean , it doesnt ask HRC , only prev RSP , but its also pretty valid , if it cause problems , i will change it later
+        HRC::writeHRC(hrcSeed , radiance , probe.position , lastRay.direction , lastRay.hitPos , lastRay.hitNormal);
+
+    }
 }

@@ -12,7 +12,7 @@
 // normal , albedo , the linear depth , roughness , metallic , the ao map of the material , pixelCheck ) . the pass runs AFTER the Deferred render and overwrites its G buffer ( the depth attachment of the raster
 // pass stays : DLSS , HiZ and the culling still use it ) . if a bug disappears with mRT ON , it was in the raster G buffer ( culling , missing meshlets ) ; if it stays , it is not
 //
-// the material of the hit is read the same way as getHitInfo of SHaRCPass.hlsl does it ( the same maps , the same parallax )
+// the material of the hit is read with the same maps and the same parallax as in the other passes
 
 struct HitSurface{
     float3 position;
@@ -111,7 +111,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const HitSurface surface = interpolateHit(meshID , rq.CommittedPrimitiveIndex() , rq.CommittedTriangleBarycentrics());
     const float4x4 model = instanceBuffer[meshBuffer[meshID].instanceIndex];
 
-    // the same matrices as the vertex shader of the Deferred render ( see getHitInfo of SHaRCPass.hlsl )
+    // the same matrices as the vertex shader of the Deferred render 
     const float3 N = normalize(mul(normalMatrix3x3((float3x3)model) , surface.normal));
     const float3 T = normalize(mul(model , float4(surface.tangent , 0.0f)).xyz);
     const float3 B = normalize(mul(model , float4(surface.bitangent , 0.0f)).xyz);
