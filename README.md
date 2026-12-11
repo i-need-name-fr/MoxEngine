@@ -299,13 +299,14 @@ The second place ( 40 FPS vs 33 FPS on these shots )
 
 ### Memory of ReSTIR GI and RSP
 
-| screen | ReSTIR GI | RSP ( everything ) | difference |
-|---|---|---|---|
-| 1920x1080 | 63.3 MiB | **40.1 MiB** | -23.2 MiB ( -37% ) |
-| 2560x1440 | 112.5 MiB | **71.2 MiB** | -41.3 MiB ( -37% ) |
-| 3840x2160 | 253.1 MiB | **160.2 MiB** | -92.9 MiB ( -37% ) |
+| screen | ReSTIR GI | RSP | RSP + HRC | RSP + HRC against ReSTIR GI |
+|---|---|---|---|---|
+| 1920x1080 | 63.3 MiB | 40.1 MiB | **58.4 MiB** | -4.9 MiB ( -8% ) |
+| 2560x1440 | 112.5 MiB | 71.2 MiB | **89.5 MiB** | -23.0 MiB ( -20% ) |
+| 3840x2160 | 253.1 MiB | 160.2 MiB | **178.5 MiB** | -74.6 MiB ( -29% ) |
 
-> The details of the count are in *PATCH 08.12*
+> **HRC** is always **18.3 MiB** on any resolution : 50 x 30 x 50 cells x 8 reservoirs x 32 bytes , one buffer
+> The details of the count of RSP are in *PATCH 08.12*
 
 ## What is new in the engine itself
 1. **MDL** - the language of *.mox* files , it gives *auto barriers* and automatic binding of descriptor buffers ( a VS Code extension validates it )
@@ -398,6 +399,23 @@ Examples
 > RenderGraph has multiple pathes to exectute
 > RenderGraph provides with all Sources it contains
 > RenderGraph has its own buffer for sources named **GENERAL BUFFER** , purpose of it is to share source to NodePass that has **general** set
+
+# NOTE : DRIVER BUG ( DEVICE LOST )
+
+While training **JDU** on *Cooperative Vector* i found a crash that looks like a bug of the driver ( RTX 5090 , driver 610.88 )
+
+- When the input layer is big enough , Vulkan returns **VK_ERROR_DEVICE_LOST** , even though the size is far below the limit that the device reports itself ( *maxCooperativeVectorComponents = 1024* )
+- *VK_EXT_device_fault* shows **WRITE_INVALID** at an address that **does not belong to any buffer** of the engine : the pointer is created by itself , and the GPU tries to write there
+- It happens only in the **outerProduct** of the input layer during the backpropagation , the forward pass of the same network works fine
+- **DXC** and **spirv-val** find nothing wrong in the shader
+
+| input layer ( neurons x input ) | result |
+|---|---|
+| 128 x 288 | works |
+| 128 x 320 | device lost |
+| 64 x 320 | works |
+
+> The exact cause is still unknown , it looks like it depends on the size of the weight matrix . If you get a device lost during training , try a smaller input layer first
 
 # Next Features
 
