@@ -8,6 +8,9 @@
 #include <format>
 #include <algorithm>
 #include <optional>
+#include <unordered_set>
+#include "MDLLib.hpp"
+
 
 namespace mox
 {
@@ -71,18 +74,13 @@ namespace mox
         bool dispatchDeclared{false};
     };
 
-    // the old name is kept , since NodePass and DescriptorLayout use DescriptorFile::_moxGeneralSet
-    class DescriptorFile final 
-    {
-    public:
-        inline static const std::string _moxGeneralSet = "GENERAL";
+    /*
+    
+    NOTE: SOURCES WITH ARRAYS ARE NOT SUPPORTED 
+    Example is TextureHub , it has a massive amount of textures , and its not supported yet                                                                        
+    
+    */
 
-        inline static std::string AttachmentKey(const std::string& name , const uint32_t pingPongRequired , const uint32_t pingPongCurrent) noexcept
-        {
-            if(!pingPongRequired) return name;
-            return name + "_" + std::to_string(pingPongCurrent);
-        }
-    };
 }
 
 
@@ -98,6 +96,22 @@ namespace MDL
         {
             return _implCompileFile(path);
         }
+
+        // CompileSource
+
+        /*
+        
+        during the compilation , the MDL will check included files
+        format:
+        
+        import<<index>> "path to the .smox"
+
+
+        it will go to that file , the location of file should be in path of project
+        "include/moxSource/HRC.smox" for example
+        the name of the set is the name after export in that file , and every variable of [name] is checked against it
+        
+        */
 
     private:
 
@@ -199,6 +213,52 @@ namespace MDL
         }
 
         inline static constexpr uint32_t maxBuffer = 256;
+
+        inline static std::string_view _implDescriptorTypeName(const VkDescriptorType type) noexcept
+        {
+            switch(type)
+            {
+                case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: return StorageBuffer;
+                case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: return UniformBuffer;
+                case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE: return StorageImage;
+                case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: return SampledImage;
+                default: break;
+            }
+
+            return "Unknown";
+        }
+
+        // the variable of an imported set has to exist in its .smox with the same type and ping pong
+        inline static ErrorDataOutput<void> _implCheckImported(const MDLImporter& importer , const DescriptorAttachment& descriptor) noexcept
+        {
+            const MVEDescriptorInfo* info = importer.getInfo(descriptor.name , descriptor.pingPongSystem , descriptor.pingPongIndex);
+            if(!info)
+            {
+                if(!importer.containsAttachment(descriptor.name))
+                {
+                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("the set {} has no descriptor {}" , descriptor.source , descriptor.name));
+                }
+
+                if(!descriptor.pingPongSystem)
+                {
+                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("the descriptor {} of the set {} is a ping pong one , it needs {} or {}" , descriptor.name , descriptor.source , PPCurrent , PPPrev));
+                }
+
+                if(importer.getInfo(descriptor.name))
+                {
+                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("the descriptor {} of the set {} is not a ping pong one , remove {} / {}" , descriptor.name , descriptor.source , PPCurrent , PPPrev));
+                }
+
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("the descriptor {} of the set {} has no {} side in the .smox" , descriptor.name , descriptor.source , descriptor.pingPongIndex ? PPCurrent : PPPrev));
+            }
+
+            if(info->dType != descriptor.type)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("wrong type of the descriptor {} , it is {} here , but {} in the .smox of the set {}" , descriptor.name , _implDescriptorTypeName(descriptor.type) , _implDescriptorTypeName(info->dType) , descriptor.source));
+            }
+
+            return {};
+        }
 
         inline static ErrorDataOutput<void> _implProcessAttachmentDeclaration(const std::string __declaration , DescriptorAttachment& __descriptor) noexcept
         {   
@@ -308,6 +368,9 @@ namespace MDL
             std::ifstream file(filePath.string(), std::ios::in);
             MOX_UNLIKELY if(!file.is_open()) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_FAILED , std::format("failed to process File | {} | , due to fail at opening the file" , filePath.string())});
 
+            std::unordered_map<std::string ,pMDLImporter> importers{};     // the key is the name of the set ( export <name> )
+            std::unordered_set<std::string> importedPaths{};
+
             uint32_t lineNumber = 0;
             std::optional<std::string> currentOpenedSource{};
             std::optional<std::string> currentBinding{};
@@ -375,6 +438,64 @@ namespace MDL
                     set.source = sSource;
 
                     data.sets.insert({sSource , set});
+                    continue;
+                }
+
+                if(line.starts_with("import"))
+                {
+                    char source[maxBuffer];
+                    int32_t index = -1;
+                    int consumed = 0;
+                    // %n is written only if the closing quote was found
+                    if(sscanf(line.c_str() , "import <<%d>> \"%255[^\"]\"%n" , &index , source , &consumed) != 2 || consumed == 0 || line[consumed] != '\0' || index < 0)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong import , expected : import<<index>> \"path\" , line -> {}" , fileName , lineNumber , line));
+                    }
+
+                    if(currentOpenedSource.has_value())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the import has to be outside of the sets , but the set {} is open" , fileName , lineNumber , currentOpenedSource.value()));
+                    }
+
+                    const std::string sPath = source;
+
+                    if(importedPaths.contains(sPath)) continue; // wont be counted as a mistake
+
+                    ErrorDataOutput<void> error{};
+                    const pMDLImporter imp = std::make_shared<MDLImporter>(std::filesystem::path(sPath) , error);
+                    if(!error.has_value())
+                    {
+                        MOX_RETURN_ERROR(error.error().first , std::format("File | {} | line {} : failed to import {} : {}" , fileName , lineNumber , sPath , error.error().second));
+                    }
+
+                    const std::string setName = imp->name();
+
+                    if(setName == "GENERAL")
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the general set can not be imported , file -> {}" , fileName , lineNumber , sPath));
+                    }
+
+                    if(data.sets.contains(setName))
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the set {} is already included" , fileName , lineNumber , setName));
+                    }
+
+                    for(const auto& other : data.sets)
+                    {
+                        if(other.second.index == static_cast<uint32_t>(index))
+                        {
+                            MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the index {} of the set {} is already used by the set {}" , fileName , lineNumber , index , setName , other.second.source));
+                        }
+                    }
+
+                    SetData set{};
+                    set.attachments = {};
+                    set.index = static_cast<uint32_t>(index);
+                    set.source = setName;
+
+                    data.sets.insert({setName , set});
+                    importers.insert({setName , imp});
+                    importedPaths.insert(sPath);
                     continue;
                 }
 
@@ -595,6 +716,15 @@ namespace MDL
                     if(!result.has_value())
                     {
                         // the error of the line gets the place in the file , the type stays the same
+                        MOX_RETURN_ERROR(result.error().first , std::format("File | {} | line {} : {}" , fileName , lineNumber , result.error().second));
+                    }
+                }
+
+                if(const auto imported = importers.find(descriptor.source); imported != importers.end())
+                {
+                    const auto result = _implCheckImported(*imported->second , descriptor);
+                    if(!result.has_value())
+                    {
                         MOX_RETURN_ERROR(result.error().first , std::format("File | {} | line {} : {}" , fileName , lineNumber , result.error().second));
                     }
                 }

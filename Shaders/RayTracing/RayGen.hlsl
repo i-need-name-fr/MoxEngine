@@ -1356,7 +1356,6 @@ void main()
 
                         const float NdotL_o = saturate(dot(info.N , L_nonSS));
                         const float DdotL_o = saturate(dot(-L_nonSS , light.direction));
-                        const float window_o = calculateLightWindow(light , d_nonSS);
 
                         float shadow_o = calculateShadows( offsetRay(info.P , info.N , generalBuffer.playerPosition) , L_nonSS , d_nonSS - 0.01f );
                         shadow_o = (weight * shadow_o + indirectLum) / max(indirectLum + weight , 1e-20);

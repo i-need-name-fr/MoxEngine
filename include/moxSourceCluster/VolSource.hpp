@@ -17,7 +17,7 @@ namespace Source
 
         VolSource() = delete;
 
-        static constexpr uint32_t screenDivisor = 4;
+        static constexpr uint32_t screenDivisor = 8;
         static constexpr uint32_t layerCount = 96;
 
         using FogImage = Image::MultiView<layerCount , Image::ViewPerType::Layer>;
