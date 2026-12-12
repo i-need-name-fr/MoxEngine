@@ -661,3 +661,24 @@ Now MDLAutoCluster will do it for you , new file .smox has information about *wh
 ## NOTE:
 MDLAutoCluster does not support Arrays in descriptors , for example Texture2D texturesp[3]
 Only as a data type Texture2DArray 
+
+
+## PATCH 12.12
+
+[PROBLEM] HRC had a problem with Reservoir temporal accumulation, cache had a problem with updating to be exact.
+Temporal Accumulation in HRC Reservoir is based on blending , its not WSR as an original ReSTIR , due to my prev projects , where WSR provided with nothing but noise
+So i decided to make it EMA instead , its a little bit blurry at some places , however it provides with least amount of noise and gives multibounce due to blending
+
+We otherwise make a EMA system with biased style , but getting blurry image and higher FPS. Or we are using WSR getting a lot of noice due to win or lose system with W being the main character and getting lower FPS to decrease amount of Noise produced
+Its a trade off that is hard to manage, however indirect image is always the GI ( SSGI , ReSTIR GI , RTXGI and etc.) therefore its hard to notice difference in most conditions
+
+> Talking about HRC , the real difference , HRC is not based on screen space. It is world space grid 50x50x30 by 1.0f cell size , therefore history count cannot be changed , it will always be MAX_M
+> Therefore alpha blending will always be 1.0f / float(MAX_M) , it will more time to update.
+> New solution is to change ReSTIR math again, add back a little bit of WSR : a condition to win the reservoir based on difference in colors
+
+## PROBLEM WITH NEW SOLUTION
+
+HRC had pretty clean image due to biased accumulation , however it took a while to change. Therefore new system provides with less time to update , but more noise as a trade off
+
+[NOTE] Even tho the HRC now might produce a noise , RSP PT has temporal accumulation and S&T accumulation on the screen too , therefore the output will still be pretty solid
+There is no really difference between producing noise in HRC or not , since its multibounce , it doesnt affect really the output based on my view
