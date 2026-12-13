@@ -33,37 +33,6 @@ float fogSliceDepth(const float k , const float sliceCount){
     return FOG_NEAR * pow(FOG_FAR / FOG_NEAR , k / sliceCount);
 }
 
-float ComputeHeightFog(float3 origin , float3 direction , float rayLength){
-    const float falloff = fogBuffer.heightFallOff;
-    const float density = fogBuffer.density;
-    const float y0 = origin.y - fogBuffer.fogBaseHeight;
-    const float dy = direction.y;
-
-    if(falloff < 1e-6f) return density * rayLength;
-
-    if(abs(dy) < 1e-5f){
-        return density * exp(-falloff * max(y0 , 0.0f)) * rayLength;
-    }
-
-    const float tCross = clamp(-y0 / dy , 0.0f , rayLength);
-
-    float underStart , underEnd , aboveStart , aboveEnd;
-    if(dy > 0.0f){
-        underStart = 0.0f;   underEnd = tCross;
-        aboveStart = tCross; aboveEnd = rayLength;
-    }else{
-        aboveStart = 0.0f;   aboveEnd = tCross;
-        underStart = tCross; underEnd = rayLength;
-    }
-
-    const float yStart = y0 + dy * aboveStart;
-    const float yEnd = y0 + dy * aboveEnd;
-
-    float opticalDepth = density * max(underEnd - underStart , 0.0f);
-    opticalDepth += density * (exp(-falloff * max(yStart , 0.0f)) - exp(-falloff * max(yEnd , 0.0f))) / (falloff * dy);
-    return max(opticalDepth , 0.0f);
-}
-
 float3 applyFog(float3 color , float linearDepth , float3 rayDirection , float2 uv){
     const float cosAxis = max(dot(rayDirection , generalBuffer.playerDirection) , 1e-3f);
     const float rayScale = 1.0f / cosAxis;
@@ -119,6 +88,12 @@ float3 applyFog(float3 color , float linearDepth , float3 rayDirection , float2 
     return result;
 }
 
+float3 applyRSV(const float3 color , const uint2 pixel)
+{
+    const ReservoirRSV r = RSVBuffer[bufferIndex(pixel , generalBuffer.resolutionWidth , generalBuffer.resolutionHeight)];
+    return r.M > 0u ? color * r.radiance.a + r.radiance.xyz : color;
+}
+
 void writeBloom(const uint2 pixel , float3 color)
 {
     float lum = luminance(color);
@@ -150,6 +125,13 @@ void main(uint3 id : SV_DispatchThreadID)
         float3 sky = diffuseImage[id.xy].xyz;
         [branch] if(features.volumentricFog || features.dustMode){
             sky = applyFog(sky , FOG_SKY_DISTANCE , worldDir , uv);
+        }
+        [branch] if(features.RSV){
+            // behind the volume of RSV ( FOG_FAR ) there is still the analytic height fog
+            const float3 origin = generalBuffer.playerPosition + worldDir * FOG_FAR;
+            const float farT = exp(-ComputeHeightFog(origin , worldDir , FOG_SKY_DISTANCE - FOG_FAR));
+            sky = sky * farT + fogBuffer.albedo * fogBuffer.color * (1.0f - farT);
+            sky = applyRSV(sky , id.xy);
         }
         HDRImage[id.xy] = float4(sky , diffuseImage[id.xy].w);
         writeBloom(id.xy , sky);
@@ -185,6 +167,11 @@ void main(uint3 id : SV_DispatchThreadID)
 
     [branch] if(features.volumentricFog || features.dustMode){
         result = applyFog(result , linearDepth , worldDir , uv);
+    }
+
+    [branch] if(features.RSV)
+    {
+        result = applyRSV(result , id.xy);
     }
 
     HDRImage[id.xy] = float4(result , 1.0f);

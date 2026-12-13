@@ -421,6 +421,14 @@ struct VSM_params{
 #define MOX_RSP_LOSE_BLEND 0.1f
 #endif
 
+#define MOX_RSV_SPATIAL 2u
+#define MOX_RSV_MAX_M 64u
+#define MOX_RSV_MIN_HISTORY 0.02f   // the lowest blend of the candidate
+#define MOX_RSV_LOSE_BLEND 0.05f    // the blend of the candidate when the depth of the history is completely different
+#define MOX_RSV_RADIANCE_BLEND 0.1f // the blend of the candidate when its radiance is completely different from the history
+#define MOX_RSV_WEIGHT_MIN 0.25f    // the direction weight is never 0
+#define MOX_RSV_DEPTH_SCALE 4.0f    // the relative difference of D that already counts as a "different" history
+
 #define MOX_RESTIR_SPATIAL 2u
 // the M of a neighbour in the spatial reuse ( the local copy only ) : with its whole history it would outweigh the fresh sample
 #define MOX_RESTIR_SPATIAL_M_CAP 4u
@@ -509,6 +517,85 @@ struct ReservoirRSP
         uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
     }
 #endif
+};
+
+struct ReservoirRSV
+{
+#ifdef __cplusplus
+    alignas(16) glm::vec4 radiance; // last w is the T in formula color * T + radiance (fog)
+#else
+    float4 radiance;
+
+
+    float3 getDirection()
+    {
+        const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+        return octahedralDecode(octUV);
+    }
+
+    void storeDir(const float3 dir)
+    {
+        const float2 octUV = saturate(octahedralEncode(dir));
+        uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+    }
+
+    // this = the history , a = the candidate . the biased EMA like update2 of ReservoirRSP , but the color difference is replaced by two weights :
+    // directionW ( the candidate looks the same way as the history : it is safer to merge ) and depthW ( the D of the history differs : the history is stale )
+    // quality < 1.0f makes the blend softer
+    void update(ReservoirRSV a , const float quality , const float randNumber)
+    {
+        // we are not going to be using K as for blending , since the radiance isnt a "COLOR"
+        // its a scattering of light, it should be smth to lerp actually , therefore we are going to be
+        // using depthW and directionW
+
+        // NOTE: system is still going to be similar to EMA with biased format,  since volume
+        // is noisy and for multiscattering we should not choose singular D ( distance from player to pixel's position)
+        // since it will produce even more noise , therefore the only solution is to make it EMA
+
+        // valid = the category of the pixel : 1 = geometry , 0 = skybox . they have different distances , so they are never mixed
+        if(a.M == 0u) return;                    // nothing was sampled in the candidate
+        if(M > 0u && valid != a.valid) return;
+
+        if(M == 0u)
+        {
+            radiance = a.radiance;
+            D = a.D;
+            uv = a.uv;
+            M = a.M;
+            valid = a.valid;
+            return;
+        }
+
+        // the share of the candidate in the history
+        const float baseAlpha = saturate(float(a.M) / float(max(M + a.M , 1u)));
+
+        // never 0 : the blend is allowed to be weak , but never to stop
+        const float directionW = lerp(MOX_RSV_WEIGHT_MIN , 1.0f , saturate(dot(getDirection() , a.getDirection())));
+
+        // 0 when the D is the same , 1 when it differs a lot
+        const float depthW = saturate(abs(a.D - D) / max(D + a.D , 1e-3f) * MOX_RSV_DEPTH_SCALE);
+
+        // the difference of the whole radiance : the fog ( xyz , relative ) and T ( w , it is already 0..1 ) . apart , or T ( near 1 ) would hide the change of the fog
+        const float fogW = saturate(length(radiance.xyz - a.radiance.xyz) / (length(radiance.xyz) + length(a.radiance.xyz) + 0.01f));
+        const float radianceW = max(fogW , saturate(abs(radiance.w - a.radiance.w)));
+
+        // the history grows the trust in itself ( baseAlpha falls ) , a different direction lowers the candidate , a different depth or radiance lifts it ( the history is stale )
+        const float stale = max(MOX_RSV_LOSE_BLEND * depthW , MOX_RSV_RADIANCE_BLEND * radianceW);
+        const float alpha = min(1.0f , max(max(baseAlpha * directionW * quality , MOX_RSV_MIN_HISTORY) , stale * quality));
+
+        radiance = lerp(radiance , a.radiance , alpha);   // w is T , it goes with the fog
+        D = lerp(D , a.D , alpha);
+        if(randNumber < alpha) uv = a.uv;                 // the direction can not be lerped , it is taken stochastically
+
+        M = min(M + a.M , MOX_RSV_MAX_M);
+    }
+#endif
+
+    uint32_t M;
+    uint32_t uv;
+
+    float D;
+    uint32_t valid;
 };
 
 struct ReservoirGI{
@@ -889,6 +976,7 @@ struct GeneralFeatures{
     uint32_t RSP;
     uint32_t RSPPT;
     uint32_t CSM;
+    uint32_t RSV;
 #else
 
     uint AO;
@@ -943,6 +1031,7 @@ struct GeneralFeatures{
     uint32_t RSP;
     uint32_t RSPPT;
     uint32_t CSM;
+    uint32_t RSV;
 #endif
 };
 

@@ -682,3 +682,45 @@ HRC had pretty clean image due to biased accumulation , however it took a while 
 
 [NOTE] Even tho the HRC now might produce a noise , RSP PT has temporal accumulation and S&T accumulation on the screen too , therefore the output will still be pretty solid
 There is no really difference between producing noise in HRC or not , since its multibounce , it doesnt affect really the output based on my view
+
+
+## PATCH 13.12 RSV
+
+Added new **Reservoir Screen Volume** as an alternative of Froxel volumentric render
+
+[IDEA]
+Idea of RSV is pretty simple , since i really love ReSTIR algorithm and i wanted to learn Volumentric PathTracing , i thought why not to combine it .
+RSV samples a random D as a position in screen space ( i dont like froxel , since it includes a lot of math ) , we sample shadows for God rays and combine it with ReSTIR
+> The update system hasnt changed , since WSR will produce so much noise and it wont be accurate as we want , since in the original algorithm , it will simply replace scattering of fog in x0 position
+> each time it wins , but we want multi scattering , therefore EMA with biased blending is welcomed here. I didnt add Jacobian for spatial since it is not supported and not required.
+> Reason is also simple as always , ReservoirRSV doenst have weightSum or W, since its not a GI system , we also dont need jacobian for that reason , W just doesnt exist here
+
+## RESERVOIR RSV REVIEW
+
+I deleted for the first time **float W and float weightSum** for RSV reservoir , since they are not required. Distance for volume is different each frame , however we want a format of Froxel volumentric render
+Therefore the only possible way to achive that is to blend each step , thats how multiscatter will be created. If we always blend each Reservoir , why do we even need win or lose condition ? The answer we dont need it ,
+weight and weightSum of reservoir wont be analyzed and included , thats why they can be deleted  for proper memory management
+
+## RSV RESULTS
+
+**RSV** with **RSP** runs at **45 - 65 FPS**
+
+> The best FPS of **RSP** was **95 FPS**
+
+### Day
+
+<p>
+  <img src="docs/images/rsv_day_courtyard.webp" width="49%">
+  <img src="docs/images/rsv_day_corridor.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/rsv_day_curtains.webp" width="70%">
+</p>
+
+### Night
+
+<p>
+  <img src="docs/images/rsv_night_courtyard.webp" width="49%">
+  <img src="docs/images/rsv_night_columns.webp" width="49%">
+</p>

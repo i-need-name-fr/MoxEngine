@@ -7,9 +7,43 @@
 [[vk::image_format("rgba16f")]]
 [[vk::binding(2 , MOX_VOL_SOURCE_INCLUDED)]] RWTexture2DArray<float4> RWFogImageArray;
 [[vk::binding(3 , MOX_VOL_SOURCE_INCLUDED)]] Texture2DArray txFogHistory;
+[[vk::binding(4 , MOX_VOL_SOURCE_INCLUDED)]] RWStructuredBuffer<ReservoirRSV> RSVBuffer; 
+[[vk::binding(5 , MOX_VOL_SOURCE_INCLUDED)]] RWStructuredBuffer<ReservoirRSV> prevRSVBuffer;
 
 float fogDensityAt(const float3 position){
     return fogBuffer.density * exp(-fogBuffer.heightFallOff * max(position.y - fogBuffer.fogBaseHeight , 0.0f));
+}
+
+// the optical depth of the height fog along a ray ( analytic ) , T = exp(-it)
+float ComputeHeightFog(float3 origin , float3 direction , float rayLength){
+    const float falloff = fogBuffer.heightFallOff;
+    const float density = fogBuffer.density;
+    const float y0 = origin.y - fogBuffer.fogBaseHeight;
+    const float dy = direction.y;
+
+    if(falloff < 1e-6f) return density * rayLength;
+
+    if(abs(dy) < 1e-5f){
+        return density * exp(-falloff * max(y0 , 0.0f)) * rayLength;
+    }
+
+    const float tCross = clamp(-y0 / dy , 0.0f , rayLength);
+
+    float underStart , underEnd , aboveStart , aboveEnd;
+    if(dy > 0.0f){
+        underStart = 0.0f;   underEnd = tCross;
+        aboveStart = tCross; aboveEnd = rayLength;
+    }else{
+        aboveStart = 0.0f;   aboveEnd = tCross;
+        underStart = tCross; underEnd = rayLength;
+    }
+
+    const float yStart = y0 + dy * aboveStart;
+    const float yEnd = y0 + dy * aboveEnd;
+
+    float opticalDepth = density * max(underEnd - underStart , 0.0f);
+    opticalDepth += density * (exp(-falloff * max(yStart , 0.0f)) - exp(-falloff * max(yEnd , 0.0f))) / (falloff * dy);
+    return max(opticalDepth , 0.0f);
 }
 
 float dustHash(float3 p)

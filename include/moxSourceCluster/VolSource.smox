@@ -4,4 +4,6 @@ export VolSource
     Texture txFogImageArray<<CURRENT>>
     StorageImage RWFogImageArray<<CURRENT>>
     Texture txFogHistory<<PREV>>
+    StorageBuffer RSVBuffer<<CURRENT>>
+    StorageBuffer RSVBuffer<<PREV>>
 }

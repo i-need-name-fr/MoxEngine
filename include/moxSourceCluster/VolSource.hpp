@@ -25,6 +25,9 @@ namespace Source
         Buffer::pDeviceReadableBuffer fogBuffer{nullptr};
         std::array<std::shared_ptr<FogImage> , 2> fogImage{};
 
+        // RSV reservoirs : one per pixel of the DIRECT resolution ( not the froxel one , not the indirect one ) , ping-pong CURRENT / PREV
+        std::array<Buffer::pDeviceStaticBuffer , 2> reservoirBuffers{};
+
         MOX_NO_DISCARD VkImageMemoryBarrier2 requestFogBarrier(const VkPipelineStageFlags2 stage , const VkAccessFlags2 access , const uint32_t count , const uint32_t layerIndex) noexcept
         {
             return fogImage[0]->translateSlices(access , stage , count , layerIndex);
@@ -66,6 +69,8 @@ namespace Source
             fogBuffer = nullptr;
             fogImage[0] = nullptr;
             fogImage[1] = nullptr;
+            reservoirBuffers[0] = nullptr;
+            reservoirBuffers[1] = nullptr;
             SourceCluster::processDelete();
         }
 
@@ -105,8 +110,27 @@ namespace Source
                     fogImage[1] = std::make_shared<FogImage>(info);
                 }
 
+                // RSV : a reservoir per pixel of the direct resolution , zero = not valid , M = 0
+                {
+                    const VkExtent2D direct = context->getResolutionExtent();
+                    std::vector<ReservoirRSV> zero(static_cast<std::size_t>(direct.width) * direct.height , ReservoirRSV{});
+
+                    Buffer::DeviceStaticBuffer::CreateInfo info{};
+                    info.context = context;
+                    info.size = sizeof(ReservoirRSV) * zero.size();
+                    info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+
+                    reservoirBuffers[0] = std::make_shared<Buffer::DeviceStaticBuffer>(info , zero.data());
+                    reservoirBuffers[1] = std::make_shared<Buffer::DeviceStaticBuffer>(info , zero.data());
+                }
+
                 {
                     const auto result = _implAddSource(fogBuffer.get() , "fogBuffer");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource({reservoirBuffers[0].get() , reservoirBuffers[1].get()} , "RSVBuffer");
                     MOX_CHECK_RESULT(result)
                 }
 

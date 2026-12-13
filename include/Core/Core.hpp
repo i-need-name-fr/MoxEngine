@@ -141,6 +141,7 @@ namespace mox
             mrt = nullptr;
             pProcess = nullptr;
             volumentric = nullptr;
+            rsv = nullptr;
             evUpdate = nullptr;
             hdrae = nullptr;
             dlssPass = nullptr;
@@ -670,6 +671,16 @@ namespace mox
                 }
 
                 {
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "RSV";
+                    info.path_S = "../Shaders/RSV/RSV";
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.condition = [](const GeneralFeatures& f){return f.RSV != 0;};
+                    rsv = std::make_shared<ComputeNode>(info);
+                }
+
+                {
                     Passes::PostProcess::CreateInfo info{};
                     info.context = ctx;
                     info.path_S = "../Shaders/PostProcess/PostProcess";
@@ -884,7 +895,7 @@ namespace mox
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
-                        volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
@@ -920,7 +931,7 @@ namespace mox
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
-                        volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
@@ -1077,6 +1088,7 @@ namespace mox
             featureSettings.RSP = false;
             featureSettings.RSPPT = false;
             featureSettings.CSM = false;
+            featureSettings.RSV = false;
 
             featureSettings.lowCount = 0.65f;
             featureSettings.highCount = 0.90f;
@@ -1621,18 +1633,24 @@ namespace mox
 
 
             // fog render
-            gui::BeginDisabled(false);
-            {
-                if(gui::Button("VOLUMENTRIC RENDER")){
-                    info.volumentricFog = !info.volumentricFog;
-                }
-
-                // the dust : god rays without the fog ( the light of the sun and the lamps in the air , added to the picture ) . it works without VOLUMENTRIC RENDER and replaces the fog while it is on
-                if(gui::Button(info.dustMode ? "DUST ( GOD RAYS ) ON" : "DUST ( GOD RAYS ) OFF")){
-                    info.dustMode = !info.dustMode;
-                }
+            if(gui::Button("VOLUMENTRIC RENDER")){
+                info.volumentricFog = !info.volumentricFog;
+                info.RSV = false;
             }
-            gui::EndDisabled();
+            gui::Spacing();
+            // the dust : god rays without the fog ( the light of the sun and the lamps in the air , added to the picture ) . it works without VOLUMENTRIC RENDER and replaces the fog while it is on
+            if(gui::Button(info.dustMode ? "DUST ( GOD RAYS ) ON" : "DUST ( GOD RAYS ) OFF")){
+                info.dustMode = !info.dustMode;
+                info.RSV = false;
+            }
+
+            gui::Spacing();
+            if(gui::Button(info.RSV ? "RSV ON" : "RSV OFF"))
+            {
+                info.dustMode = false;
+                info.volumentricFog = false;
+                info.RSV = !info.RSV;
+            }
         }
 
 
@@ -1845,6 +1863,7 @@ namespace mox
 
         Passes::pPostProcess pProcess{};
         Passes::pVolumentric volumentric{};
+        pComputeNode rsv{};
         Passes::pmRTPass mrt{};
 
         Passes::pRayTracing rt{};

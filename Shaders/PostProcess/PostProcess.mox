@@ -33,6 +33,7 @@ import<<5>> "include/moxSourceCluster/BloomSource.smox"
 [VolSource]
 {
     Texture txFogImageArray<<CURRENT , ShaderRead>>
+    StorageBuffer RSVBuffer<<CURRENT , ShaderRead>>
 }
 
 [NKPD]

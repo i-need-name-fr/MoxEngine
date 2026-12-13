@@ -1,0 +1,29 @@
+
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+
+import<<0>> "include/moxSourceCluster/VolSource.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/moxSourceCluster/LightHub.smox"
+#include TextureHub<<3>>
+import<<4>> "include/moxObject/VertexHeap.smox"
+import<<5>> "include/moxSourceCluster/SceneImages.smox"
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+}
+
+[VolSource]
+{
+    StorageBuffer RSVBuffer<<CURRENT , ShaderWrite>>
+    StorageBuffer RSVBuffer<<PREV , ShaderRead>>
+}
+
+[LightHub]
+{
+    StorageBuffer lightBuffer<<ShaderRead>>
+    StorageBuffer lightCellBuffer<<ShaderRead>>
+    UniformBuffer lightCascadeBuffer<<ShaderRead>>
+}
