@@ -470,6 +470,40 @@ I wanted to be sure that the problem is not on my side , so i made a small test 
 > So now i am pretty sure that it is the driver ( probably the shader compiler ) and not my code . The size where it crashes is different from the engine ( there it was 128 x 320 ) , but the driver and the shader are both different , so i dont know which one moved it
 > If you want to try it , run *coopvec_test.exe 128 592* , but save your work first , the GPU will restart
 
+# PERSONAL IDEAS
+
+1. RSP as a **Reservoir Screen Probes** they have been added in *Patch 04.12*
+
+[IDEA] this idea came to me pretty spontaneously. I just thought that **DDGI** has a huge potential , same as **ReSTIR** , so i said *why not* and combined them.
+RSP places probes on the screen , and every texel of a probe in the atlas is a *reservoir* with its own history , so the probes get clean over time.
+
+But a clean probe is not enough. The GI direction of every pixel is still picked randomly , so even with good data in the probe , the result depends on which direction was chosen.
+Thats why there is one more layer of reservoirs on the indirect image ( **ReservoirRSP** ) : it remembers the direction that was good , and reuses it in time and between neighbours , instead of rolling the dice every frame.
+
+2. Lichen as a surface caching system
+
+[IDEA] this project used to have SHaRC algorithm inspired from UE5 , but i didnt know that its only works as a cache for PT or other calling.
+But not as alternative for GI. Aftet adding RSP, i didnt want to update or do anything with SHaRC , so i decided to remake it from scratch and create **HRC**
+as *Hashed Reservoir Caching* same kind of algorithm as SHaRC but with ReSTIR Logic , you can see it being added in patches down the page.
+It still had a problem with being caching within high distances , since **Position % gridSize** will output kinda same numbers all around the place , which is pretty bad for *caching*
+Since the cache behavior is undefined. Thats where **Lichen** comes in hand
+
+Lichen - the idea of surface caching within probes in atlas image with WSR like logic of blending radiances ( but without WSR itself ) for multibounce. I was inspired by idea of Gaussian splats, thinking about
+"what about making surface caching within that kind of splats ?" , i didnt look for sources to look how did engines store cache , since it wouldnt be interesting. Thats how i started making my
+surface caching based on probes.
+
+It works only with my RSP since both provide probes. When each probe is created in RSP , there is a chance that it would be a caching probe located in a hash grid.
+Then we are allocating it. Allocation is based on how far all other caching probes are, if there is no free probes, then player havent move far to rebuild the history.
+Probes are located randomly and can be set manually ( amount of probes ). Works at the same FPS as RSP without Lichen , but provides with less artifacts during movement , and if its RSP PT, it will
+require less tracing rays , since Lichen might already have a suitable cache for request.
+
+How Lichen looks in the debug view ( **LICHEN VIEW** ) : every color is one probe , the white dot is the position of the probe
+
+<p>
+  <img src="docs/images/lichen_probe_view.webp" width="70%">
+</p>
+
+
 # Next Features
 
 1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
@@ -766,3 +800,8 @@ Another big update for NRC that now if RSP is turned on , it will learn from it 
 ## RESULT
 
 Decreased amount of artifacts  procuded during movement and found usage for NRC in my algorithm 
+
+
+## PATH 15.12
+
+added personal surface caching **Lichen**
