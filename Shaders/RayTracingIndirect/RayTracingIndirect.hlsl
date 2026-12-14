@@ -18,6 +18,8 @@
 #include "../../include/AI/NRC/NRC.hlsl"
 #define MOX_RSP_INCLUDED 9
 #include "../../include/moxSourceCluster/RSP.hlsl"
+#define MOX_HRC_INCLUDED 10
+#include "../../include/moxSourceCluster/HRC.hlsl"
 
 struct HitRayPayLoad{
     bool   didHit ;
@@ -953,7 +955,7 @@ namespace ReSTIRGI{
         return abs(dot(main.P - neighbour.P , neighbour.N)) <= tolerance;
     }
 
-    void processSpatial(inout uint32_t seed , inout ReservoirGI a , GeneralObjectInfo main , uint2 prevPixel, const float motionW)
+    void processSpatial(inout uint32_t seed , inout ReservoirGI a , GeneralObjectInfo main , uint2 prevPixel, const float motionW , const bool noHistory)
     {
         const uint2 iSize = indirectSize();
 
@@ -961,9 +963,10 @@ namespace ReSTIRGI{
 
         start.weightSum  = targetFunction(start , main);
 
-        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition));
+        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
+        const uint count = noHistory ? MOX_RESTIR_SPATIAL_NO_HISTORY : MOX_RESTIR_SPATIAL;
 
-        [unroll] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+        [loop] for(uint32_t i = 0 ; i < count ; i++)
         {
             const uint id = randomNumberIn(seed , 100);
             float2 offset = PoissonDisk[id] * radius;
@@ -971,7 +974,7 @@ namespace ReSTIRGI{
             const float2 rot = float2(cos(angle), sin(angle));
             offset = float2(offset.x * rot.x - offset.y * rot.y, offset.x * rot.y + offset.y * rot.x);
             const int2 delta = int2(round(offset));
-            if(all(delta == 0)) continue;   // the pixel itself is the temporal candidate
+            if(!noHistory && all(delta == 0)) continue;   // the pixel itself is the temporal candidate
             const int2 pixel = delta + int2(prevPixel);
 
             if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
@@ -1070,12 +1073,15 @@ namespace ReSTIRGI{
         res = generateReservoirGI(info , indirectPixel , seed);
         bool spatialDone = false;
 
+        uint2 spatialCenter = indirectPixel;
         [branch] if(features.ReSTIRGI_temporal){
             float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
             float3 pos = clipPos.xyz / clipPos.w;
             float2 uv = pos.xy * 0.5f + 0.5f;
             uv.y = 1.0f - uv.y;
-            const bool validUV = (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f);
+            const bool validUV = clipPos.w > 0.0f && (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f);
+            // no history : the neighbours are still searched where the surface was , outside of the screen the nearest edge
+            if(clipPos.w > 0.0f) spatialCenter = uvToIndirectPixel(clamp(uv , 0.0f , 0.9999f));
             if(validUV){
                 const uint2 prevIndirect = uvToIndirectPixel(uv);
                 // the reservoir of prevIndirect was made for this pixel of the G buffer ( the jitter of the last frame ) : its position and normal are the ones the jacobian needs
@@ -1086,13 +1092,13 @@ namespace ReSTIRGI{
                     const float2 dSize = float2(directSize());
                     const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                     const float motionW = smoothstep(0.0f , MOTION_TOLERANCE , length((uv - currentUV) * dSize));
-                    processSpatial(seed , res , info , prevIndirect , motionW);
+                    processSpatial(seed , res , info , prevIndirect , motionW , false);
                     res = temporalReuse_GI(seed , res , prevIndirect , prevDirect , info , motionW);
                     spatialDone = true;
                 }
             }
         }
-        if(!spatialDone) processSpatial(seed , res , info , indirectPixel , 1.0f);
+        if(!spatialDone) processSpatial(seed , res , info , spatialCenter , 1.0f , features.ReSTIRGI_temporal != 0);
         return res;
     }
 }
@@ -1129,16 +1135,18 @@ namespace RSP
         return luminance(fcos * a.radiance.xyz);
     }
 
-    void spatialDirection(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , uint2 prevPixel)
+    void spatialDirection(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , uint2 prevPixel , const bool noHistory)
     {
         const uint2 iSize = indirectSize();
 
         ReservoirRSP start = a;
         if(start.M > 0u) start.weightSum = targetFunctionDirection(start , main);
 
-        const float radius = ReSTIRGI::spatialRadius(length(main.P - generalBuffer.playerPosition));
+        const float radius = ReSTIRGI::spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
+        const uint count = noHistory ? MOX_RESTIR_SPATIAL_NO_HISTORY : MOX_RESTIR_SPATIAL;
+        uint found = 0u;
 
-        [unroll] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+        [loop] for(uint32_t i = 0 ; i < count ; i++)
         {
             const uint id = uint(rand(seed) * 100.0f);
             float2 offset = PoissonDisk[id] * radius;
@@ -1146,7 +1154,7 @@ namespace RSP
             const float2 rot = float2(cos(angle) , sin(angle));
             offset = float2(offset.x * rot.x - offset.y * rot.y , offset.x * rot.y + offset.y * rot.x);
             const int2 delta = int2(round(offset));
-            if(all(delta == 0)) continue;   // the pixel itself is the temporal candidate
+            if(!noHistory && all(delta == 0)) continue;   // the pixel itself is the temporal candidate
             const int2 pixel = delta + int2(prevPixel);
             if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
 
@@ -1163,6 +1171,37 @@ namespace RSP
             const float w = targetFunctionDirection(neighbour , main);
             if(w <= 0.0f) continue;   // the direction is below the horizon of this pixel
             start.update2(neighbour , w , 1.0f , rand(seed));
+            found++;
+        }
+
+        if(noHistory && found == 0u && features.NRC)
+        {
+            const float3 cached = AI::NRC::askNRC(main.P , main.N);
+            if(all(isfinite(cached)))
+            {
+                start.radiance = float4(cached , 1.0f);
+                start.M = MOX_RESTIR_SPATIAL_M_CAP;
+            }
+        }
+        else if(noHistory && found == 0u)
+        {
+            [loop] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+            {
+                float pdf;
+                float3 L;
+                sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , main.N , L , pdf);
+                if(!HRC::askValidHRCAt(HRC::HRCReservoirBuffer[HRC::getHRCIndex(main.P , L)])) continue;
+
+                ReservoirRSP cached = (ReservoirRSP)0;
+                cached.storeDir(L);
+                cached.radiance = float4(HRC::askHRC(main.P , L) , 1.0f);
+                cached.M = MOX_RESTIR_SPATIAL_M_CAP;
+                if(any(!isfinite(cached.radiance.xyz))) continue;
+
+                const float w = targetFunctionDirection(cached , main);
+                if(w <= 0.0f) continue;
+                start.update2(cached , w , 1.0f , rand(seed));
+            }
         }
 
         a = start;
@@ -1204,6 +1243,7 @@ namespace RSP
         res.weightSum = targetFunctionDirection(res , info);
 
         bool spatialDone = false;
+        uint2 spatialCenter = indirectPixel;
         [branch] if(features.ReSTIRGI_temporal)
         {
             const float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
@@ -1211,6 +1251,7 @@ namespace RSP
             float2 uv = pos.xy * 0.5f + 0.5f;
             uv.y = 1.0f - uv.y;
             const bool validUV = clipPos.w > 0.0f && (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f);
+            if(clipPos.w > 0.0f) spatialCenter = uvToIndirectPixel(clamp(uv , 0.0f , 0.9999f));
             if(validUV)
             {
                 const uint2 prevIndirect = uvToIndirectPixel(uv);
@@ -1222,13 +1263,13 @@ namespace RSP
                     const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                     const float motionW = smoothstep(0.0f , ReSTIRGI::MOTION_TOLERANCE , length((uv - currentUV) * dSize));
 
-                    spatialDirection(seed , res , info , prevIndirect);
+                    spatialDirection(seed , res , info , prevIndirect , false);
                     res = temporalDirection(seed , res , prevIndirect , info , motionW);
                     spatialDone = true;
                 }
             }
         }
-        if(!spatialDone) spatialDirection(seed , res , info , indirectPixel);
+        if(!spatialDone) spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0);
         return res;
     }
 }

@@ -23,6 +23,8 @@
 #include "../../include/AI/JDU/JDU.hlsl"
 #define MOX_RSP_INCLUDED 9
 #include "../../include/moxSourceCluster/RSP.hlsl"
+#define MOX_HRC_INCLUDED 10
+#include "../../include/moxSourceCluster/HRC.hlsl"
 
 
 #define RT_SHADOW_MISS 0
@@ -418,7 +420,7 @@ namespace ReSTIRPT
         return abs(dot(main.P - neighbour.P , neighbour.N)) <= tolerance;
     }
 
-    void processSpatial(inout uint seed , inout ReservoirPT a , GeneralObjectInfo main , const uint2 prevPixel)
+    void processSpatial(inout uint seed , inout ReservoirPT a , GeneralObjectInfo main , const uint2 prevPixel , const bool noHistory)
     {
         // like in ReSTIR GI : for the diffuse lobe only ( a reflection of a neighbour would blur ours )
         if(isSpecularMode(main.roughness , main.metallic)) return;
@@ -428,9 +430,12 @@ namespace ReSTIRPT
         ReservoirPT start = a;
         start.weightSum = targetFunction(start , main);
 
-        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition));
+        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
+        const uint count = noHistory ? MOX_RESTIR_SPATIAL_NO_HISTORY : MOX_RESTIR_SPATIAL;
 
-        [unroll] for(uint i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+        uint found = 0u;
+
+        [loop] for(uint i = 0 ; i < count ; i++)
         {
             const uint id = uint(rand(seed) * 100.0f);
             float2 offset = PoissonDisk[id] * radius;
@@ -438,7 +443,7 @@ namespace ReSTIRPT
             const float2 rot = float2(cos(angle) , sin(angle));
             offset = float2(offset.x * rot.x - offset.y * rot.y , offset.x * rot.y + offset.y * rot.x);
             const int2 delta = int2(round(offset));
-            if(all(delta == 0)) continue;   // the pixel itself is the temporal candidate
+            if(!noHistory && all(delta == 0)) continue;   // the pixel itself is the temporal candidate
             const int2 pixel = delta + int2(prevPixel);
 
             if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
@@ -458,6 +463,44 @@ namespace ReSTIRPT
 
             const float w_p = targetFunction(neighbour , main) * jacobian;
             start.update2(neighbour , w_p , 1.0f , rand(seed));
+            found++;
+        }
+
+        // the same as in the RSP of Ray Tracing : no history and not one neighbour of the last frame , the world cache answers instead of them
+        // with NRC its answer replaces the reservoir completely
+        const bool useCache = noHistory && found == 0u && features.RSP && features.RSPPT;
+        if(useCache && features.NRC)
+        {
+            const float3 cached = AI::NRC::askNRC(main.P , main.N);
+            if(all(isfinite(cached)))
+            {
+                if(dot(main.N , start.nextDir) <= 0.0f) start.nextDir = main.N;
+                start.normal = float4(0.0f , 0.0f , 0.0f , MOX_RESTIR_PT_NON_HIT_COMMITTED);
+                start.radiance = cached;
+                start.M = MOX_RESTIR_SPATIAL_M_CAP;
+            }
+        }
+        else if(useCache)
+        {
+            [loop] for(uint i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
+            {
+                float pdf;
+                float3 L;
+                sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , main.N , L , pdf);
+                if(!HRC::askValidHRCAt(HRC::HRCReservoirBuffer[HRC::getHRCIndex(main.P , L)])) continue;
+
+                ReservoirPT cached = (ReservoirPT)0;
+                cached.nextDir = L;
+                cached.normal.w = MOX_RESTIR_PT_NON_HIT_COMMITTED;
+                cached.radiance = HRC::askHRC(main.P , L);
+                cached.hD = a.hD;
+                cached.M = MOX_RESTIR_SPATIAL_M_CAP;
+                if(any(!isfinite(cached.radiance))) continue;
+
+                const float w = targetFunction(cached , main);
+                if(w <= 0.0f) continue;
+                start.update2(cached , w , 1.0f , rand(seed));
+            }
         }
 
         a = start;
@@ -548,6 +591,7 @@ void main()
             // a candidate , then spatial and temporal reuse of the samples of the last frame
             pt = ReSTIRPT::generateCandidate(info , seed);
             bool spatialDone = false;
+            uint2 spatialCenter = indirectPixel;
 
             const float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
             if(clipPos.w > 0.0f)
@@ -555,6 +599,8 @@ void main()
                 float2 prevUV = (clipPos.xy / clipPos.w) * 0.5f + 0.5f;
                 prevUV.y = 1.0f - prevUV.y;
                 const bool validUV = (prevUV.x >= 0.0f && prevUV.x < 1.0f && prevUV.y >= 0.0f && prevUV.y < 1.0f);
+                // no history : the neighbours are still searched where the surface was , outside of the screen the nearest edge
+                spatialCenter = uvToIndirectPixel(clamp(prevUV , 0.0f , 0.9999f));
                 if(validUV)
                 {
                     // the reservoir of the last frame is at the indirect resolution : the pixel of the G buffer that it was made for comes from the jitter of the last frame
@@ -566,13 +612,13 @@ void main()
                         const float2 dSize = float2(directSize());
                         const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                         const float motionW = smoothstep(0.0f , ReSTIRPT::MOTION_TOLERANCE , length((prevUV - currentUV) * dSize));
-                        ReSTIRPT::processSpatial(seed , pt , info , prevIndirect);
+                        ReSTIRPT::processSpatial(seed , pt , info , prevIndirect , false);
                         pt = ReSTIRPT::temporalReuse(seed , pt , prevIndirect , prevDirect , info , motionW);
                         spatialDone = true;
                     }
                 }
             }
-            if(!spatialDone) ReSTIRPT::processSpatial(seed , pt , info , indirectPixel);
+            if(!spatialDone) ReSTIRPT::processSpatial(seed , pt , info , spatialCenter , true);
 
             // radiance is the accumulated incoming light ( update2 ) , W is not used
             if(pt.M > 0u && dot(info.N , pt.nextDir) > 0.0f)

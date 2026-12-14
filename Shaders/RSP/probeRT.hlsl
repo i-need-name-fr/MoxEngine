@@ -1096,6 +1096,72 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
     return info;
 }
 
+// the history of one texel : the same texel of the probes of the previous frame around the point , only the probes of the same surface
+bool readProbeHistory(const RSP::Probe probe , const int2 buildTexel , out RSP::Reservoir history)
+{
+    history = (RSP::Reservoir)0;
+
+    const float4 clipPos = mul(generalBuffer.prevViewProj , float4(probe.position , 1.0f));
+    if(clipPos.w <= 0.0f) return false;
+    float2 uv = (clipPos.xy / clipPos.w) * 0.5f + 0.5f;
+    uv.y = 1.0f - uv.y;
+    if(any(uv < 0.0f) || any(uv >= 1.0f)) return false;
+
+    const float2 probeFloat = uv * float2(generalBuffer.resolutionWidth , generalBuffer.resolutionHeight) / float(MOX_RSP_PROBE_SPACING) - 0.5f;
+    const int2 probeBase = int2(floor(probeFloat));
+    const float2 probeFrac = probeFloat - float2(probeBase);
+    const int radius = int(MOX_RSP_TEMPORAL_PROBE_RADIUS);
+
+    float3 radiance = 0.0f;
+    float weights = 0.0f;
+    float weightSum = 0.0f;
+    float W = 0.0f;
+    float M = 0.0f;
+    float best = 0.0f;   // the distance and didHit can not be mixed : they are taken from the closest probe
+
+    [loop] for(int y = 1 - radius ; y <= radius ; y++)
+    [loop] for(int x = 1 - radius ; x <= radius ; x++)
+    {
+        const int2 coord = probeBase + int2(x , y);
+        if(any(coord < 0) || any(coord >= int2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY))) continue;
+
+        const float2 offset = abs(float2(x , y) - probeFrac);
+        const float w = saturate(1.0f - offset.x / float(radius)) * saturate(1.0f - offset.y / float(radius));
+        if(w <= 0.0f) continue;
+
+        const RSP::Probe prevProbe = RSP::prevProbeBuffer[uint(coord.y) * RSP::RSPGeneral.probesPerX + uint(coord.x)];
+        const bool sameSurface = prevProbe.valid
+                                 && dot(prevProbe.normal , probe.normal) > 0.9f
+                                 && abs(dot(probe.position - prevProbe.position , prevProbe.normal)) < historyPositionTolerance(probe.position);   // the requirement falls with the distance to the camera ( the same tolerance as the disocclusion test of PT )
+        if(!sameSurface) continue;
+
+        const uint2 prevId = uint2(coord) * uint(MOX_RSP_PROBE_BUILD_SIZE) + uint2(buildTexel);   // the same direction of the octahedron
+        const RSP::Reservoir r = RSP::prevReservoirBuffer[prevId.y * RSP::RSPGeneral.atlasWidth + prevId.x];
+        if(r.M == 0u || any(!isfinite(r.radiance))) continue;
+
+        radiance += r.radiance.xyz * w;
+        weightSum += r.weightSum * w;
+        W += r.W * w;
+        M += float(r.M) * w;
+        weights += w;
+
+        if(w > best)
+        {
+            best = w;
+            history.radiance.w = r.radiance.w;
+            history.didHit = r.didHit;
+        }
+    }
+
+    if(weights <= 0.0f) return false;
+
+    history.radiance.xyz = radiance / weights;
+    history.weightSum = weightSum / weights;
+    history.W = W / weights;
+    history.M = max(1u , uint(M / weights + 0.5f));
+    return true;
+}
+
 // dispatch is made within extent of atlas image itself
 
 bool checkDisocclusion(const GeneralObjectInfo main , const GeneralObjectInfo neighbour , const float4 neighbourPosition)
@@ -1201,30 +1267,8 @@ void main(uint3 id : SV_DispatchThreadID)
     a.weightSum = 0.0f;
     a.W = luminance(a.radiance.xyz);
 
-    bool validUV = false;
-    const uint2 prevProbeCoord = RSP::getPrevProbeIndex(probe.position , validUV);
-    validUV = validUV && probe.valid;
-
-    RSP::Reservoir prev = (RSP::Reservoir)0; 
-    if(validUV)
-    {
-        const uint prevProbeID = prevProbeCoord.y * RSP::RSPGeneral.probesPerX + prevProbeCoord.x;
-        const RSP::Probe prevProbe = RSP::prevProbeBuffer[prevProbeID];   
-
-        const bool sameSurface = prevProbe.valid
-                                 && dot(prevProbe.normal , probe.normal) > 0.9f
-                                 && abs(dot(probe.position - prevProbe.position , prevProbe.normal)) < historyPositionTolerance(probe.position);   // the requirement falls with the distance to the camera ( the same tolerance as the disocclusion test of PT )
-        if(sameSurface)
-        {
-            const uint2 prevId = prevProbeCoord * uint(MOX_RSP_PROBE_BUILD_SIZE) + uint2(buildTexel);   // the same direction of the octahedron
-            prev = RSP::prevReservoirBuffer[prevId.y * RSP::RSPGeneral.atlasWidth + prevId.x];
-            if(any(!isfinite(prev.radiance))) prev = (RSP::Reservoir)0;
-        }
-        else
-        {
-            validUV = false;
-        }
-    }
+    RSP::Reservoir prev;
+    const bool validUV = readProbeHistory(probe , buildTexel , prev);
 
     RSP::Reservoir finalR;
     if(validUV)

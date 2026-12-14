@@ -48,8 +48,7 @@ float3 askHRC(const float3 P , const float3 D)
     ReservoirRSP res = HRCReservoirBuffer[getHRCIndex(P , D)];
     if(!askValidHRCAt(res)) return float3(0.0f , 0.0f , 0.0f);
 
-    float weight = saturate(dot(D , res.getDirection()));
-    return res.radiance.xyz * weight;
+    return res.radiance.xyz;
 }
 
 

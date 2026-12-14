@@ -430,6 +430,8 @@ struct VSM_params{
 #define MOX_RSV_DEPTH_SCALE 4.0f    // the relative difference of D that already counts as a "different" history
 
 #define MOX_RESTIR_SPATIAL 2u
+#define MOX_RESTIR_SPATIAL_NO_HISTORY 6u    // the pixel has no history : more neighbours ( see processSpatial )
+#define MOX_RESTIR_NO_HISTORY_RADIUS 1.5f   // ... and the radius is bigger in this many times
 // the M of a neighbour in the spatial reuse ( the local copy only ) : with its whole history it would outweigh the fresh sample
 #define MOX_RESTIR_SPATIAL_M_CAP 4u
 
@@ -1481,11 +1483,12 @@ namespace CSM
 #define MOX_RSP_RAY_CAST_REQUIRED 2ul
 #define MOX_RSP_SPATIAL_DIRECTION 1ul   
 #define MOX_RSP_SPATIAL_PROBE 2
+#define MOX_RSP_TEMPORAL_PROBE_RADIUS 2u   // the history of a probe texel : 1 = 2x2 probes of the previous frame , 2 = 4x4
 
 #define MOX_RSP_MAX_LUM 10.0f
 
 #define MOX_RSP_MAX_M 32u
-#define MOX_RSP_TRUSTED_HISTORY (MOX_RSP_MAX_M / 2u)
+#define MOX_RSP_TRUSTED_HISTORY (MOX_RSP_MAX_M / 4u)
 
 #define MOX_RSP_NORMAL_W_REQUIRED 1
 #define MOX_RSP_PLANE_W_REQUIRED 1       // the distance of the point from the plane of the probe

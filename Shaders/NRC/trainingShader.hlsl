@@ -53,8 +53,6 @@ float calculateShadows(float3 position , float3 direction , float maxDistance)
     return (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT) ? 0.0f : 1.0f;
 }
 
-// the shadow of the sun with a fade ( the same as in the other passes ) : 1 - nothing covers the pixel , 0 - covered at once , the shadow gets weaker with the distance to the blocker
-// ( smoothstep , fully gone at fadeDistance ) . rawShadow : 1 - nothing stands on the way at all , 0 - something does ( the fade does not count in it ) . the light of the sun uses both ( see sunAffect )
 float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance , out float rawShadow)
 {
     RayDesc ray;
@@ -153,13 +151,11 @@ float3 sampleIBL(const float3 N)
     return IBL.SampleLevel(txSampler , N , 0).xyz * sunBuffer.intensity;
 }
 
-// the sky that a ray sees when it leaves the scene
 float3 sampleSky(const float3 direction)
 {
     return skybox.SampleLevel(txSampler , direction , 2.0f).xyz * sunBuffer.intensity;
 }
 
-// the diffuse lobe WITHOUT the albedo : kD / PI ( kD = ( 1 - F ) * ( 1 - metallic ) ) . the albedo is multiplied once , when the labels are built from the end of the path
 float3 diffuseWithoutAlbedo(const GeneralObjectInfo info , const float3 L)
 {
     const float3 H = normalize(info.V + L);
@@ -169,7 +165,6 @@ float3 diffuseWithoutAlbedo(const GeneralObjectInfo info , const float3 L)
     return (1.0f - F) * (1.0f - info.metallic) / PI;
 }
 
-// the CLEAN direct light d_k of a vertex , the label of NRC : the light that reaches the point , WITHOUT the albedo of the point
 float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
 {
     uint lightCount , lightIndices[lg::MAX_LIGHT_PER_CELL];
@@ -178,7 +173,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     float3 result = 0.0f;
     if(lightCount)
     {
-        // one lamp of the cell , chosen at random : the result is multiplied by the count
         const uint id = (uint)(rand(seed) * lightCount);
         lg::LightSource light = lightBuffer[lightIndices[id]];
         if(light.type == MOX_AREA_LIGHT_TYPE_DISK)
@@ -198,9 +192,7 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
             L = normalize(L);
 
             const float NdotL = saturate(dot(data.N , L));
-            // a disk shines only to the side it faces
             const float DdotL = saturate(dot(-L , light.direction));
-            // the ray is traced only if the light can reach the point at all ( the surface faces the lamp and the lamp faces the surface ) : otherwise the result is multiplied by 0 anyway
             const float shadow = (NdotL * DdotL > 0.0f) ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , d - 1e-3f) : 0.0f;
             const float window = calculateLightWindow(light , d);
 
@@ -208,7 +200,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
         }
         else
         {
-            // the centre of the lamp , not a random point of its sphere ( the indirect light : a big sphere reached through the walls )
             float3 realL = light.position - data.P;
             const float dist = length(realL);
             realL = normalize(realL);
@@ -225,7 +216,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     [branch] if(sunBuffer.intensity > 0.0f)
     {
         const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-        // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
         const float sunNdotL = saturate(dot(data.N , L));
         float sunShadow = 0.0f;
         float sunAffect = 0.0f;
@@ -248,7 +238,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     return result;
 }
 
-// ---------------------------------------------------------------- the hit
 struct HitSurface
 {
     float3 position;
@@ -258,7 +247,6 @@ struct HitSurface
     float2 uv;
 };
 
-// the attributes of the triangle in the object space , interpolated by the barycentrics . the indices of a mesh are LOCAL ( vertex = firstVertex + index )
 HitSurface interpolateHit(const uint meshID , const uint primitive , const float2 barycentrics)
 {
     const MeshData mesh = meshBuffer[meshID];

@@ -245,9 +245,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const bool reprojected = reprojectRSV(generalBuffer.playerPosition + L * distance , size , prevPixel);
 
     ReservoirRSV r = a;
-    if(reprojected) r = temporalRSV(seed , a , prevPixel , size , distance);
 
-    spatialRSV(seed , r , reprojected ? prevPixel : id.xy , size , distance);
+    if(reprojected) r = temporalRSV(seed , a , prevPixel , size , distance);
+    if(r.M < 8u) spatialRSV(seed , r , reprojected ? prevPixel : id.xy , size , distance);
 
     r.radiance.w = surfaceT;
     r.D = distance;

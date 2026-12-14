@@ -16,11 +16,12 @@ namespace Passes
         {
             std::string path_S;
             moxContext2* _Nonnull context;
+            bool fromRSP{false};   // the labels are taken from the probes of RSP instead of tracing ( runs only while RSP is on )
         };
 
         SetTypicalOperators(NRCTrain)
 
-        explicit NRCTrain(const CreateInfo& info) : NodePass(info.context , "NRCTrain")
+        explicit NRCTrain(const CreateInfo& info) : NodePass(info.context , info.fromRSP ? "NRCTrainRSP" : "NRCTrain")
         {
             const std::filesystem::path fileMOX = info.path_S + ".mox";
             const auto result = initFile(fileMOX);
@@ -42,7 +43,8 @@ namespace Passes
         virtual bool requestExecution() const noexcept override
         {
             const auto features = requestFeatures();
-            return features.NRC;
+            // the two trainings write the same buffer : only one of them runs
+            return features.NRC && (features.RSP != 0) == inputData.fromRSP;
         }
 
         virtual ErrorDataOutput<void> executePass(VkCommandBuffer &cmd) noexcept override

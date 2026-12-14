@@ -127,7 +127,6 @@ void main(uint3 id : SV_DispatchThreadID)
             sky = applyFog(sky , FOG_SKY_DISTANCE , worldDir , uv);
         }
         [branch] if(features.RSV){
-            // behind the volume of RSV ( FOG_FAR ) there is still the analytic height fog
             const float3 origin = generalBuffer.playerPosition + worldDir * FOG_FAR;
             const float farT = exp(-ComputeHeightFog(origin , worldDir , FOG_SKY_DISTANCE - FOG_FAR));
             sky = sky * farT + fogBuffer.albedo * fogBuffer.color * (1.0f - farT);
@@ -141,7 +140,6 @@ void main(uint3 id : SV_DispatchThreadID)
 
     float3 diffuse = diffuseImage[id.xy].xyz;
     const float3 indirectSignal = features.NKPDTrain ? upsampleIndirect(id.xy) : indirectFullImage[id.xy].xyz;
-    // the diffuse light is denoised by the passes of NKPD before this shader ( inferenceDiffuse ) : diffuseImage already has the result
 
     const float3 specular = specularImage[id.xy].xyz;
     const float3 albedo = max(albedoImage[id.xy].xyz , 0.02f);
@@ -150,7 +148,7 @@ void main(uint3 id : SV_DispatchThreadID)
     const float shadow = saturate(pow(max(fShadowImage[id.xy].x , 0.0001f) , features.shadowThickness));
     const float AO = pow(fAmbientImage[id.xy].x , features.AO_intens);
     const float3 indirect = indirectSignal * albedo;
-    float3 result = direct * shadow * AO + specular + indirect;
+    float3 result = direct * shadow * AO + specular + indirect * AO;
 
     [branch] if(features.currentMode == INDIRECT_MODE){
         HDRImage[id.xy] = float4(indirectSignal , 1.0f);

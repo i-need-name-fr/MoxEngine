@@ -450,6 +450,26 @@ While training **JDU** on *Cooperative Vector* i found a crash that looks like a
 
 > The exact cause is still unknown , it looks like it depends on the size of the weight matrix . If you get a device lost during training , try a smaller input layer first
 
+## UPDATE 14.12
+
+I wanted to be sure that the problem is not on my side , so i made a small test **without the engine** in *tests/coopvec_driver_test* . Same structure : input -> *matMul* -> neurons -> *outerProduct* into the gradients , 1920x1080 threads , and it still crashes ( RTX 5090 , driver 621.47 )
+
+| neurons x input | result |
+|---|---|
+| 64 x 320 | works |
+| 128 x 160 / 272 / 288 / 320 / 416 / 512 | works |
+| 128 x 576 | device lost |
+| 128 x 592 | device lost |
+| 128 x 592 , without outerProduct | works |
+| 128 x 592 , only one workgroup | works |
+
+- Validation layers say nothing , and in the sizes that work nothing is written outside of the gradient matrix
+- Windows event log ( *nvlddmkm* ) shows **Illegal Instruction Encoding** and **MMU Fault** , the GPU got a broken instruction
+- It is not a TDR , there is no event 4101
+
+> So now i am pretty sure that it is the driver ( probably the shader compiler ) and not my code . The size where it crashes is different from the engine ( there it was 128 x 320 ) , but the driver and the shader are both different , so i dont know which one moved it
+> If you want to try it , run *coopvec_test.exe 128 592* , but save your work first , the GPU will restart
+
 # Next Features
 
 1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
@@ -732,3 +752,17 @@ weight and weightSum of reservoir wont be analyzed and included , thats why they
   <img src="docs/images/rsv_night_courtyard.webp" width="49%">
   <img src="docs/images/rsv_night_columns.webp" width="49%">
 </p>
+
+## PATCH 14.12
+
+Updated spatial accumulation for RSP , basically NRC and HRC improvement. 
+How does it work now:
+
+[PROBLEM]
+
+There used to be a problem with spatial accumulation if no founded neighbours , therefore now instead of finding nPixels we will simply ask HRC if no founded nPixels or NRC
+Another big update for NRC that now if RSP is turned on , it will learn from it instead of tracing rays , making it the literally free ( except for backstep )
+
+## RESULT
+
+Decreased amount of artifacts  procuded during movement and found usage for NRC in my algorithm 

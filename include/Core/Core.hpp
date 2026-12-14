@@ -162,6 +162,7 @@ namespace mox
             csmPass = nullptr;
 
             nrct = nullptr;
+            nrctRSP = nullptr;
             nrcb = nullptr;
             nrcApply = nullptr;
 
@@ -731,6 +732,14 @@ namespace mox
                 }
 
                 {
+                    Passes::NRCTrain::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/NRC/trainingRSPBasedShader";
+                    info.fromRSP = true;
+                    nrctRSP = std::make_shared<Passes::NRCTrain>(info);
+                }
+
+                {
                     Passes::NRCBack::CreateInfo info{};
                     info.context = ctx;
                     info.path_S = "../Shaders/NRC/backstepShader";
@@ -887,7 +896,7 @@ namespace mox
                 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get()
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get()
                         , rspUpdate.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
@@ -926,7 +935,7 @@ namespace mox
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrcb.get() , nrcApply.get() , rspUpdate.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get() , rspUpdate.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
@@ -1872,6 +1881,7 @@ namespace mox
         Passes::pRayTracingIndirect rtI{};
 
         Passes::pNRCTrain nrct{};
+        Passes::pNRCTrain nrctRSP{};
         Passes::pNRCBack nrcb{};
         Passes::pNRCApply nrcApply{};
 

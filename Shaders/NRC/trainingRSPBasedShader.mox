@@ -1,0 +1,42 @@
+
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/AI/NRC/NRC.smox"
+import<<2>> "include/moxSourceCluster/SceneImages.smox"
+import<<3>> "include/moxSourceCluster/RSP.smox"
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+}
+
+[NRC]
+{
+    StorageBuffer hashGridBuffer<<ShaderRead>>
+    StorageBuffer HashGridInfos<<ShaderRead>>
+    UniformBuffer inputOffsetBuffer<<ShaderRead>>
+    UniformBuffer inputPtrBuffer<<ShaderRead>>
+    StorageBuffer inputWeightBuffer<<ShaderRead>>
+    UniformBuffer outputOffsetBuffer<<ShaderRead>>
+    UniformBuffer outputPtrBuffer<<ShaderRead>>
+    StorageBuffer outputWeightBuffer<<ShaderRead>>
+    StorageBuffer trainingBuffer<<ShaderWrite>>
+    StorageBuffer NRCGeneralData<<ShaderBoth>>
+}
+
+[RSP]
+{
+    UniformBuffer RSPGeneral<<ShaderRead>>
+    StorageBuffer reservoirBuffer<<PREV , ShaderRead>>
+    StorageBuffer probeBuffer<<PREV , ShaderRead>>
+}
