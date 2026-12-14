@@ -67,6 +67,9 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 > Most of mechanics are from *SVGF* Denoiser , for example multi step , based on StepSize and Variance *temporal accumulation*
 > Works better than ReBLUR , however takes about 10.ms to perform
 
+> NOTE: NKPD will be changed to U net format instead of MLP AI style , since the NKPD is useless now
+> due to JDU born ( before JDU , NKPD was used for both indirect and direct images ), which also will get rewrite to U net
+
 <p>
   <img src="docs/images/nkpd_input.webp" width="49%">
   <img src="docs/images/nkpd_output.webp" width="49%">
@@ -451,6 +454,10 @@ While training **JDU** on *Cooperative Vector* i found a crash that looks like a
 
 1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
 2. Add sort of optimization for textures with format BC7 or smth like that
+3. rewrite NKPD to U net format with JDU in pair. Instead of 2 AI , will be only one , that output direct image ( probably )
+4. probably add Path guiding for better direction selection , however i still have to learn how to make it good
+> probably i will try to make it as a helping hand for denoiser , to reduce of produced noise , based on direction ( the reason of the noise )
+
    
 ## PATCH 29.11.26
 
@@ -464,6 +471,7 @@ Recovered ability to divide resolution for indirect image : As a result **10 FPS
 
 1. RT + NRC + ReSTIR GI 35 FPS 
 2. PathTracing + ReSTIR PT + NRC 27-30 FPS.
+> LEGACY FPS! current FPS is 35-50 FPS
 
 Reminder: its 4k resolution and RTX 5090 OC setup
 
