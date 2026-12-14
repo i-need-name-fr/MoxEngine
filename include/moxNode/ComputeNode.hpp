@@ -45,6 +45,7 @@ namespace mox
             FeatureFunctionType condition{};
             T push{};
             PushSourceType pushSource{};
+            Buffer::BufferBase2* indirect{nullptr};   // VkDispatchIndirectCommand : if set , the amount of groups is taken from it and dispatchExtent is not used
         };
 
         MOX_NO_DISCARD static VkExtent3D threadsFor(const VkExtent2D extent) noexcept
@@ -108,7 +109,17 @@ namespace mox
                 vkCmdPushConstants(cmd , pipe->layout->layout , VK_SHADER_STAGE_COMPUTE_BIT , 0 , sizeof(T) , &value);
             }
 
-            vkCmdDispatch(cmd , dispatch.width , dispatch.height , dispatch.depth);
+            if(inputData.indirect)
+            {
+                auto barrier = inputData.indirect->translateBuffer(VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT , VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT);
+                const auto dependency = TypicalDependency<1>(&barrier);
+                vkCmdPipelineBarrier2(cmd , &dependency);
+                vkCmdDispatchIndirect(cmd , inputData.indirect->buffer , 0);
+            }
+            else
+            {
+                vkCmdDispatch(cmd , dispatch.width , dispatch.height , dispatch.depth);
+            }
 
             shaders[0] = nullptr;
 

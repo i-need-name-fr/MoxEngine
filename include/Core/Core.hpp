@@ -8,7 +8,7 @@
 #include "../moxSourceCluster/AtmoScat.hpp"
 #include "../moxSourceCluster/LightHub.hpp"
 #include "../moxSourceCluster/TextureHub.hpp"
-#include "../moxSourceCluster/HRC.hpp"
+#include "../moxSourceCluster/Lichen.hpp"
 #include "../moxSourceCluster/VolSource.hpp"
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/BloomSource.hpp"
@@ -39,7 +39,7 @@ namespace mox
             Source::pLightHub lights{};
             Source::pTextureHub textures{};
             Source::pAtmoScat atmo{};
-            Source::pHRC hrc{};
+            Source::pLichen lichen{};
             Source::AI::pNeuralRadianceCache nrc{};
             Source::AI::pNKPD nkpd;
             Source::AI::pJDU jdu{};
@@ -179,6 +179,10 @@ namespace mox
             rspUpdate = nullptr;
             rspTrace = nullptr;
 
+            lichenRecycle = nullptr;
+            lichenSpawn = nullptr;
+            lichenView = nullptr;
+
             nkpdi = nullptr;
             nkpdd = nullptr;
             nkpdApply = nullptr;
@@ -201,7 +205,7 @@ namespace mox
             eForge = nullptr;
 
             step("the sources");
-            sources.hrc = nullptr;
+            sources.lichen = nullptr;
             sources.vol = nullptr;
             sources.lights = nullptr;
             sources.atmo = nullptr;
@@ -292,9 +296,14 @@ namespace mox
                     sources.vol = std::make_shared<Source::VolSource>(ctx);
 
                     {
-                        Source::HRC::CreateInfo hrc{};
-                        hrc.context = ctx;
-                        sources.hrc = std::make_shared<Source::HRC>(hrc);
+                        Source::Lichen::CreateInfo lichen{};
+                        lichen.context = ctx;
+                        lichen.probeCountPerRow = MOX_LICHEN_PROBES_PER_ROW;
+                        lichen.buildSize = MOX_LICHEN_PROBE_BUILD_SIZE;
+
+                        ErrorDataOutput<void> error{};
+                        sources.lichen = std::make_shared<Source::Lichen>(lichen , error);
+                        MOX_CHECK_RESULT(error)
                     }
 
                     {
@@ -496,7 +505,7 @@ namespace mox
         
         MOX_NO_DISCARD ErrorDataOutput<void> initPasses() noexcept
         {
-            if(!context || !sources.buffers || !sources.images || !sources.restir || !sources.lights || !sources.textures || !sources.atmo || !sources.vol || !sources.hrc)
+            if(!context || !sources.buffers || !sources.images || !sources.restir || !sources.lights || !sources.textures || !sources.atmo || !sources.vol  || !sources.lichen)
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create the passes , since the sources are not created ( initSources )");
             }
@@ -513,8 +522,8 @@ namespace mox
                 {
                     SourceCluster* clusters[] = {
                         sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
-                        sources.lights.get() , sources.restir.get() , sources.hrc.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
-                        sources.rsp.get() , sources.csm.get()
+                        sources.lights.get() , sources.restir.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
+                        sources.rsp.get() , sources.csm.get() , sources.lichen.get()
                     };
 
                     for(SourceCluster* cluster : clusters)
@@ -893,18 +902,46 @@ namespace mox
                     update.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
                     rspUpdate = std::make_shared<ComputeNode>(update);
                 }
+
+                {
+                    // Lichen : recycle frees the far probes and resets the requests ( before RSPUpdate ) , spawn takes the requests ( after it )
+                    ComputeNode::CreateInfo recycle{};
+                    recycle.context = ctx;
+                    recycle.NodeName = "LichenRecycle";
+                    recycle.path_S = "../Shaders/Lichen/allocation";
+                    recycle.dispatchExtent = VkExtent3D{MOX_LICHEN_PROBES_PER_ROW * MOX_LICHEN_PROBES_PER_ROW , 1u , 1u};
+                    recycle.condition = [](const GeneralFeatures& f){return f.RSP != 0 && f.useLichen != 0;};
+                    lichenRecycle = std::make_shared<ComputeNode>(recycle);
+
+                    ComputeNode::CreateInfo spawn{};
+                    spawn.context = ctx;
+                    spawn.NodeName = "LichenSpawn";
+                    spawn.path_S = "../Shaders/Lichen/selection";
+                    spawn.indirect = sources.lichen->indirectBuffer.get();
+                    spawn.condition = [](const GeneralFeatures& f){return f.RSP != 0 && f.useLichen != 0;};
+                    lichenSpawn = std::make_shared<ComputeNode>(spawn);
+
+                    // the debug view : the probes over the picture
+                    ComputeNode::CreateInfo view{};
+                    view.context = ctx;
+                    view.NodeName = "LichenView";
+                    view.path_S = "../Shaders/Lichen/view";
+                    view.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    view.condition = [](const GeneralFeatures& f){return f.viewLichen != 0;};
+                    lichenView = std::make_shared<ComputeNode>(view);
+                }
                 
                 {
                     std::vector<NodePass*> order = {
                         mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get()
-                        , rspUpdate.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
+                        , lichenRecycle.get() , rspUpdate.get() , lichenSpawn.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
-                        volumentric.get() , rsv.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
@@ -918,12 +955,12 @@ namespace mox
                     // the rasterization path : no ray tracing of the light ( the shadows are the cascades and the screen space rays ) , the denoisers and the post process are the same
                     std::vector<NodePass*> order = {
                         mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , forward.get() ,
-                        rspUpdate.get() , rspTrace.get() , rastIndirect.get() , lightPass.get() , ao.get() , bf.get() ,
+                        lichenRecycle.get() , rspUpdate.get() , lichenSpawn.get() , rspTrace.get() , rastIndirect.get() , lightPass.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
-                        volumentric.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
@@ -935,12 +972,12 @@ namespace mox
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get() , rspUpdate.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get() , lichenRecycle.get() , rspUpdate.get() , lichenSpawn.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
-                        volumentric.get() , rsv.get() , pProcess.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
@@ -1098,6 +1135,8 @@ namespace mox
             featureSettings.RSPPT = false;
             featureSettings.CSM = false;
             featureSettings.RSV = false;
+            featureSettings.useLichen = true;
+            featureSettings.viewLichen = false;
 
             featureSettings.lowCount = 0.65f;
             featureSettings.highCount = 0.90f;
@@ -1660,6 +1699,18 @@ namespace mox
                 info.volumentricFog = false;
                 info.RSV = !info.RSV;
             }
+
+            gui::Separator();
+            // Lichen : the probe cache ( works with RSP )
+            if(gui::Button(info.useLichen ? "LICHEN ON" : "LICHEN OFF"))
+            {
+                info.useLichen = !info.useLichen;
+            }
+            gui::Spacing();
+            if(gui::Button(info.viewLichen ? "LICHEN VIEW ON" : "LICHEN VIEW OFF"))
+            {
+                info.viewLichen = !info.viewLichen;
+            }
         }
 
 
@@ -1900,6 +1951,9 @@ namespace mox
 
         pComputeNode rspUpdate{};
         pComputeNode rspTrace{};
+        pComputeNode lichenRecycle{};
+        pComputeNode lichenSpawn{};
+        pComputeNode lichenView{};
 
         Passes::pGUIPass guiPass{};
 

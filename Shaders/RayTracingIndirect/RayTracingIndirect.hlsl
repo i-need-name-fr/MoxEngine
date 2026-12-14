@@ -18,8 +18,8 @@
 #include "../../include/AI/NRC/NRC.hlsl"
 #define MOX_RSP_INCLUDED 9
 #include "../../include/moxSourceCluster/RSP.hlsl"
-#define MOX_HRC_INCLUDED 10
-#include "../../include/moxSourceCluster/HRC.hlsl"
+#define MOX_LICHEN_INCLUDED 10
+#include "../../include/moxSourceCluster/Lichen.hlsl"
 
 struct HitRayPayLoad{
     bool   didHit ;
@@ -1190,11 +1190,13 @@ namespace RSP
                 float pdf;
                 float3 L;
                 sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , main.N , L , pdf);
-                if(!HRC::askValidHRCAt(HRC::HRCReservoirBuffer[HRC::getHRCIndex(main.P , L)])) continue;
+                float3 lichen = 0.0f;
+                if(features.useLichen) lichen = Lichen::askLichen(main.P , main.N , generalBuffer.playerPosition , L);
+                if(!any(lichen > 0.0f)) continue;
 
                 ReservoirRSP cached = (ReservoirRSP)0;
                 cached.storeDir(L);
-                cached.radiance = float4(HRC::askHRC(main.P , L) , 1.0f);
+                cached.radiance = float4(lichen , 1.0f);
                 cached.M = MOX_RESTIR_SPATIAL_M_CAP;
                 if(any(!isfinite(cached.radiance.xyz))) continue;
 

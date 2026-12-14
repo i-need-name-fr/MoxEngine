@@ -8,7 +8,7 @@ import<<6>> "include/moxSourceCluster/SceneReSTIR.smox"
 import<<7>> "include/AI/NRC/NRC.smox"
 import<<8>> "include/AI/JDU/JDU.smox"
 import<<9>> "include/moxSourceCluster/RSP.smox"
-import<<10>> "include/moxSourceCluster/HRC.smox"
+import<<10>> "include/moxSourceCluster/Lichen.smox"
 
 [stage:raytracing]
 
@@ -80,7 +80,9 @@ import<<10>> "include/moxSourceCluster/HRC.smox"
     StorageImage jduHistory<<CURRENT , ShaderWrite>>
 }
 
-[HRC]
+[Lichen]
 {
-    StorageBuffer HRCReservoirBuffer<<ShaderRead>>
+    StorageBuffer generalBuffer<<ShaderRead>>
+    StorageBuffer hashBuffer<<ShaderRead>>
+    StorageImage atlasImage<<ShaderRead>>
 }

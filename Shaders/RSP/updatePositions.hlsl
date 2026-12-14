@@ -5,6 +5,8 @@
 #include "../../include/moxSourceCluster/RSP.hlsl"
 #define MOX_SCENE_BUFFERS_INCLUDED 2
 #include "../../include/moxSourceCluster/SceneBuffers.hlsl"
+#define MOX_LICHEN_INCLUDED 3
+#include "../../include/moxSourceCluster/Lichen.hlsl"
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
 
 /*
@@ -38,4 +40,21 @@ void main(uint3 id : SV_DispatchThreadID)
     probe.valid = valid ? 1 : 0;
 
     RSP::probeBuffer[probeID] = probe;
+
+    if(!valid || !features.useLichen) return;
+    if(length(generalBuffer.playerPosition - probe.position) >= MOX_LICHEN_MIN_DISTANCE) return;
+
+    uint seed = initSeed(id.xy , generalBuffer.frameIndex);
+    if(rand(seed) >= MOX_LICHEN_REQUEST_CHANCE) return;
+
+    const uint capacity = Lichen::generalBuffer[0].probeCount * Lichen::generalBuffer[0].probeCount;
+    uint slot;
+    InterlockedAdd(Lichen::generalBuffer[0].requestedCount , 1 , slot);
+    if(slot >= capacity) return;
+
+    Lichen::Shape shape;
+    shape.position = probe.position;
+    shape.storeDir(probe.normal);
+    Lichen::requestBuffer[slot] = shape;
+    InterlockedMax(Lichen::indirectBuffer[0] , slot / 64u + 1u);
 }

@@ -432,7 +432,6 @@ struct VSM_params{
 #define MOX_RESTIR_SPATIAL 2u
 #define MOX_RESTIR_SPATIAL_NO_HISTORY 6u    // the pixel has no history : more neighbours ( see processSpatial )
 #define MOX_RESTIR_NO_HISTORY_RADIUS 1.5f   // ... and the radius is bigger in this many times
-// the M of a neighbour in the spatial reuse ( the local copy only ) : with its whole history it would outweigh the fresh sample
 #define MOX_RESTIR_SPATIAL_M_CAP 4u
 
 #ifndef MOX_RESTIR_DISTANCE_RADIUS
@@ -979,6 +978,8 @@ struct GeneralFeatures{
     uint32_t RSPPT;
     uint32_t CSM;
     uint32_t RSV;
+    uint32_t useLichen;
+    uint32_t viewLichen;
 #else
 
     uint AO;
@@ -1034,6 +1035,8 @@ struct GeneralFeatures{
     uint32_t RSPPT;
     uint32_t CSM;
     uint32_t RSV;
+    uint32_t useLichen;
+    uint32_t viewLichen;
 #endif
 };
 
@@ -1606,7 +1609,73 @@ namespace RSP
     inline static uint32_t TILE_SIZE = 16;
 #endif
 
+namespace Lichen
+{
 
+#define MOX_LICHEN_PROBE_ALIVE_FLAG 1
+#define MOX_LICHEN_PROBE_DEAD_FLAG 0
+#define MOX_LICHEN_HASH_GRID_SIZE 50u
+#define MOX_LICHEN_PROBES_PER_ROW 140u   // the amount of probes is its square
+#define MOX_LICHEN_PROBE_BUILD_SIZE 16u
+#define MOX_LICHEN_BILINEAR 1   // 1 : the 2x2 cells in the plane of the surface , 0 : only the cell of the point
+#define MOX_LICHEN_REQUEST_CHANCE 0.125f   // the chance of a RSP probe to ask for a Lichen probe
+#define MOX_LICHEN_MIN_DISTANCE 60.0f
+#define MOX_LICHEN_MAX_M 40.0f
+#define MOX_LICHEN_TRUSTED_M MOX_LICHEN_MAX_M / 2.0f
+
+    struct GeneralInfo
+    {
+
+        int32_t probeCount;
+
+        int32_t freeCount; // amount of allocated probes
+        int32_t requestedCount; // amount of request probes
+
+        float buildSize;
+        
+        uint32_t atlasWidth;
+        uint32_t atlasHeight;
+    };
+
+    struct Probe
+    {
+    #ifdef __cplusplus
+
+        alignas(16) glm::vec3 position;
+        float radius;
+        alignas(16) glm::vec3 normal;
+        uint32_t flag;
+
+    #else
+        float3 position;
+        float radius;
+        float3 normal;
+        uint32_t flag;
+    #endif
+    };
+
+    struct Shape
+    {
+    #ifdef __cplusplus
+        alignas(16) glm::vec3 position;
+    #else
+        float3 position;
+
+        float3 getDirection()
+        {
+            const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+            return octahedralDecode(octUV);
+        }
+
+        void storeDir(const float3 dir)
+        {
+            const float2 octUV = saturate(octahedralEncode(dir));
+            uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+        }
+    #endif
+        uint32_t uv;
+    };
+}
 
 #ifndef __cplusplus
 
@@ -1762,14 +1831,6 @@ float G_smith(float NdotV , float NdotL , float roughness){
     return G1 * G2;
 }
 
-// HLSL has no built-in inverse() (unlike GLSL) - that is not a gap in your
-// IDE, the intrinsic genuinely does not exist. What a normal actually needs
-// is inverse-transpose(M), not inverse(M) itself, and that is cheaper to
-// build directly: its ROWS are the pairwise cross products of M's rows,
-// scaled by 1/det. This is the standard "normal matrix" trick and avoids a
-// general Gauss-Jordan inverse entirely. Correct for non-uniform scale;
-// still gives the right direction (and sign, under mirrored/negative-scale
-// transforms) after normalize().
 float3x3 normalMatrix3x3(float3x3 m){
     const float3 r0 = m[0];
     const float3 r1 = m[1];
@@ -1787,9 +1848,6 @@ float3x3 normalMatrix3x3(float3x3 m){
     return float3x3(c0 , c1 , c2) * invDet;
 }
 
-// the general inverse of a 4x4 matrix ( HLSL has none ) : the cofactors from the 2x2 minors of the first two rows ( b00 .. b05 ) and of the last two rows ( b06 .. b11 ) ,
-// divided by the determinant . the indices are the same ones as in m , so it does not matter how the matrix is stored . a singular matrix does not divide by 0 .
-// for an instance matrix ( no perspective ) a cheaper way is normalMatrix3x3 : the point goes through mul( p - translation , normalMatrix3x3( (float3x3)m ) )
 float4x4 inverse(float4x4 m){
     const float a00 = m[0][0] , a01 = m[0][1] , a02 = m[0][2] , a03 = m[0][3];
     const float a10 = m[1][0] , a11 = m[1][1] , a12 = m[1][2] , a13 = m[1][3];

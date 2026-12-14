@@ -19,8 +19,8 @@
 #include "../../include/AI/CoopVec.hlsl"
 #include "../../include/AI/NRC/NRC.hlsl"
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
-#define MOX_HRC_INCLUDED 9
-#include "../../include/moxSourceCluster/HRC.hlsl"
+#define MOX_LICHEN_INCLUDED 9
+#include "../../include/moxSourceCluster/Lichen.hlsl"
 
 
 struct [raypayload] HitRayPayLoad{
@@ -952,7 +952,9 @@ float3 pathTail(const HitRayPayLoad hit , inout uint seed)
     float3 L;
     sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , hit.normal , L , pdf);
     float distance;
-    const float3 Li = RSP::askPrevRSP(L , hit.worldPos , hit.normal , distance);
+    float3 Li = 0.0f;
+    if(features.useLichen) Li = Lichen::askLichen(hit.worldPos , hit.normal , generalBuffer.playerPosition , L);
+    if(!any(Li > 0.0f)) Li = RSP::askPrevRSP(L , hit.worldPos , hit.normal , distance);
     return Li * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , hit.normal , L , hit.metallic) / max(pdf , 1e-4f);
 }
 
@@ -983,7 +985,7 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
 
     float3 indirect = 0.0f;
     float3 direct = 0.0f;
-    bool usedHRC = false;
+    bool usedLichen = false;
 
     [unroll] for(uint32_t i = 0 ; i < MAX_PT_RAY_CAST ; i++)
     {
@@ -1040,15 +1042,18 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
                 direct = load.accumulatedColor ;
             }
 
-            if(i >= 1 && chance * 2 > rand(seed) && HRC::askValidHRCAt(HRC::HRCReservoirBuffer[HRC::getHRCIndex(hit.worldPos , ray.Direction)])) // if the sample is VALID
-            // if the change is lower and if the HRC has valid history
-            // however HRC's history will always get updated
+            if(i >= 1 && chance * 2 > rand(seed))
             {
-                indirect = load.accumulatedColor; // we want only clean data , without HRC , therefore if we asked HRC , we need to know what was the value before that
-                load.accumulatedColor += load.throughput * HRC::askHRC(hit.worldPos , ray.Direction); // the same point as the check above , ray.Origin can be in the next cell
-                hasTail = false; // we dont need tail since the HRC is already multibounce
-                usedHRC = true;
-                break; // if we use HRC as a multibounce , we dont need to trace all other rays , HRC will do it for free , due to having clean cache
+                float3 cached = 0.0f;
+                if(features.useLichen) cached = Lichen::askTrustedLichen(hit.worldPos , hit.normal , generalBuffer.playerPosition , ray.Direction);
+                if(any(cached > 0.0f)) // 0 : no probe in the cell or the history of the texel is short
+                {
+                    indirect = load.accumulatedColor; // we want only clean data , without Lichen , therefore if we asked Lichen , we need to know what was the value before that
+                    load.accumulatedColor += load.throughput * cached;
+                    hasTail = false; // we dont need tail since Lichen is already multibounce
+                    usedLichen = true;
+                    break;
+                }
             }
         }
         else
@@ -1067,13 +1072,13 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
         info.radiance = hitData.albedo;
         info.distance = 10000.0f;
         info.didhit = false;
-        info.indirect = hitData.albedo; // the sky is what comes from this direction , HRC has to store it
+        info.indirect = hitData.albedo; // the sky is what comes from this direction , Lichen has to store it
         info.hitPos = 0.0f;
         info.hitNormal = 0.0f;
         return info;
     }
 
-    if(!usedHRC)
+    if(!usedLichen)
     {
         indirect = load.accumulatedColor; // direct + bounces , before the tail
     }
@@ -1216,7 +1221,7 @@ void main(uint3 id : SV_DispatchThreadID)
     float missCount = 0.0f;
 
     float3 indirect = 0.0f;
-    GIHit lastRay = (GIHit)0;   // the geometry of one ray of the texel , for the write of HRC
+    GIHit lastRay = (GIHit)0;   // the geometry of one ray of the texel , for the write of Lichen
 
     [unroll]
     for(uint32_t i  = 0 ; i < MOX_RSP_RAY_CAST_REQUIRED ; i++)
@@ -1285,24 +1290,12 @@ void main(uint3 id : SV_DispatchThreadID)
 
     RSP::reservoirBuffer[index] = finalR;
 
-    // now we update the information in HRC , we wont be using Reservoir.radiance as a filtered and denoised example , since the Reservoir.radiance might contain HRC 
+    // now we update the information in Lichen , we wont be using Reservoir.radiance as a filtered and denoised example , since the Reservoir.radiance might contain Lichen
     // and we want only CLEAN 
     if(weightSum <= 0.0f) return;   // the rays went under the surface of the probe : their 0 is not a sample
 
-    uint hrcSeed = initSeed(id.xy , generalBuffer.frameIndex) + 7919u;
-    [branch] if(features.RSPPT)
-    {
-
-        // if its RSP PT required , we read data from float3 indirect 
-        HRC::writeHRC(hrcSeed , indirect , probe.position , lastRay.direction , lastRay.hitPos , lastRay.hitNormal);
-
-    }
-    else
-    {
-
-        // otherwise if its a basic RSP , we still want to write cache , however it will be more difficult , since the position and normal are from probe
-        // we read radiance , since its clean , it doesnt ask HRC , only prev RSP , but its also pretty valid , if it cause problems , i will change it later
-        HRC::writeHRC(hrcSeed , radiance , probe.position , lastRay.direction , lastRay.hitPos , lastRay.hitNormal);
-
-    }
+    uint lichenSeed = initSeed(id.xy , generalBuffer.frameIndex) + 7919u;
+    // RSP PT : indirect ( without the tail ) , basic RSP : radiance
+    const float3 clean = features.RSPPT ? indirect : radiance;
+    if(features.useLichen) Lichen::writeLichen(lichenSeed , probe.position , lastRay.direction , generalBuffer.playerPosition , clean);
 }

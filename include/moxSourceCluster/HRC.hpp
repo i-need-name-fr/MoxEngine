@@ -6,29 +6,8 @@ namespace mox
 {
 namespace Source
 {
-    // HRC : Hashed Reservoir Caching . an empty cluster for now : no buffers and no descriptor set , no .mox file includes it yet
 
-    /*
-    
-    IDEA OF HRC:
-    problem with multibounce of RSP , probes are located in SS (screen space ) therefore i find the only solution in recreating SHaRC algorithm but for RSP
-
-    named HRC : Hashed Reservoir Caching
-
-    WORKTHROUGH:
-
-    RSP outputs 2 result , one is direct for caching of HRC and other is combination of RSP and HRC as a tail or as a replacement for 2 bounces of PT
-    For example we are reading exact Reservoir N , N res should have minimum required history to be used a as a valid sample , otherwise we will continue to trace Ray or askPrevRSP or other fancy algorithm
-
-    HOW THE CACHE WILL WORK:
-
-    as i said earlier askRSP will output 2 different radiances , one is for pure direct in postion X1 ( object we hit as a GI hit ) and multibounce if RSP is combined with smth else , for example NRC or HRC as a default
-    the reason for that kind of output is pretty simple , if the cache contains direct light combined with sun light , but now its night , we either have to rewrite history fully ( since its hard to update all positions at one time )
-    or clean it for no artifacts ( i had that issue with SHaRC , if i change time set from day to night instantly , the cache needs a lot of time to adapt)
-    Therefore i thought that pure direct from position X1 will be enough to show SHaRC what is the current state of that position , without asking RSP that is attached to SS
-
-    */
-
+    // LEGACY
     class HRC : public mox::MDL::MDLAutoCluster
     {
     public:

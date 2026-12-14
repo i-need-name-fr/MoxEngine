@@ -1,0 +1,18 @@
+[stage:compute]
+[dispatch: 64 , 1 , 1]
+import<<0>> "include/moxSourceCluster/Lichen.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+
+[Lichen]
+{
+    StorageBuffer generalBuffer<<ShaderBoth>>
+    StorageBuffer probeBuffer<<ShaderBoth>>
+    StorageBuffer freeBuffer<<ShaderWrite>>
+    StorageBuffer indirectBuffer<<ShaderWrite>>
+    StorageBuffer hashBuffer<<ShaderBoth>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}

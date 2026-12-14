@@ -9,7 +9,7 @@ import<<5>> "include/moxSourceCluster/LightHub.smox"
 import<<6>> "include/moxSourceCluster/SceneReSTIR.smox"
 import<<7>> "include/moxSourceCluster/RSP.smox"
 import<<8>> "include/AI/NRC/NRC.smox"
-import<<9>> "include/moxSourceCluster/HRC.smox"
+import<<9>> "include/moxSourceCluster/Lichen.smox"
 
 [SceneBuffers]
 {
@@ -57,7 +57,9 @@ import<<9>> "include/moxSourceCluster/HRC.smox"
     StorageBuffer outputWeightBuffer<<ShaderRead>>
 }
 
-[HRC]
+[Lichen]
 {
-    StorageBuffer HRCReservoirBuffer<<ShaderWrite>>
+    StorageBuffer generalBuffer<<ShaderRead>>
+    StorageBuffer hashBuffer<<ShaderRead>>
+    StorageImage atlasImage<<ShaderBoth>>
 }

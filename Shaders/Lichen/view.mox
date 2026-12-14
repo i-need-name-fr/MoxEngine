@@ -1,0 +1,23 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/SceneImages.smox"
+import<<2>> "include/moxSourceCluster/Lichen.smox"
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage HDRImage<<CURRENT , ShaderWrite>>
+}
+
+[Lichen]
+{
+    StorageBuffer probeBuffer<<ShaderRead>>
+    StorageBuffer hashBuffer<<ShaderRead>>
+}
