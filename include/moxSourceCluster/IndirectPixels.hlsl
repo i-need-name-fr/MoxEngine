@@ -49,7 +49,7 @@ uint2 uvToDirectPixel(const float2 uv)
 // the seed is salted : it is not the same stream as the seed that the passes use for the reservoirs
 float2 indirectJitter(const uint2 indirectPixel , const uint frameIndex)
 {
-#if defined(MOX_INDIRECT_JITTER_REQUIRED) || (MOX_JDU_FORCE_JITTER_REQUIRED && !MOX_JDU_TRAINING_REQUIRED)
+#if defined(MOX_INDIRECT_JITTER_REQUIRED) || (MOX_JDU_FORCE_JITTER_REQUIRED && !MOX_INDIRECT_POOL_REQUIRED)
     uint jitterSeed = initSeed(indirectPixel , frameIndex ^ 0x68E31DA4u);
     const float x = rand(jitterSeed);
     const float y = rand(jitterSeed);
@@ -66,10 +66,6 @@ uint2 prevDirectPixelOf(const uint2 prevIndirectPixel)
     return indirectToDirectPixel(prevIndirectPixel , indirectJitter(prevIndirectPixel , generalBuffer.frameIndex - 1u));
 }
 
-// the indirect light of a pixel of the full resolution : the 4 nearest pixels of indirectImage ( bilinear ) , every one weighted by the geometry of the G buffer : the point that THAT indirect pixel
-// looked at in this frame ( the same jitter as the indirect pass ) has to lie on the plane of the surface of this pixel and to have about the same normal . the indirect pixel on another surface does not leak
-// ( the edge of a pillar in front of a wall ) . no tap fits : the nearest indirect pixel . the same size as the G buffer : the pixel itself ( the old way , no cost )
-// it reads the images of THIS frame : the jitter of the frame is the one that the indirect pass used
 float3 upsampleIndirect(const uint2 directPixel)
 {
     const uint2 iSize = indirectSize();
@@ -80,7 +76,6 @@ float3 upsampleIndirect(const uint2 directPixel)
     const float3 N = normalImage[directPixel].xyz;
     const float tolerance = max(0.05f , length(P - generalBuffer.playerPosition) * 0.02f);
 
-    // the centre of the indirect pixel i is at i + 0.5 in the grid of the indirect resolution
     const float2 gridPosition = (float2(directPixel) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f;
     const float2 base = floor(gridPosition);
     const float2 fraction = gridPosition - base;

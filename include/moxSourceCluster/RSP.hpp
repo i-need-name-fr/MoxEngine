@@ -86,7 +86,14 @@ namespace Source
             try
             {   
                 // resolution of indirect image
+#if MOX_INDIRECT_POOL_REQUIRED
+                // the training of JDU / MUD : indirectExtent is the full resolution , and the grid of the probes would be twice as dense as the one that MOX_RSP_PROBE_SPACING ( the lookups ) expects : the nominal extent
+                const VkExtent2D screen = context->getResolutionExtent();
+                const uint32_t nominalDivisor = std::max<uint32_t>(1u , static_cast<uint32_t>(MOX_INDIRECT_DIVISOR_RESOLUTION));
+                const VkExtent2D indirect = {std::max(1u , screen.width / nominalDivisor) , std::max(1u , screen.height / nominalDivisor)};
+#else
                 const auto indirect = Source::indirectExtent(context->getResolutionExtent());
+#endif
                 // resolution of atlasPool
                 const VkExtent2D extent = {indirect.width / MOX_RSP_PROBE_RESOLUTION_DIVISOR , indirect.height / MOX_RSP_PROBE_RESOLUTION_DIVISOR };
 

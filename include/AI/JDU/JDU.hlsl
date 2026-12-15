@@ -62,7 +62,7 @@ void adamStep(inout Parameter p , const float g , const float lr)
 
 uint2 jduSize()
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     uint width , height;
     indirectPool.GetDimensions(width , height);
     return uint2(width , height);
@@ -92,7 +92,7 @@ uint2 directToJduPixel(const uint2 directPixel)
 
 void writePoolSample(const uint2 directPixel , const float3 radiance , const float hitDistance)
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     const uint2 pool = directToJduPixel(directPixel);   // the candidate : the block of this pixel
     if(all(gPixel(pool) == directPixel))
     {
@@ -104,7 +104,7 @@ void writePoolSample(const uint2 directPixel , const float3 radiance , const flo
 
 void writeResult(const uint2 p , const float3 result)
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     indirectPool[p] = float4(result , 1.0f);
 #else
     indirectImage[p] = float4(result , 1.0f);
@@ -116,7 +116,7 @@ void writeHistoryCount(const uint2 p , const float count)
     float4 history = jduHistory[p];
     history.z = count;
     jduHistory[p] = history;
-#if !MOX_JDU_TRAINING_REQUIRED
+#if !MOX_INDIRECT_POOL_REQUIRED
     diffuseHistoryImage[p] = float4(diffuseHistoryImage[p].r , count , 0.0f , 0.0f);
 #endif
 }
@@ -137,7 +137,7 @@ static const float POSITION_DIFF_TOLERANCE = 16.0f;
 static const float SURFACE_RANGE_PIXELS = 64.0f;    // the distance on the surface ( the pixels of the footprint ) that is 1.0 for the net
 static const float EDGE_DEPTH_RANGE = 0.1f;        // the relative jump of the depth between the neighbour pixels that is 1.0 for the net ( NKPD_DEPTH_CUTOFF is 0.2 : another surface )
 
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
 static const float JDU_MAX_ACCUM_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES / 4.0f;
 #else
 static const float JDU_MAX_ACCUM_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES;
@@ -165,7 +165,7 @@ struct JDUOptimal
 
 float3 readInput(const uint2 p)
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     return indirectPool[p].xyz;
 #else
     return indirectImage[p].xyz;
@@ -174,7 +174,7 @@ float3 readInput(const uint2 p)
 
 float3 readPrevInput(const uint2 p)
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     return prevIndirectPool[p].xyz;
 #else
     return prevIndirectImage[p].xyz;
@@ -183,7 +183,7 @@ float3 readPrevInput(const uint2 p)
 
 float readHitDistance(const uint2 p)
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     return jduHistory[p].w;
 #else
     return indirectDistance[p];
@@ -219,7 +219,7 @@ void writeHistory(const JDUOptimal info)
 
 float3 readIdeal(const uint2 directPixel)
 {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
     return indirectImage[directPixel].xyz;
 #else
     return indirectFullImage[directPixel].xyz;

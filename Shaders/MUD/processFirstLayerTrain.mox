@@ -1,0 +1,57 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/AI/MUD/MUD.smox"
+import<<3>> "include/AI/JDU/JDU.smox"
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage positionImage<<PREV , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<PREV , ShaderRead>>
+    StorageImage depthImage<<CURRENT , ShaderRead>>
+    StorageImage diffuseImage<<PREV , ShaderRead>>
+    StorageImage indirectImage<<PREV , ShaderRead>>
+    StorageImage roughnessImage<<ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage motionVector<<ShaderRead>>
+    StorageImage diffuseHistoryImage<<ShaderRead>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[MUD]
+{
+    StorageBuffer MUDCascade<<ShaderRead>>
+    StorageBuffer MUDTranslation<<ShaderBoth>>
+    UniformBuffer down1OffsetBuffer<<ShaderRead>>
+    UniformBuffer down1PtrBuffer<<ShaderRead>>
+    StorageBuffer down1WeightBuffer<<ShaderRead>>
+    UniformBuffer down2OffsetBuffer<<ShaderRead>>
+    UniformBuffer down2PtrBuffer<<ShaderRead>>
+    StorageBuffer down2WeightBuffer<<ShaderRead>>
+    UniformBuffer down3OffsetBuffer<<ShaderRead>>
+    UniformBuffer down3PtrBuffer<<ShaderRead>>
+    StorageBuffer down3WeightBuffer<<ShaderRead>>
+    UniformBuffer up1OffsetBuffer<<ShaderRead>>
+    UniformBuffer up1PtrBuffer<<ShaderRead>>
+    StorageBuffer up1WeightBuffer<<ShaderRead>>
+    UniformBuffer up2OffsetBuffer<<ShaderRead>>
+    UniformBuffer up2PtrBuffer<<ShaderRead>>
+    StorageBuffer up2WeightBuffer<<ShaderRead>>
+    UniformBuffer up3OffsetBuffer<<ShaderRead>>
+    UniformBuffer up3PtrBuffer<<ShaderRead>>
+    StorageBuffer up3WeightBuffer<<ShaderRead>>
+    StorageImage MUDDiffuseResult<<CURRENT , ShaderRead>>
+}
+
+[JDU]
+{
+    StorageImage indirectPool<<CURRENT , ShaderRead>>
+    StorageImage indirectPool<<PREV , ShaderRead>>
+}

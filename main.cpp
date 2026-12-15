@@ -46,7 +46,18 @@ static void moxAbortHandler(int)
 int main(){
     SetUnhandledExceptionFilter(moxExceptionFilter);
     std::signal(SIGABRT , moxAbortHandler);
-    std::set_terminate([]{ moxLogCrash("std::terminate : an exception that nobody caught"); std::_Exit(3); });
+    std::set_terminate([]{
+        // the type and the text of the exception that is being thrown : without it the log has only the stack
+        std::string what = "no active exception";
+        if(const std::exception_ptr current = std::current_exception())
+        {
+            try{ std::rethrow_exception(current); }
+            catch(const std::exception& e){ what = std::string("std::exception : ") + typeid(e).name() + " : " + e.what(); }
+            catch(...){ what = "not a std::exception"; }
+        }
+        moxLogCrash("std::terminate : an exception that nobody caught : " + what);
+        std::_Exit(3);
+    });
     std::cout << "hello world\n";
     try
     {

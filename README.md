@@ -38,6 +38,8 @@ This engine by that time contains such features as :
 16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
 17. GPU timers for every pass
 18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
+19. Lichen - personal caching system
+20. MUD - personal Mox U-net denoiser with upscalling for indirect 
 
 > One of the main goals was to imitate popular algorimth for Global Illumination
 Personally i like the idea of Reservoirs ( ReSTIR family ) , since they can easily used to perform
@@ -807,3 +809,13 @@ Decreased amount of artifacts  procuded during movement and found usage for NRC 
 added personal surface caching **Lichen**
 
 [FIX] added condition that probe is not on the screen for better allocation
+
+
+## PATCH 16.12
+
+Added new denoiser **MUD : Mox U-net Denoiser** , basically an evolution of ReBLUR + NKPD + JDU ( literally all denoisers i have)
+
+MUD: is a denoiser for diffuse , and upscaller for indirect ( denoiser too ), works much better than JDU , since U-net is a king for upscalling
+Provides with same FPS ( or higher ) and better quality of image ( indirect image now looks perfect due to real upscaller)
+
+Now no more artifacts during movement

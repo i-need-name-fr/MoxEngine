@@ -38,7 +38,7 @@ namespace Buffer
 
     // the name is the name of the files in Cache , so every NeuralBuffer must have its own
     template<std::uint32_t rows , std::uint32_t colons , FixedString bufferName>
-    requires((rows % 16 ==0) && (colons % 16 == 0) && (!bufferName.empty()))
+    requires((rows % 8 ==0) && (colons % 8 == 0) && (!bufferName.empty()))
     class NeuralBuffer final
     {
     public:

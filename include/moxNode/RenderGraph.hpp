@@ -187,7 +187,24 @@ namespace mox
         }
         // add nodePass
 
+        // the body can throw ( at , std::format ... ) : here it is turned to the error with the name of the pass , otherwise it is a silent std::terminate
         MOX_NO_DISCARD ErrorDataOutput<void> _implProcessNodePass(NodePass* pass , const std::string &path) noexcept
+        {
+            try
+            {
+                return _implProcessNodePassBody(pass , path);
+            }
+            catch(const std::exception& e)
+            {
+                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("exception while binding the NodePass -> {} , path -> {} , what -> {}" , pass ? pass->getPassName() : std::string("nullptr") , path , e.what())});
+            }
+            catch(...)
+            {
+                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("unknown exception while binding the NodePass -> {} , path -> {}" , pass ? pass->getPassName() : std::string("nullptr") , path)});
+            }
+        }
+
+        MOX_NO_DISCARD ErrorDataOutput<void> _implProcessNodePassBody(NodePass* pass , const std::string &path)
         {
 
             if(!pass)

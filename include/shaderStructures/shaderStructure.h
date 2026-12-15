@@ -71,9 +71,14 @@ static const float PI = 3.14159265f;
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
 #define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 4ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
+#define MOX_MUD_TRAINING_REQUIRED 1
 
-#if MOX_JDU_TRAINING_REQUIRED
-    #define MOX_JDU_TRAINING_MOVING_REQUIRED 1
+// the raw indirect goes into the pool of JDU and indirectImage is the full resolution teacher ( NKPD ) : JDU is trained or MUD is trained ( they are never trained together )
+#if MOX_JDU_TRAINING_REQUIRED || MOX_MUD_TRAINING_REQUIRED
+    #define MOX_INDIRECT_POOL_REQUIRED 1
+    #define MOX_JDU_TRAINING_MOVING_REQUIRED 1 // rename later
+#else
+    #define MOX_INDIRECT_POOL_REQUIRED 0
 #endif
 
 #define MOX_JDU_DEBUG 0
@@ -981,6 +986,7 @@ struct GeneralFeatures{
     uint32_t useLichen;
     uint32_t viewLichen;
     uint32_t resetLichen;
+    uint32_t MUD;
 #else
 
     uint AO;
@@ -1039,6 +1045,7 @@ struct GeneralFeatures{
     uint32_t useLichen;
     uint32_t viewLichen;
     uint32_t resetLichen;
+    uint32_t MUD;
 #endif
 };
 
@@ -1289,6 +1296,8 @@ namespace ms
 #define MOX_NRC_HASH_GRID_F 2ul
 #define MOX_NRC_RESOLUTION_DIVISOR 16ul
 
+#define MOX_MUD_LEVEL_COUNT 3u
+
 namespace AI
 {
     struct Parameter
@@ -1317,6 +1326,90 @@ namespace AI
         uint32_t BIAS_GRAD_OFFSET;
         uint32_t BIAS_PARAM_INDEX;
     };
+
+    namespace MUD
+    {
+        struct Weights
+        {
+            float data1;
+            float data2;
+            float data3;
+            float data4;
+
+            float data5;
+            float data6;
+            float data7;
+            float data8;
+
+#ifndef __cplusplus
+            // the use of the 32 bytes : data1 .. data4 = z of the 8 neurons ( 8 halves , 2 in a word ) , data5 .. data8 = dz of the same neurons ( 8 halves ) .
+            // the forward pass writes the whole struct ( dz = 0 ) , the backward pass writes only its own half : read the struct , store , write it back ( the pixel is owned by the thread ) .
+            // the values have to be in the range of half : the callers cut them ( z : clampFinite , dz : the scale of the loss )
+            static float packHalves(const float a , const float b){return asfloat(f32tof16(a) | (f32tof16(b) << 16));}
+            static float2 unpackHalves(const float word){const uint bits = asuint(word); return float2(f16tof32(bits & 0xFFFFu) , f16tof32(bits >> 16));}
+
+            void storeZ(const float z[8])
+            {
+                data1 = packHalves(z[0] , z[1]);     data2 = packHalves(z[2] , z[3]);     data3 = packHalves(z[4] , z[5]);     data4 = packHalves(z[6] , z[7]);
+            }
+
+            void getZ(out float z[8])
+            {
+                float2 p = unpackHalves(data1); z[0] = p.x;  z[1] = p.y;
+                p = unpackHalves(data2);        z[2] = p.x;  z[3] = p.y;
+                p = unpackHalves(data3);        z[4] = p.x;  z[5] = p.y;
+                p = unpackHalves(data4);        z[6] = p.x;  z[7] = p.y;
+            }
+
+            void storeDZ(const float dz[8])
+            {
+                data5 = packHalves(dz[0] , dz[1]);   data6 = packHalves(dz[2] , dz[3]);  data7 = packHalves(dz[4] , dz[5]);  data8 = packHalves(dz[6] , dz[7]);
+            }
+
+            void getDZ(out float dz[8])
+            {
+                float2 p = unpackHalves(data5);  dz[0] = p.x;  dz[1] = p.y;
+                p = unpackHalves(data6);         dz[2] = p.x;  dz[3] = p.y;
+                p = unpackHalves(data7);         dz[4] = p.x;  dz[5] = p.y;
+                p = unpackHalves(data8);         dz[6] = p.x;  dz[7] = p.y;
+            }
+#endif
+        };
+
+        struct Cascade
+        {
+            uint32_t width;
+            uint32_t height;
+            uint32_t offset;
+            float padding1;
+        };  
+
+        struct GeneralInfo
+        {
+    #ifdef __cplusplus
+            uint32_t width; // not required , however adam need it 
+            uint32_t height; // not required , however adam need it 
+            uint32_t validCount;
+            uint32_t stepCount;
+    #else
+            uint width;
+            uint height;
+            uint validCount;
+            uint stepCount;
+    #endif
+
+            float loss;           // the sum of the loss of the samples of the current window ( backstep )
+    #ifdef __cplusplus
+            uint32_t lossCount;   // how many samples are in the sum
+            float lossReport;     // the mean loss of the LAST full window ( training.hlsl )
+            uint32_t lossStep;    // the step of Adam when lossReport was made
+    #else
+            uint lossCount;
+            float lossReport;
+            uint lossStep;
+    #endif
+        };
+    }
 
     namespace JDU
     {

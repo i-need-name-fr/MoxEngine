@@ -38,3 +38,5 @@ namespace Passes
 #include "JDUTrain.hpp"
 #include "JDUBack.hpp"
 #include "JDUapply.hpp"
+#include "MUDPass.hpp"
+#include "MUDBackstep.hpp"

@@ -597,46 +597,60 @@ namespace mox
             std::vector<DescriptorData2> data(attachments.size());
             std::vector<uint8_t> filled(attachments.size() , 0);
 
-            for(const auto& it : attachments)
+            std::string currentName{};
+            try
             {
-                const DescriptorAttachment& att = it.second;
-
-                if(att.binding >= data.size())
+                for(const auto& it : attachments)
                 {
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , the binding {} of {} is out of range , the bindings of GENERAL have to be 0 .. N-1" , passName , att.binding , it.first)});
+                    const DescriptorAttachment& att = it.second;
+
+                    if(att.binding >= data.size())
+                    {
+                        return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , the binding {} of {} is out of range , the bindings of GENERAL have to be 0 .. N-1" , passName , att.binding , it.first)});
+                    }
+
+                    if(filled[att.binding])
+                    {
+                        return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , the binding {} is used twice" , passName , att.binding)});
+                    }
+
+                    const std::string resolvedName = _implResolveName(att , frameParity);
+                    currentName = resolvedName;
+                    const auto resourceIt = generalAttachments.find(resolvedName);
+                    if(resourceIt == generalAttachments.end())
+                    {
+                        return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , there is no resource -> {}" , passName , resolvedName)});
+                    }
+
+                    const BufferOrImage& source = resourceIt->second.data;
+
+                    if(const auto* buffer = std::get_if<Buffer::BufferBase2*>(&source))
+                    {
+                        if(!*buffer) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
+                        data[att.binding] = DescriptorData2::createData(*buffer , att.type , att.binding , 0);
+                    }
+                    else if(const auto* image = std::get_if<Image::BaseImage*>(&source))
+                    {
+                        if(!*image) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
+                        data[att.binding] = DescriptorData2::createData(*image , att.type , att.binding , 0);
+                    }
+                    else
+                    {
+                        // monostate : RenderGraph didnt give this resource yet
+                        return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , the source is not given yet , name -> {}" , resolvedName)});
+                    }
+
+                    filled[att.binding] = 1;
                 }
 
-                if(filled[att.binding])
-                {
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , the binding {} is used twice" , passName , att.binding)});
-                }
-
-                const std::string resolvedName = _implResolveName(att , frameParity);
-                const auto resourceIt = generalAttachments.find(resolvedName);
-                if(resourceIt == generalAttachments.end())
-                {
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to build the general descriptor data for NodePass -> {} , there is no resource -> {}" , passName , resolvedName)});
-                }
-
-                const BufferOrImage& source = resourceIt->second.data;
-
-                if(const auto* buffer = std::get_if<Buffer::BufferBase2*>(&source))
-                {
-                    if(!*buffer) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
-                    data[att.binding] = DescriptorData2::createData(*buffer , att.type , att.binding , 0);
-                }
-                else if(const auto* image = std::get_if<Image::BaseImage*>(&source))
-                {
-                    if(!*image) return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , since the source is nullptr , name -> {}" , resolvedName)});
-                    data[att.binding] = DescriptorData2::createData(*image , att.type , att.binding , 0);
-                }
-                else
-                {
-                    // monostate : RenderGraph didnt give this resource yet
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding for NodePass , the source is not given yet , name -> {}" , resolvedName)});
-                }
-
-                filled[att.binding] = 1;
+            }
+            catch(const std::exception& e)
+            {
+                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("exception while building the general descriptor data for NodePass -> {} , binding resource -> {} , what -> {}" , passName , currentName , e.what())});
+            }
+            catch(...)
+            {
+                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("unknown exception while building the general descriptor data for NodePass -> {} , binding resource -> {}" , passName , currentName)});
             }
 
             return data;

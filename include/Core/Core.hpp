@@ -14,6 +14,7 @@
 #include "../moxSourceCluster/BloomSource.hpp"
 #include "../moxSourceCluster/CascadeShadow.hpp"
 #include "../AI/JDU/JDU.hpp"
+#include "../AI/MUD/MUD.hpp"
 // all the passes
 #include "../GeneralPasses/Passes.hpp"
 #include "../moxObject/EntityForge.hpp"
@@ -43,6 +44,7 @@ namespace mox
             Source::AI::pNeuralRadianceCache nrc{};
             Source::AI::pNKPD nkpd;
             Source::AI::pJDU jdu{};
+            std::shared_ptr<Source::AI::MUD> mud{};
             Source::pBloomSource bloom{};
             Source::pRSP rsp{};
             std::shared_ptr<Source::CascadeShadow> csm{};
@@ -175,9 +177,15 @@ namespace mox
             jdua = nullptr;
             jdup = nullptr;
             jdur = nullptr;
+            mudp = nullptr;
+            mudb = nullptr;
+            mudApply = nullptr;
 
             rspUpdate = nullptr;
             rspTrace = nullptr;
+
+            mudTrain = nullptr;
+            mudCopyRaw = nullptr;
 
             lichenRecycle = nullptr;
             lichenSpawn = nullptr;
@@ -198,6 +206,7 @@ namespace mox
             recordFunction = {};
             sources.nkpd = nullptr;
             sources.jdu = nullptr;
+            sources.mud = nullptr;
             sources.nrc = nullptr;
             step("the sky manager");
             skyManager = nullptr;
@@ -338,6 +347,11 @@ namespace mox
                     {
                         // the net of the upscale + denoise of the indirect light : the passes of the indirect light write the pool into it ( the training ) , the .mox files do not have conditions , so it always exists
                         sources.jdu = std::make_shared<Source::AI::JDU>(context.get());
+                    }
+
+                    {
+                        // the unified denoiser + upscaler ( U-Net ) : it replaces NKPD , ReBLUR and JDU while features.MUD is on
+                        sources.mud = std::make_shared<Source::AI::MUD>(context.get());
                     }
 
                     {
@@ -522,7 +536,7 @@ namespace mox
                 {
                     SourceCluster* clusters[] = {
                         sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
-                        sources.lights.get() , sources.restir.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.bloom.get(),
+                        sources.lights.get() , sources.restir.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.mud.get() , sources.bloom.get(),
                         sources.rsp.get() , sources.csm.get() , sources.lichen.get()
                     };
 
@@ -792,7 +806,7 @@ namespace mox
                     info.NodeName = "NKPDInference_Indirect";
                     info.path_S = "../Shaders/NKPD/inferenceIndirect";
                     info.dispatchExtent = Passes::NKPDInferenceNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
-                    info.condition = [](const GeneralFeatures& f){return f.NKPD != 0 && MOX_JDU_TRAINING_REQUIRED;};
+                    info.condition = [](const GeneralFeatures& f){return f.NKPD != 0 && MOX_INDIRECT_POOL_REQUIRED;};
                     info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
                     nkpdi = std::make_shared<Passes::NKPDInferenceNode>(info);
                 }
@@ -842,7 +856,7 @@ namespace mox
                     info.NodeName = "JDUPass";
                     info.path_S = "../Shaders/JDU/JDUPass";
                     info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain;};
+                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (!f.MUD || MOX_MUD_TRAINING_REQUIRED);};   // the training of MUD : the last layer writes nothing , indirectFullImage comes from JDU
                     jdup = std::make_shared<ComputeNode>(info);
                 }
 
@@ -851,12 +865,12 @@ namespace mox
                     info.context = ctx;
                     info.NodeName = "JDURecord";
                     info.path_S = "../Shaders/JDU/JDURecord";
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
                     info.dispatchExtent = ComputeNode::threadsFor(Source::JDUExtent(ctx->getResolutionExtent()));
 #else
                     info.dispatchExtent = ComputeNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
 #endif
-                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain;};
+                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (!f.MUD || MOX_MUD_TRAINING_REQUIRED);};
                     jdur = std::make_shared<ComputeNode>(info);
                 }
 
@@ -930,6 +944,57 @@ namespace mox
                     view.condition = [](const GeneralFeatures& f){return f.viewLichen != 0;};
                     lichenView = std::make_shared<ComputeNode>(view);
                 }
+
+                {
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "MUDTrain";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return MOX_MUD_TRAINING_REQUIRED && f.MUD != 0;};
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.path_S = "../Shaders/MUD/training";
+                    mudTrain = std::make_shared<ComputeNode>(info);
+                }
+
+                {
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "MUDCopyRaw";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return MOX_MUD_TRAINING_REQUIRED && f.MUD != 0;};
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.path_S = "../Shaders/MUD/copyRaw";
+                    mudCopyRaw = std::make_shared<ComputeNode>(info);
+                }
+
+                {
+                    Passes::MUDPass::CreateInfo info{};
+                    info.context = ctx;
+#if MOX_MUD_TRAINING_REQUIRED
+                    info.path_S = "../Shaders/MUD/processFirstLayerTrain";
+#else
+                    info.path_S = "../Shaders/MUD/processFirstLayer";
+#endif
+                    mudp = std::make_shared<Passes::MUDPass>(info);
+                }
+
+#if MOX_MUD_TRAINING_REQUIRED
+                {
+                    Passes::MUDbackstep::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/MUD/backstep";
+                    mudb = std::make_shared<Passes::MUDbackstep>(info);
+                }
+#else
+                {
+                    // the result of the net goes to diffuseImage ( the training : the teacher has made it , the net does not write there )
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "MUDApply";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MUD != 0;};
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.path_S = "../Shaders/MUD/applyDiffuse";
+                    mudApply = std::make_shared<ComputeNode>(info);
+                }
+#endif
                 
                 {
                     std::vector<NodePass*> order = {
@@ -939,13 +1004,15 @@ namespace mox
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
-                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
+                        relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
+                        mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
                         volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
                     {
+                        if(pass == nullptr) continue;   // the nodes of the training do not exist in the build without it
                         const auto result = graph.bindNodePass(pass , RayTracingPath);
                         MOX_CHECK_RESULT(result)
                     }
@@ -959,12 +1026,14 @@ namespace mox
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
-                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
+                        relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
+                        mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
                         volumentric.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
                     {
+                        if(pass == nullptr) continue;   // the nodes of the training do not exist in the build without it
                         const auto result = graph.bindNodePass(pass , RasterizationPath);
                         MOX_CHECK_RESULT(result)
                     }
@@ -976,12 +1045,14 @@ namespace mox
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
-                        relaxt.get() , relaxs.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
+                        relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
+                        mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
                         volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     for(NodePass* pass : order)
                     {
+                        if(pass == nullptr) continue;   // the nodes of the training do not exist in the build without it
                         const auto result = graph.bindNodePass(pass , PathTracingPath);
                         MOX_CHECK_RESULT(result)
                     }
@@ -1002,7 +1073,7 @@ namespace mox
         void update(VkCommandBuffer& cmd)
         {
 
-            #if MOX_JDU_TRAINING_REQUIRED && defined(MOX_JDU_TRAINING_MOVING_REQUIRED) && MOX_JDU_TRAINING_MOVING_REQUIRED 
+            #if defined(MOX_JDU_TRAINING_MOVING_REQUIRED) && MOX_JDU_TRAINING_MOVING_REQUIRED 
 
                 context->user->position = glm::mix(glm::vec3(-17.1 , 30.9 , 10) , glm::vec3(-17.1 , 30.9 , -10) , std::pow(glm::cos(glm::radians(glfwGetTime() * 10.0f)) , 2));
 
@@ -1132,6 +1203,7 @@ namespace mox
             featureSettings.sssScale = 1.0f;
             featureSettings.NKPD = false;
             featureSettings.NKPDTrain = false;
+            featureSettings.MUD = true;
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = false;
             featureSettings.RSPPT = false;
@@ -1271,7 +1343,16 @@ namespace mox
             prevReBLUR = general.ReBLUR;
             prevNKPD = features.NKPD;
 
-#if MOX_JDU_TRAINING_REQUIRED
+            // MUD replaces NKPD , ReBLUR and JDU : only ReLAX stays
+            if(features.MUD)
+            {
+                features.NKPD = 0u;
+                features.NKPDTrain = 0u;
+                features.ReBLUR = 0u;
+                general.ReBLUR = 0u;
+            }
+
+#if MOX_INDIRECT_POOL_REQUIRED
             features.NKPD = 1;
             features.ReBLUR = 0;
             general.ReBLUR = 0;
@@ -1577,8 +1658,17 @@ namespace mox
             }
 
             {
+                if(gui::Button(info.MUD ? "MUD ON ( NKPD , ReBLUR , JDU off )" : "MUD OFF"))
+                {
+                    info.MUD = !info.MUD;
+                }
+                gui::Separator();
+                gui::Spacing();
+            }
+
+            {
                 // the training is on : NKPD can not be turned on
-                gui::BeginDisabled(info.NKPDTrain != 0u);
+                gui::BeginDisabled(info.NKPDTrain != 0u || info.MUD != 0u);
                 if(gui::Button(info.NKPD ? "NKPD USE ON" : "NKPD USE OFF"))
                 {
                     info.NKPD = !info.NKPD;
@@ -1586,7 +1676,7 @@ namespace mox
                 gui::EndDisabled();
 
                 // NKPD is on or ReBLUR is off : there is no ground truth to learn from
-                gui::BeginDisabled(info.NKPD != 0u || info.ReBLUR == 0u);
+                gui::BeginDisabled(info.NKPD != 0u || info.ReBLUR == 0u || info.MUD != 0u);
                 if(gui::Button(info.NKPDTrain ? "NKPD TRAIN ON" : "NKPD TRAIN OFF"))
                 {
                     info.NKPDTrain = !info.NKPDTrain;
@@ -1797,6 +1887,7 @@ namespace mox
 
             sources.images->cleanImages(cmd);
             if(sources.jdu) sources.jdu->cleanImages(cmd);   // the pool and the history of JDU : the first frame only
+            if(sources.mud) sources.mud->cleanImages(cmd);   // the history of the diffuse of MUD : the first frame only
 
             if(requiredMode == RasterizationRequired){
                 const auto result = graph.executePath(cmd , RasterizationPath);
@@ -1962,6 +2053,12 @@ namespace mox
         pComputeNode lichenRecycle{};
         pComputeNode lichenSpawn{};
         pComputeNode lichenView{};
+
+        pComputeNode mudTrain{};
+        pComputeNode mudCopyRaw{};
+        pComputeNode mudApply{};
+        Passes::pMUDPass mudp{};
+        Passes::pMUDbackstep mudb{};
 
         Passes::pGUIPass guiPass{};
 

@@ -11,7 +11,7 @@ namespace Source
 {
     inline VkExtent2D indirectExtent(const VkExtent2D screen) noexcept
     {
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
         // the training of JDU : indirectImage is the full resolution ( the ground truth ) , the raw signal of the resolution that the net is trained for goes into the pool ( JDUExtent )
         return screen;
 #endif

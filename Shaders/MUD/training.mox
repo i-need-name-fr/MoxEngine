@@ -1,0 +1,16 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/AI/MUD/MUD.smox"
+
+[SceneImages]
+{
+    StorageImage pixelCheck<<ShaderRead>>
+}
+
+
+[MUD]
+{
+    StorageBuffer MUDGeneral<<ShaderBoth>>
+}

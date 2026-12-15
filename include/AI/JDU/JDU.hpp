@@ -282,7 +282,7 @@ namespace AI
                     info.viewType = VK_IMAGE_VIEW_TYPE_2D;
                     info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 
-#if MOX_JDU_TRAINING_REQUIRED
+#if MOX_INDIRECT_POOL_REQUIRED
                     // the training : the pool ( the raw signal ) and the history are of the resolution that the net is trained for
                     const VkExtent2D poolExtent = Source::JDUExtent(context->getResolutionExtent());
                     const VkExtent2D historyExtent = poolExtent;

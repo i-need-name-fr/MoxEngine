@@ -26,7 +26,12 @@ void main(uint3 id : SV_DispatchThreadID)
     // the centre of the probe in the pixels of indirectImage : the probes are MOX_RSP_PROBE_SPACING pixels of the full resolution apart ( not MOX_RSP_PROBE_RESOLUTION_DIVISOR cells : a probe is a tile of the atlas )
     uint indirectWidth , indirectHeight;
     indirectImage.GetDimensions(indirectWidth , indirectHeight);
+#if MOX_INDIRECT_POOL_REQUIRED
+    // the training : indirectImage is the full resolution , so the real ratio of the resolutions , not the divisor
+    const float cellsPerProbe = float(MOX_RSP_PROBE_SPACING) * float(indirectWidth) / float(generalBuffer.resolutionWidth);
+#else
     const float cellsPerProbe = float(MOX_RSP_PROBE_SPACING) / float(MOX_INDIRECT_DIVISOR_RESOLUTION);
+#endif
     // the last probes of a row can be outside of the screen ( the atlas is whole tiles ) : the pixel is kept inside
     const uint2 indirectPixel = min(uint2((float2(id.xy) + 0.5f) * cellsPerProbe) , uint2(indirectWidth - 1u , indirectHeight - 1u));
     const uint2 pixel = indirectToDirectPixel(indirectPixel, 0.0f);
