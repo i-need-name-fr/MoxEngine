@@ -805,3 +805,5 @@ Decreased amount of artifacts  procuded during movement and found usage for NRC 
 ## PATH 15.12
 
 added personal surface caching **Lichen**
+
+[FIX] added condition that probe is not on the screen for better allocation
