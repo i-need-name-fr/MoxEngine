@@ -59,32 +59,35 @@ void lastLayer(const uint2 p , out Coop72 x , out uint mask , out Coop32 dz , ou
     const int f16 = AI::NKPD::NP_F16;
     const Coop32 logits = coop::clampFinite(coop::matMulAdd<Coop32>(x , AI::NKPD::NP_F16 , weights.Get().data , 0 , f16 , weights.Get().data , int(AI::MUD::up3OffsetBuffer.BIAS_OFFSET) , f16 , 32 , 72 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 2 * 144 , 0));
 
-    float diffuseLogits[9];
-    float indirectLogits[9];
+    // the kernel of the output is 4 x 4 : 16 logits for diffuse , 16 for indirect
+    const uint kernel = inside ? AI::MUD::kernelMask(p) : 0u;
+
+    float diffuseLogits[16];
+    float indirectLogits[16];
     [unroll]
-    for(uint l = 0 ; l < 9 ; l++)
+    for(uint l = 0 ; l < 16 ; l++)
     {
         diffuseLogits[l] = float(coop::extractDynamic(logits , int(l)));
-        indirectLogits[l] = float(coop::extractDynamic(logits , int(9u + l)));
+        indirectLogits[l] = float(coop::extractDynamic(logits , int(16u + l)));
     }
 
-    float diffuseWeights[9];
-    float indirectWeights[9];
-    maskedSoftmax(diffuseLogits , mask , diffuseWeights);
-    maskedSoftmax(indirectLogits , mask , indirectWeights);
+    float diffuseWeights[16];
+    float indirectWeights[16];
+    maskedSoftmax16(diffuseLogits , kernel , diffuseWeights);
+    maskedSoftmax16(indirectLogits , kernel , indirectWeights);
 
-    float3 diffuseSignal[9];
-    float3 indirectSignal[9];
+    float3 diffuseSignal[16];
+    float3 indirectSignal[16];
     float3 diffuse = float3(0.0f , 0.0f , 0.0f);
     float3 indirect = float3(0.0f , 0.0f , 0.0f);
     [unroll]
-    for(uint n = 0 ; n < 9 ; n++)
+    for(uint n = 0 ; n < 16 ; n++)
     {
         diffuseSignal[n] = float3(0.0f , 0.0f , 0.0f);
         indirectSignal[n] = float3(0.0f , 0.0f , 0.0f);
-        if((mask & (1u << n)) == 0u) continue;
+        if((kernel & (1u << n)) == 0u) continue;
 
-        const uint2 q = uint2(int2(p) + windowOffset(n));
+        const uint2 q = uint2(int2(p) + AI::MUD::kernelOffset(n));
         AI::MUD::readAccumulatedSignals(q , diffuseSignal[n] , indirectSignal[n]);
         diffuse += diffuseWeights[n] * diffuseSignal[n];
         indirect += indirectWeights[n] * indirectSignal[n];
@@ -104,13 +107,13 @@ void lastLayer(const uint2 p , out Coop72 x , out uint mask , out Coop32 dz , ou
 
     dz = coop::splat32(float16_t(0.0f));
     [unroll]
-    for(uint m = 0 ; m < 9 ; m++)
+    for(uint m = 0 ; m < 16 ; m++)
     {
         // the derivative of the softmax : dl_i = w_i * ( dot( g , c_i ) - dot( g , result ) ) , result = sum w_j c_j
         const float dDiffuse = diffuseWeights[m] * dot(gDiffuse , diffuseSignal[m] - diffuse) * diffuseSample;
         const float dIndirect = indirectWeights[m] * dot(gIndirect , indirectSignal[m] - indirect) * indirectSample;
         dz = coop::insertDynamic(dz , float16_t((useStep && isfinite(dDiffuse)) ? clamp(dDiffuse , -GRADIENT_LIMIT , GRADIENT_LIMIT) : 0.0f) , int(m));
-        dz = coop::insertDynamic(dz , float16_t((useStep && isfinite(dIndirect)) ? clamp(dIndirect , -GRADIENT_LIMIT , GRADIENT_LIMIT) : 0.0f) , int(9u + m));
+        dz = coop::insertDynamic(dz , float16_t((useStep && isfinite(dIndirect)) ? clamp(dIndirect , -GRADIENT_LIMIT , GRADIENT_LIMIT) : 0.0f) , int(16u + m));
     }
 
     const float3 dDiffuseValue = diffuse - diffuseIdeal;

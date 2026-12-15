@@ -100,30 +100,32 @@ void main(uint3 id :SV_DispatchThreadID)
 
         BufPtr input = BufPtr(AI::MUD::up3PtrBuffer.pWeightBuffer);
         const int f16 = AI::NKPD::NP_F16;
-        // 32 logits : 0 .. 8 the kernel of diffuse , 9 .. 17 the kernel of indirect , the rest is free
+        // 32 logits : 0 .. 15 the kernel 4 x 4 of diffuse , 16 .. 31 the kernel 4 x 4 of indirect
         const Coop32 output = coop::clampFinite(coop::matMulAdd<Coop32>(inputVector , AI::NKPD::NP_F16 , input.Get().data , 0 , f16 , input.Get().data , int(AI::MUD::up3OffsetBuffer.BIAS_OFFSET) , f16 , 32 , 72 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 2 * 144 , 0));
 
-        float diffuseLogits[9];
-        float indirectLogits[9];
+        const uint kernel = AI::MUD::kernelMask(id.xy);
+
+        float diffuseLogits[16];
+        float indirectLogits[16];
         [unroll]
-        for(uint l = 0 ; l < 9 ; l++)
+        for(uint l = 0 ; l < 16 ; l++)
         {
             diffuseLogits[l] = float(coop::extractDynamic(output , int(l)));
-            indirectLogits[l] = float(coop::extractDynamic(output , int(9u + l)));
+            indirectLogits[l] = float(coop::extractDynamic(output , int(16u + l)));
         }
 
-        float diffuseWeights[9];
-        float indirectWeights[9];
-        maskedSoftmax(diffuseLogits , validMask , diffuseWeights);
-        maskedSoftmax(indirectLogits , validMask , indirectWeights);
+        float diffuseWeights[16];
+        float indirectWeights[16];
+        maskedSoftmax16(diffuseLogits , kernel , diffuseWeights);
+        maskedSoftmax16(indirectLogits , kernel , indirectWeights);
 
         float3 diffuse = float3(0.0f , 0.0f , 0.0f);
         float3 indirect = float3(0.0f , 0.0f , 0.0f);
         [unroll]
-        for(uint n = 0 ; n < 9 ; n++)
+        for(uint n = 0 ; n < 16 ; n++)
         {
-            if((validMask & (1u << n)) == 0u) continue;
-            const uint2 q = uint2(int2(id.xy) + int2(int(n % 3u) - 1 , int(n / 3u) - 1));
+            if((kernel & (1u << n)) == 0u) continue;
+            const uint2 q = uint2(int2(id.xy) + AI::MUD::kernelOffset(n));
             float3 neighbourDiffuse , neighbourIndirect;
             AI::MUD::readAccumulatedSignals(q , neighbourDiffuse , neighbourIndirect);
             diffuse += diffuseWeights[n] * neighbourDiffuse;

@@ -75,6 +75,26 @@ void maskedSoftmax(const float logits[9] , const uint mask , out float weights[9
     for(uint j = 0 ; j < 9 ; j++) weights[j] *= inverse;
 }
 
+// the same for the kernel 4 x 4 of the output
+void maskedSoftmax16(const float logits[16] , const uint mask , out float weights[16])
+{
+    float maxLogit = -1e30f;
+    [unroll]
+    for(uint i = 0 ; i < 16 ; i++) if((mask & (1u << i)) != 0u) maxLogit = max(maxLogit , logits[i]);
+
+    float sum = 0.0f;
+    [unroll]
+    for(uint k = 0 ; k < 16 ; k++)
+    {
+        weights[k] = (mask & (1u << k)) != 0u ? exp(logits[k] - maxLogit) : 0.0f;
+        sum += weights[k];
+    }
+
+    const float inverse = sum > 0.0f ? 1.0f / sum : 0.0f;
+    [unroll]
+    for(uint j = 0 ; j < 16 ; j++) weights[j] *= inverse;
+}
+
 #define LAYER_ROW(i) float16_t(data[(i) + 0]) , float16_t(data[(i) + 1]) , float16_t(data[(i) + 2]) , float16_t(data[(i) + 3]) , float16_t(data[(i) + 4]) , float16_t(data[(i) + 5]) , float16_t(data[(i) + 6]) , float16_t(data[(i) + 7]) , float16_t(data[(i) + 8]) , float16_t(data[(i) + 9]) , float16_t(data[(i) + 10]) , float16_t(data[(i) + 11]) , float16_t(data[(i) + 12]) , float16_t(data[(i) + 13]) , float16_t(data[(i) + 14]) , float16_t(data[(i) + 15])
 #define LAYER_ROW8(i) float16_t(data[(i) + 0]) , float16_t(data[(i) + 1]) , float16_t(data[(i) + 2]) , float16_t(data[(i) + 3]) , float16_t(data[(i) + 4]) , float16_t(data[(i) + 5]) , float16_t(data[(i) + 6]) , float16_t(data[(i) + 7])
 

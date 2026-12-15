@@ -336,9 +336,9 @@ bool reproject(const uint2 directPixel , out uint2 prevDirectPixel)
 
 // the ceiling of the history of MUD ( its own , not the one of NKPD ) : the training uses a short one , like JDU ( MAX_ACCUM_FRAMES / 4 )
 #if MOX_MUD_TRAINING_REQUIRED
-static const float MAX_HISTORY_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES / 4.0f;
+static const float MAX_HISTORY_FRAMES = 24.0f / 4.0f;
 #else
-static const float MAX_HISTORY_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES;
+static const float MAX_HISTORY_FRAMES = 24.0f;
 #endif
 
 // the count of the history that the pixel had BEFORE this frame ( 0 : none ) . inference : the alpha of diffuseResult of the last frame in the reprojected pixel
@@ -475,7 +475,7 @@ float3 readAccumulatedIndirect(const uint2 directPixel)
 // how far the signal is from its history ( relative ) , 0.5 : there is no history
 float historyDeviation(const float3 current , const float3 previous , const bool valid)
 {
-    return valid ? saturate(length(current - previous) / (length(previous) + 0.01f) * 0.25f) : NO_HISTORY_DEVIATION;
+    return valid ? saturate(abs(luminance(current) - luminance(previous)) / (luminance(previous) + 0.01f) * 0.25f) : NO_HISTORY_DEVIATION;
 }
 
 uint neighbourMask(const uint2 id)
@@ -493,6 +493,44 @@ uint neighbourMask(const uint2 id)
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
     {
         const int2 window = int2(int(i % WINDOW) - 1 , int(i / WINDOW) - 1);
+        const int2 position = int2(id) + window;
+
+        if(any(position < int2(0 , 0)) || any(position >= int2(dSize))) continue;
+        const uint2 q = uint2(position);
+
+        if(any(window != 0))
+        {
+            if(pixelCheck[q] != COLOR_PIXEL) continue;
+            if(abs(cD - depthImage[q]) / cD > AI::NKPD::NKPD_DEPTH_CUTOFF) continue;
+            if(abs(dot(positionImage[q].xyz - cP , cN)) > planeTolerance) continue;
+        }
+
+        mask |= 1u << i;
+    }
+    return mask;
+}
+
+// the kernel of the output : 4 x 4 pixels ( -1 .. 2 from the pixel ) , the pixel i of the kernel is ( i % 4 - 1 , i / 4 - 1 ) . the logits : 0 .. 15 diffuse , 16 .. 31 indirect
+static const uint KERNEL_WINDOW = 4;
+static const uint KERNEL_COUNT = KERNEL_WINDOW * KERNEL_WINDOW;
+int2 kernelOffset(const uint i){return int2(int(i % KERNEL_WINDOW) - 1 , int(i / KERNEL_WINDOW) - 1);}
+
+// the mask of the kernel : the same geometry tests as neighbourMask , the pixel itself is always in
+uint kernelMask(const uint2 id)
+{
+    if(pixelCheck[id] != COLOR_PIXEL) return 0u;
+
+    const uint2 dSize = directSize();
+    const float3 cP = positionImage[id].xyz;
+    const float3 cN = normalImage[id].xyz;
+    const float cD = depthImage[id];
+    const float planeTolerance = max(PLANE_MIN , length(cP - generalBuffer.playerPosition) * PLANE_RELATIVE);
+
+    uint mask = 0u;
+    [unroll]
+    for(uint i = 0 ; i < KERNEL_COUNT ; i++)
+    {
+        const int2 window = kernelOffset(i);
         const int2 position = int2(id) + window;
 
         if(any(position < int2(0 , 0)) || any(position >= int2(dSize))) continue;
