@@ -1212,6 +1212,37 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
     }
 
+    RSP::Reservoir prev;
+    const bool validUV = readProbeHistory(probe , buildTexel , prev);
+
+    // a trusted cache : no rays for this texel . the distance and didHit are taken from the history , and nothing is written to Lichen ( the cache must not learn from itself )
+    [branch] if(features.useLichen && validUV)
+    {
+        uint cacheSeed = initSeed(id.xy , generalBuffer.frameIndex) + 31337u;
+        if(rand(cacheSeed) >= MOX_LICHEN_REFRESH_CHANCE)
+        {
+            const float cosA = 1.0f - 2.0f / (float(MOX_RSP_PROBE_BUILD_SIZE) * float(MOX_RSP_PROBE_BUILD_SIZE));
+            const float3 cacheDir = coneSamplingVector(cacheSeed , dir , 1.0f , sqrt(saturate(1.0f - cosA * cosA)));
+            const float quality = saturate(dot(dir , cacheDir)) * saturate(dot(probe.normal , cacheDir));
+            const float3 cached = Lichen::askTrustedLichen(probe.position , probe.normal , generalBuffer.playerPosition , cacheDir);
+            if(quality > 0.0f && any(cached > 0.0f))
+            {
+                RSP::Reservoir c;
+                c.radiance = float4(cached , prev.radiance.w);
+                c.M = 1;
+                c.didHit = prev.didHit;
+                c.weightSum = 0.0f;
+                c.W = luminance(cached);
+
+                RSP::Reservoir reused = prev;
+                reused.update(c , c.W , quality , randNoise());
+                reused.W = (reused.weightSum > 0.0f) ? reused.weightSum / max(luminance(reused.radiance.xyz) , 1e-3f) : 0.0f;
+                RSP::reservoirBuffer[index] = reused;
+                return;
+            }
+        }
+    }
+
     float3 radiance = 0.0f;
     float weightSum = 0.0f;
     float hit = 0.0f;
@@ -1271,9 +1302,6 @@ void main(uint3 id : SV_DispatchThreadID)
     a.didHit = texelHit ? 1 : 0;
     a.weightSum = 0.0f;
     a.W = luminance(a.radiance.xyz);
-
-    RSP::Reservoir prev;
-    const bool validUV = readProbeHistory(probe , buildTexel , prev);
 
     RSP::Reservoir finalR;
     if(validUV)

@@ -7,15 +7,15 @@ For example :
 2. PE1 (personalEngine)
 
 # BY THE NUMBERS
-About **49 600 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **51 400 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 101 | ~29 300 |
-| HLSL | 103 | ~18 800 |
-| MDL ( *.mox* + *.smox* ) | 54 | ~1 500 |
+| C++ ( header only engine ) | 102 | ~30 000 |
+| HLSL | 109 | ~19 800 |
+| MDL ( *.mox* + *.smox* ) | 60 | ~1 600 |
 
-38 passes , 40 pipelines , 15 source clusters , 85 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 98 commits
+42 passes , 45 pipelines , 16 source clusters , 90 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 107 commits
 
 # FEATURES
 This engine by that time contains such features as :

@@ -18,7 +18,7 @@ void main(uint3 id : SV_DispatchThreadID)
 
     const Lichen::Probe probe = Lichen::probeBuffer[id.x];
     if(probe.flag == MOX_LICHEN_PROBE_DEAD_FLAG) return;
-    if(length(generalBuffer.playerPosition - probe.position) < MOX_LICHEN_MIN_DISTANCE) return;
+    if(!features.resetLichen && length(generalBuffer.playerPosition - probe.position) < MOX_LICHEN_MIN_DISTANCE) return;
 
     Lichen::probeBuffer[id.x].flag = MOX_LICHEN_PROBE_DEAD_FLAG;
 

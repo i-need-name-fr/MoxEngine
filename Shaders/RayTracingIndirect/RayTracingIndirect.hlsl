@@ -1227,9 +1227,10 @@ namespace RSP
         return r;
     }
 
-    ReservoirRSP sampleRSPGI(GeneralObjectInfo info , inout uint seed , const uint2 indirectPixel , out float distance)
+    ReservoirRSP sampleRSPGI(GeneralObjectInfo info , inout uint seed , const uint2 indirectPixel , out float distance , out bool noHistory)
     {
         distance = 0.0f;
+        noHistory = false;
         float pdf;
         float3 L;
         sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N ,  L , pdf);
@@ -1272,6 +1273,7 @@ namespace RSP
             }
         }
         if(!spatialDone) spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0);
+        noHistory = !spatialDone && features.ReSTIRGI_temporal != 0;
         return res;
     }
 }
@@ -1318,11 +1320,29 @@ void main(uint3 id : SV_DispatchThreadID)
         }
         else [branch] if(features.RSP)
         {
-            rsp = RSP::sampleRSPGI(info , seed , id.xy , dHit);
+            bool noHistory;
+            rsp = RSP::sampleRSPGI(info , seed , id.xy , dHit , noHistory);
             [branch] if(rsp.radiance.a == 1.0f)
             {
                 const float3 L = rsp.getDirection();
                 if(dot(info.N , L) > 0.0f) totalIndirect = rsp.radiance.xyz * info.albedo * (1.0f - info.metallic);
+            }
+
+            [branch] if(features.useLichen && (noHistory || rsp.M <= MOX_LICHEN_NEW_HISTORY) && !isSpecularMode(info.roughness , info.metallic))
+            {
+                float3 sum = 0.0f;
+                uint found = 0u;
+                [loop] for(uint i = 0 ; i < MOX_LICHEN_NEW_SAMPLES ; i++)
+                {
+                    float pdf;
+                    float3 L;
+                    sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N , L , pdf);
+                    const float3 lichen = Lichen::askLichen(info.P , info.N , generalBuffer.playerPosition , L);
+                    if(!any(lichen > 0.0f) || any(!isfinite(lichen))) continue;
+                    sum += lichen;
+                    found++;
+                }
+                if(found > 0u) totalIndirect = sum / float(found) * info.albedo * (1.0f - info.metallic);
             }
         }   
     }

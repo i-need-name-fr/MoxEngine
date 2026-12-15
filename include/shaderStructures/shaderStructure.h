@@ -980,6 +980,7 @@ struct GeneralFeatures{
     uint32_t RSV;
     uint32_t useLichen;
     uint32_t viewLichen;
+    uint32_t resetLichen;
 #else
 
     uint AO;
@@ -1037,6 +1038,7 @@ struct GeneralFeatures{
     uint32_t RSV;
     uint32_t useLichen;
     uint32_t viewLichen;
+    uint32_t resetLichen;
 #endif
 };
 
@@ -1614,10 +1616,13 @@ namespace Lichen
 
 #define MOX_LICHEN_PROBE_ALIVE_FLAG 1
 #define MOX_LICHEN_PROBE_DEAD_FLAG 0
-#define MOX_LICHEN_HASH_GRID_SIZE 50u
+#define MOX_LICHEN_HASH_GRID_SIZE 100u
 #define MOX_LICHEN_PROBES_PER_ROW 140u   // the amount of probes is its square
 #define MOX_LICHEN_PROBE_BUILD_SIZE 16u
 #define MOX_LICHEN_BILINEAR 1   // 1 : the 2x2 cells in the plane of the surface , 0 : only the cell of the point
+#define MOX_LICHEN_REFRESH_CHANCE 0.1f   // 1 of 5 : a texel with a trusted cache is traced anyway , so the light can change
+#define MOX_LICHEN_NEW_HISTORY 1u   // a pixel with a history not longer than this shows the cache , the reservoir is written as usual
+#define MOX_LICHEN_NEW_SAMPLES 8u   // directions of the cache that are averaged for such a pixel ( no rays )
 #define MOX_LICHEN_REQUEST_CHANCE 0.125f   // the chance of a RSP probe to ask for a Lichen probe
 #define MOX_LICHEN_MIN_DISTANCE 60.0f
 #define MOX_LICHEN_MAX_M 40.0f

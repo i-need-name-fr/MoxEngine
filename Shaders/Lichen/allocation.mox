@@ -15,4 +15,5 @@ import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
 [SceneBuffers]
 {
     UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
 }

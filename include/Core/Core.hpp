@@ -1035,6 +1035,8 @@ namespace mox
             features.ReLAX = data.ReLAX;
 
             GeneralFeatures uploadedFeatures = features;
+            // the reset of Lichen lives one frame : it waits until the recycle pass runs
+            if(features.RSP && features.useLichen) features.resetLichen = 0u;
             GeneralInfo uploadedData = data;
             {
                 bool warming = false;
@@ -1137,6 +1139,7 @@ namespace mox
             featureSettings.RSV = false;
             featureSettings.useLichen = true;
             featureSettings.viewLichen = false;
+            featureSettings.resetLichen = false;
 
             featureSettings.lowCount = 0.65f;
             featureSettings.highCount = 0.90f;
@@ -1710,6 +1713,11 @@ namespace mox
             if(gui::Button(info.viewLichen ? "LICHEN VIEW ON" : "LICHEN VIEW OFF"))
             {
                 info.viewLichen = !info.viewLichen;
+            }
+            gui::Spacing();
+            if(gui::Button("LICHEN RESET"))
+            {
+                info.resetLichen = 1u;
             }
         }
 

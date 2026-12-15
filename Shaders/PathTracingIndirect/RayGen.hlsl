@@ -590,7 +590,6 @@ void main()
 
         [branch] if(features.PT)
         {
-            // a candidate , then spatial and temporal reuse of the samples of the last frame
             pt = ReSTIRPT::generateCandidate(info , seed);
             bool spatialDone = false;
             uint2 spatialCenter = indirectPixel;
@@ -601,16 +600,13 @@ void main()
                 float2 prevUV = (clipPos.xy / clipPos.w) * 0.5f + 0.5f;
                 prevUV.y = 1.0f - prevUV.y;
                 const bool validUV = (prevUV.x >= 0.0f && prevUV.x < 1.0f && prevUV.y >= 0.0f && prevUV.y < 1.0f);
-                // no history : the neighbours are still searched where the surface was , outside of the screen the nearest edge
                 spatialCenter = uvToIndirectPixel(clamp(prevUV , 0.0f , 0.9999f));
                 if(validUV)
                 {
-                    // the reservoir of the last frame is at the indirect resolution : the pixel of the G buffer that it was made for comes from the jitter of the last frame
                     const uint2 prevIndirect = uvToIndirectPixel(prevUV);
                     const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
                     if(checkDisocclusion(directPixel , prevDirect))
                     {
-                        // the motion on the screen in pixels of the G buffer
                         const float2 dSize = float2(directSize());
                         const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                         const float motionW = smoothstep(0.0f , ReSTIRPT::MOTION_TOLERANCE , length((prevUV - currentUV) * dSize));
@@ -622,7 +618,6 @@ void main()
             }
             if(!spatialDone) ReSTIRPT::processSpatial(seed , pt , info , spatialCenter , true);
 
-            // radiance is the accumulated incoming light ( update2 ) , W is not used
             if(pt.M > 0u && dot(info.N , pt.nextDir) > 0.0f)
             {
                 if(isSpecularMode(info.roughness , info.metallic))
@@ -635,6 +630,23 @@ void main()
                 {
                     totalIndirect = pt.radiance * info.albedo * (1.0f - info.metallic);
                 }
+            }
+
+            [branch] if(features.RSP && features.useLichen && (!spatialDone || pt.M <= MOX_LICHEN_NEW_HISTORY) && !isSpecularMode(info.roughness , info.metallic))
+            {
+                float3 sum = 0.0f;
+                uint found = 0u;
+                [loop] for(uint i = 0 ; i < MOX_LICHEN_NEW_SAMPLES ; i++)
+                {
+                    float pdf;
+                    float3 L;
+                    sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N , L , pdf);
+                    const float3 lichen = Lichen::askLichen(info.P , info.N , generalBuffer.playerPosition , L);
+                    if(!any(lichen > 0.0f) || any(!isfinite(lichen))) continue;
+                    sum += lichen;
+                    found++;
+                }
+                if(found > 0u) totalIndirect = sum / float(found) * info.albedo * (1.0f - info.metallic);
             }
             if(pt.M > 0u)
             {
