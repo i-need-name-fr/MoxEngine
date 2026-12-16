@@ -718,7 +718,6 @@ bool fillFirstLayerVector(const uint2 id , out Coop112 firstLayerVector , out ui
     }
 
     {
-        // the centre ( like JDU : after the loop ) : what the neighbours can not tell . the last signals of the centre , how much it changed , how sharp the edges around are , the motion , the depth
         float minNormalDot = 1.0f;
         float maxDepthJump = 0.0f;
         static const int2 edgeOffsets[4] = { int2(1 , 0) , int2(-1 , 0) , int2(0 , 1) , int2(0 , -1) };

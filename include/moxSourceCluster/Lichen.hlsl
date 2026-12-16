@@ -158,5 +158,20 @@ void writeLichen(inout uint seed , const float3 Origin , const float3 Direction 
     atlasImage[pixel] = float4(noHistory ? candidate : lerp(rad , candidate , alpha) , newM);
 }
 
+void writeLichenForced(inout uint seed , const float3 Origin , const float3 Direction , const float3 player , const float3 radiance)
+{
+    if(!reachable(Origin , player)) return;
+
+    const int probeID = hashBuffer[getHashIndex(Origin)];
+
+    if(probeID < 0) return;   
+
+    int2 pixel = toAtlasPixel(probeID , Direction);
+
+    const float4 data = atlasImage[pixel];
+    
+    atlasImage[pixel] = float4(radiance , MOX_LICHEN_TRUSTED_M);
+}
+
 }
 #endif

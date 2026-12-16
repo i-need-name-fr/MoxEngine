@@ -38,7 +38,7 @@ This engine by that time contains such features as :
 16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
 17. GPU timers for every pass
 18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
-19. Lichen - personal caching system
+19. Lichen Validity Assessment - personal caching system
 20. MUD - Mox U-net Denoiser , a U-net on Cooperative Vector that denoises the diffuse light and denoises + upscales the indirect light , it replaces NKPD , JDU and ReBLUR ( only ReLAX is left ) . 50 - 60 FPS 
 
 > One of the main goals was to imitate popular algorimth for Global Illumination
@@ -482,7 +482,7 @@ RSP places probes on the screen , and every texel of a probe in the atlas is a *
 But a clean probe is not enough. The GI direction of every pixel is still picked randomly , so even with good data in the probe , the result depends on which direction was chosen.
 Thats why there is one more layer of reservoirs on the indirect image ( **ReservoirRSP** ) : it remembers the direction that was good , and reuses it in time and between neighbours , instead of rolling the dice every frame.
 
-2. Lichen as a surface caching system
+2. Lichen Validity Assessment as a surface caching system
 
 [IDEA] this project used to have SHaRC algorithm inspired from UE5 , but i didnt know that its only works as a cache for PT or other calling.
 But not as alternative for GI. Aftet adding RSP, i didnt want to update or do anything with SHaRC , so i decided to remake it from scratch and create **HRC**
@@ -490,7 +490,7 @@ as *Hashed Reservoir Caching* same kind of algorithm as SHaRC but with ReSTIR Lo
 It still had a problem with being caching within high distances , since **Position % gridSize** will output kinda same numbers all around the place , which is pretty bad for *caching*
 Since the cache behavior is undefined. Thats where **Lichen** comes in hand
 
-Lichen - the idea of surface caching within probes in atlas image with WSR like logic of blending radiances ( but without WSR itself ) for multibounce. I was inspired by idea of Gaussian splats, thinking about
+Lichen Validity Assessment - the idea of surface caching within probes in atlas image with WSR like logic of blending radiances ( but without WSR itself ) for multibounce. I was inspired by idea of Gaussian splats, thinking about
 "what about making surface caching within that kind of splats ?" , i didnt look for sources to look how did engines store cache , since it wouldnt be interesting. Thats how i started making my
 surface caching based on probes.
 
@@ -831,3 +831,17 @@ Now no more artifacts during movement
 </p>
 
 > MUD is heavier than JDU , FPS is 50 - 60 ( with LRSP )
+
+[FIX] fixed an issue for Lichen
+
+## EXPLANATION
+
+Lichen cache was hard to update when the sun changes in a second , since its hard to update all cache at once ( used button for reset cache before )
+Now Lichen evolved to **Lichen Validity Assessment** or **LVA** : If the probe is on the screen , we check how different cache from previous output of LRSP
+However it still takes time to update , but now its much faster.
+
+If the cache has high difference rate with LRSP output , cache's radiance is set to output or LRSP at that point , with set M as a trusted one , since we know that LRSP output is valid
+There is a new function named : writeLichenForced to reset cache 
+
+> it also lerps radiance of LRSP and indirectFullImage , since LRSP might contain LVA ask result , therefore we lerp it with denoised variant, to get more profit ( lerp is 0.5f )
+

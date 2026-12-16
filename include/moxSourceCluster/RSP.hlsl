@@ -345,6 +345,112 @@ float3 askPrevRSP(const float3 D , const float3 P , const float3 N , out float d
     return (result / weightSum) * confidence;
 }
 
+float3 askPrevRSP(const float3 D , const float3 P , const float3 N , out float distance,  out bool prevValid)
+{
+    distance = 0.0f;
+    const uint2 probePixel = getPrevProbeIndex(P , prevValid);
+    if(!prevValid) return 0.0f;   // P was not in front of the camera of the previous frame
+    const uint2 atlasNoBuildPixel = probePixel * MOX_RSP_PROBE_BUILD_SIZE;
+    const float2 texelPos = octahedralEncode(D) * float(MOX_RSP_PROBE_BUILD_SIZE) - 0.5f;
+    const int2 texelBase = int2(floor(texelPos));
+    const float2 texelFrac = texelPos - float2(texelBase);
+
+    const uint probeID = probePixel.y * RSP::RSPGeneral.probesPerX + probePixel.x;
+
+    if(probeID >= RSP::RSPGeneral.probesPerX * RSP::RSPGeneral.probesPerY)
+    {
+        distance = 0.0f;
+        return 0.0f;
+    }
+
+    const RSP::Probe probe = RSP::prevProbeBuffer[probeID];   // the probe of the PREVIOUS frame : the same one that wrote prevReservoirBuffer
+
+    if(!probe.valid)
+    {
+        distance = 0.0f;
+        return 0.0f;
+    }
+
+    float normalW , geometryW;
+    probeSurfaceWeights(P , N , probe , normalW , geometryW);
+    const float directionPower = lerp(MOX_RSP_DIRECTION_POWER , MOX_RSP_DIRECTION_POWER_FAR , saturate(length(P - generalBuffer.playerPosition) / MOX_RSP_FAR_DEPTH));
+
+    float3 result = 0.0f;
+    float weightSum = 0.0f;
+
+    float idealSum = 0.0f;
+
+    float hit = 0.0f;
+    float miss = 0.0f;
+    float hitWeight = 0.0f;
+    float missWeight = 0.0f;
+
+    [unroll]
+    for(int y = 1 - int(MOX_RSP_SPATIAL_DIRECTION) ; y <= int(MOX_RSP_SPATIAL_DIRECTION) ; y++)   // int : with uint the 1 - N wraps
+        [unroll]
+        for(int x = 1 - int(MOX_RSP_SPATIAL_DIRECTION) ; x <= int(MOX_RSP_SPATIAL_DIRECTION) ; x++)
+        {
+            const int2 texelOffset = int2(x , y);
+            int2 texelSample = texelBase + texelOffset;
+            if(any(texelSample < 0) || any(texelSample >= MOX_RSP_PROBE_BUILD_SIZE)) continue;
+            const float2 texelDistance = abs(float2(x , y) - texelFrac);
+#if MOX_RSP_TEXEL_W_REQUIRED
+            const float distanceW = rcTexelWeight1D(texelDistance.x , float(MOX_RSP_SPATIAL_DIRECTION)) * rcTexelWeight1D(texelDistance.y , float(MOX_RSP_SPATIAL_DIRECTION));
+#else
+            const float distanceW = 1.0f;   // all the texels of the kernel are equal
+#endif
+            if(distanceW <= 0.0f) continue;
+
+            const float3 texelDir = octahedralDecode((float2(texelSample) + 0.5f) / float(MOX_RSP_PROBE_BUILD_SIZE));
+#if MOX_RSP_DIRECTION_W_REQUIRED
+            const float directionWeight = pow(saturate(dot(D , texelDir)) , directionPower);
+#else
+            const float directionWeight = 1.0f;   // the direction of the texel is not compared
+#endif
+            const uint2 id = atlasNoBuildPixel + uint2(texelSample);
+
+            if(any(id >= uint2(RSP::RSPGeneral.atlasWidth , RSP::RSPGeneral.atlasHeight))) continue;
+            RSP::Reservoir r = RSP::prevReservoirBuffer[id.y * RSP::RSPGeneral.atlasWidth + id.x];
+            float3 radiance = r.radiance.xyz;
+            if(any(!isfinite(radiance))) radiance = 0.0f;
+            const float hdis = r.radiance.w;
+
+            idealSum += distanceW * directionWeight;
+
+            
+            const float w = distanceW * directionWeight * geometryW * normalW;
+            if(w <= 0.0f) continue;
+            weightSum += w;
+
+            if(r.didHit)
+            {
+
+                hit += hdis * w;
+                hitWeight += w;
+
+            }
+            else
+            {
+
+                miss += hdis *w;
+                missWeight += w;
+
+            }
+            result += radiance * w;
+        }   
+    
+    if(weightSum <= 0.0f) return 0.0f;   // nothing fit : distance is already 0
+
+    distance = (hitWeight > 0.0f) ? (hit / hitWeight) : (miss / max(missWeight , 1e-6f));
+#if MOX_RSP_CONFIDENCE_REQUIRED
+    const float confidence = (idealSum > 0.0f) ? saturate(weightSum / idealSum) : 0.0f;
+#else
+    const float confidence = 1.0f;   // the result is the average of the weights , it is not darkened when the weights are small
+#endif
+    return (result / weightSum) * confidence;
+}
+
+
 #endif
 
 

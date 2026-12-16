@@ -575,6 +575,108 @@ void computeLight(GeneralObjectInfo info , float3 L , out float3 specular){
     specular = directSpecular * multiScatter;
 }
 
+// the pixel of the G buffer that the probe looks at ( the same one as in updatePositions ) . probeCoord is the probe , NOT the atlas texel
+uint2 probeToDirectPixel(const uint2 probeCoord)
+{
+    uint dWidth , dHeight;
+    indirectFullImage.GetDimensions(dWidth , dHeight);   // the direct extent
+    const uint2 dSize = uint2(dWidth , dHeight);
+#if MOX_INDIRECT_POOL_REQUIRED
+    const uint2 iSize = dSize;   // the training : indirectImage is the full resolution
+    const float cellsPerProbe = float(MOX_RSP_PROBE_SPACING) * float(iSize.x) / float(generalBuffer.resolutionWidth);
+#else
+    const uint2 iSize = max(dSize / uint(MOX_INDIRECT_DIVISOR_RESOLUTION) , uint2(1u , 1u));
+    const float cellsPerProbe = float(MOX_RSP_PROBE_SPACING) / float(MOX_INDIRECT_DIVISOR_RESOLUTION);
+#endif
+    const uint2 indirectPixel = min(uint2((float2(probeCoord) + 0.5f) * cellsPerProbe) , iSize - 1u);
+    return min(uint2(float2(indirectPixel) * (float2(dSize) / float2(iSize))) , dSize - 1u);
+}
+
+bool isOnScreen(const float3 P)
+{
+
+    // since we are reading prev pixel , we need prevViewProj
+    const float4 clip = mul(generalBuffer.prevViewProj , float4(P , 1.0f));
+    if(clip.w < 0.0f)return false;
+
+    float2 uv = (clip.xy / clip.w) * 0.5f + 0.5f;
+    uv.y = 1.0f - uv.y;
+    return (all(uv >= 0.0f) && (all(uv <= 1.0f)));
+}
+
+// the indirect light of the last frame ( after the denoiser ) at the pixel of the probe , one read without bilinear . indirectFullImage is written after RSP in the frame , so it is the previous frame here
+float3 readProbeIndirect(const uint2 probeCoord)
+{
+    return indirectFullImage[probeToDirectPixel(probeCoord)].xyz;
+}
+
+#define MOX_LRSP_INDIRECT_LERP_K 0.5f
+#define MOX_LRSP_CACHE_DIFF 0.7f
+#define MOX_LRSP_MIN_LUMINANCE 0.001f
+
+float3 askTrustedLRSP(inout uint seed , const float3 P,  const float3 N , const float3 direction, bool validUV)
+{
+    float3 result = 0.0f;
+    if(Lichen::validAt(P))
+    {
+
+        if(validUV) // if its valid slot
+        {
+
+            if(isOnScreen(P))
+            {
+
+                float distance;
+                float3 rspRadiance = RSP::askPrevRSP(direction , P , N , distance);
+                bool valid;
+                uint2 pixel = RSP::getPrevProbeIndex(P , valid);
+
+                if(!valid)
+                {
+                    return Lichen::askTrustedLichen(P ,N , generalBuffer.playerPosition , direction);
+                }
+
+                const float3 cache = Lichen::askTrustedLichen(P ,N , generalBuffer.playerPosition , direction);
+
+                // prevRSP saw nothing in this direction ( distance 0 : the sky , a hole , a probe without the history ) or it is dark : there is nothing to compare with , the cache stays
+                if(distance <= 0.0f || luminance(rspRadiance) < MOX_LRSP_MIN_LUMINANCE)
+                {
+                    return cache;
+                }
+
+                uint2 directPixel = probeToDirectPixel(pixel);
+                const float3 indirectRadiance = indirectFullImage[directPixel].xyz;
+                const float3 lerped = lerp(indirectRadiance , rspRadiance ,MOX_LRSP_INDIRECT_LERP_K );   // only for the comparison
+
+                const float diff = abs(luminance(cache) - luminance(lerped)) / (luminance(lerped) + 1e-3f);
+                const float u1 = rand(seed);
+                if(diff > u1 && diff > MOX_LRSP_CACHE_DIFF)
+                {
+                    // the cache is rewritten with the direction radiance of RSP , not with the mix : the indirect of the pixel is not the radiance of the direction
+                    Lichen::writeLichenForced(seed , P , direction , generalBuffer.playerPosition , rspRadiance);
+                    result = rspRadiance;
+                }
+                else
+                {
+                    result = cache;
+                }
+            }
+            else
+            {
+                return Lichen::askTrustedLichen(P ,N , generalBuffer.playerPosition , direction);
+            }
+        }
+        else
+        {
+            return Lichen::askTrustedLichen(P ,N , generalBuffer.playerPosition , direction);
+        }
+
+    }
+    else return 0.0f;
+
+    return result;
+}
+
 template<uint FLAGS>
 HitRayPayLoad readGIHit(RayQuery<FLAGS> rq)
 {
@@ -761,7 +863,9 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
         float bouncePdf;
         float3 bounceL;
         sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , data.N , bounceL , bouncePdf);
-        float bounceDistance;   // the distance to the hit is not needed here
+        float bounceDistance;   // the distance to the hit is not needed 
+        
+        // add here ask Lichen
         const float3 bounceLi = RSP::askPrevRSP(bounceL , data.P , data.N , bounceDistance);
         result += bounceLi * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , data.N , bounceL , data.metallic) / max(bouncePdf , 1e-4f);
     }
@@ -1045,7 +1149,9 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
             if(i >= 1 && chance * 2 > rand(seed))
             {
                 float3 cached = 0.0f;
-                if(features.useLichen) cached = Lichen::askTrustedLichen(hit.worldPos , hit.normal , generalBuffer.playerPosition , ray.Direction);
+
+                if(features.useLichen) cached = askTrustedLRSP(seed , hit.worldPos , hit.normal , ray.Direction , true); // with difference
+
                 if(any(cached > 0.0f)) // 0 : no probe in the cell or the history of the texel is short
                 {
                     indirect = load.accumulatedColor; // we want only clean data , without Lichen , therefore if we asked Lichen , we need to know what was the value before that
@@ -1187,6 +1293,7 @@ GeneralObjectInfo readPrevBuffer(GeneralObjectInfo current , uint2 prevDirectPix
     return a;
 }
 
+
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -1224,7 +1331,11 @@ void main(uint3 id : SV_DispatchThreadID)
             const float cosA = 1.0f - 2.0f / (float(MOX_RSP_PROBE_BUILD_SIZE) * float(MOX_RSP_PROBE_BUILD_SIZE));
             const float3 cacheDir = coneSamplingVector(cacheSeed , dir , 1.0f , sqrt(saturate(1.0f - cosA * cosA)));
             const float quality = saturate(dot(dir , cacheDir)) * saturate(dot(probe.normal , cacheDir));
-            const float3 cached = Lichen::askTrustedLichen(probe.position , probe.normal , generalBuffer.playerPosition , cacheDir);
+
+            // check here , since the cache might not be valid , and since the position is based , 
+            const float3 cached = askTrustedLRSP(cacheSeed , probe.position , probe.normal , cacheDir , validUV);
+
+
             if(quality > 0.0f && any(cached > 0.0f))
             {
                 RSP::Reservoir c;

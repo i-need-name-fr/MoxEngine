@@ -21,6 +21,7 @@ import<<9>> "include/moxSourceCluster/Lichen.smox"
 [SceneImages]
 {
     Texture MultiScatterRoughness<<ShaderRead>>
+    StorageImage indirectFullImage<<ShaderRead>>
 }
 
 [AtmoScat]
