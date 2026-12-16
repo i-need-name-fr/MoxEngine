@@ -71,12 +71,12 @@ static const float PI = 3.14159265f;
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
 #define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 4ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
-#define MOX_MUD_TRAINING_REQUIRED 1
+#define MOX_MUD_TRAINING_REQUIRED 0
 
 // the raw indirect goes into the pool of JDU and indirectImage is the full resolution teacher ( NKPD ) : JDU is trained or MUD is trained ( they are never trained together )
 #if MOX_JDU_TRAINING_REQUIRED || MOX_MUD_TRAINING_REQUIRED
     #define MOX_INDIRECT_POOL_REQUIRED 1
-    #define MOX_JDU_TRAINING_MOVING_REQUIRED 1 // rename later
+    #define MOX_JDU_TRAINING_MOVING_REQUIRED 0 // rename later
 #else
     #define MOX_INDIRECT_POOL_REQUIRED 0
 #endif

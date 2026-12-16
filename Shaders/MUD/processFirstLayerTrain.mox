@@ -48,6 +48,8 @@ import<<3>> "include/AI/JDU/JDU.smox"
     UniformBuffer up3PtrBuffer<<ShaderRead>>
     StorageBuffer up3WeightBuffer<<ShaderRead>>
     StorageImage MUDDiffuseResult<<CURRENT , ShaderRead>>
+    StorageImage MUDMoments<<CURRENT , ShaderWrite>>
+    StorageImage MUDMoments<<PREV , ShaderRead>>
 }
 
 [JDU]

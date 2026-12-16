@@ -14,6 +14,7 @@ typedef Coop<256> Coop256;   // the input of NKPD : 16 neighbours x 16 features
 typedef Coop<176> Coop176;   // the input of NKPD : 16 neighbours x 11 features
 typedef Coop<48> Coop48;     // the output of JDU : 36 weights ( the window 6 x 6 ) + 12 unused ( the size has to be a multiple of 16 )
 typedef Coop<192> Coop192;   // the input of NKPD : 16 neighbours x 12 features
+typedef Coop<112> Coop112;   // the input of MUD ( the first layer ) : 11 features x 9 pixels of the window + 8 numbers of the centre + 5 zeros ( a multiple of 8 )
 typedef Coop<80> Coop80;     // the input of MUD ( the first layer ) : 8 features x 9 pixels of the window + 8 numbers of the centre
 typedef Coop<72> Coop72;       // the input of MUD ( the other layers ) : 9 pixels of the window x 8 channels
 typedef Coop<144> Coop144;   // the input of MUD ( the other layers ) : 9 pixels of the window x 16 channels
@@ -74,6 +75,11 @@ Coop8 construct8(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , flo
 [[vk::ext_extension("SPV_NV_cooperative_vector")]]
 [[vk::ext_instruction(80)]]
 Coop72 construct72(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , float16_t a4 , float16_t a5 , float16_t a6 , float16_t a7 , float16_t a8 , float16_t a9 , float16_t a10 , float16_t a11 , float16_t a12 , float16_t a13 , float16_t a14 , float16_t a15 , float16_t a16 , float16_t a17 , float16_t a18 , float16_t a19 , float16_t a20 , float16_t a21 , float16_t a22 , float16_t a23 , float16_t a24 , float16_t a25 , float16_t a26 , float16_t a27 , float16_t a28 , float16_t a29 , float16_t a30 , float16_t a31 , float16_t a32 , float16_t a33 , float16_t a34 , float16_t a35 , float16_t a36 , float16_t a37 , float16_t a38 , float16_t a39 , float16_t a40 , float16_t a41 , float16_t a42 , float16_t a43 , float16_t a44 , float16_t a45 , float16_t a46 , float16_t a47 , float16_t a48 , float16_t a49 , float16_t a50 , float16_t a51 , float16_t a52 , float16_t a53 , float16_t a54 , float16_t a55 , float16_t a56 , float16_t a57 , float16_t a58 , float16_t a59 , float16_t a60 , float16_t a61 , float16_t a62 , float16_t a63 , float16_t a64 , float16_t a65 , float16_t a66 , float16_t a67 , float16_t a68 , float16_t a69 , float16_t a70 , float16_t a71);
+
+[[vk::ext_capability(5394)]]
+[[vk::ext_extension("SPV_NV_cooperative_vector")]]
+[[vk::ext_instruction(80)]]
+Coop112 construct112(float16_t a0 , float16_t a1 , float16_t a2 , float16_t a3 , float16_t a4 , float16_t a5 , float16_t a6 , float16_t a7 , float16_t a8 , float16_t a9 , float16_t a10 , float16_t a11 , float16_t a12 , float16_t a13 , float16_t a14 , float16_t a15 , float16_t a16 , float16_t a17 , float16_t a18 , float16_t a19 , float16_t a20 , float16_t a21 , float16_t a22 , float16_t a23 , float16_t a24 , float16_t a25 , float16_t a26 , float16_t a27 , float16_t a28 , float16_t a29 , float16_t a30 , float16_t a31 , float16_t a32 , float16_t a33 , float16_t a34 , float16_t a35 , float16_t a36 , float16_t a37 , float16_t a38 , float16_t a39 , float16_t a40 , float16_t a41 , float16_t a42 , float16_t a43 , float16_t a44 , float16_t a45 , float16_t a46 , float16_t a47 , float16_t a48 , float16_t a49 , float16_t a50 , float16_t a51 , float16_t a52 , float16_t a53 , float16_t a54 , float16_t a55 , float16_t a56 , float16_t a57 , float16_t a58 , float16_t a59 , float16_t a60 , float16_t a61 , float16_t a62 , float16_t a63 , float16_t a64 , float16_t a65 , float16_t a66 , float16_t a67 , float16_t a68 , float16_t a69 , float16_t a70 , float16_t a71 , float16_t a72 , float16_t a73 , float16_t a74 , float16_t a75 , float16_t a76 , float16_t a77 , float16_t a78 , float16_t a79 , float16_t a80 , float16_t a81 , float16_t a82 , float16_t a83 , float16_t a84 , float16_t a85 , float16_t a86 , float16_t a87 , float16_t a88 , float16_t a89 , float16_t a90 , float16_t a91 , float16_t a92 , float16_t a93 , float16_t a94 , float16_t a95 , float16_t a96 , float16_t a97 , float16_t a98 , float16_t a99 , float16_t a100 , float16_t a101 , float16_t a102 , float16_t a103 , float16_t a104 , float16_t a105 , float16_t a106 , float16_t a107 , float16_t a108 , float16_t a109 , float16_t a110 , float16_t a111);
 
 [[vk::ext_capability(5394)]]
 [[vk::ext_extension("SPV_NV_cooperative_vector")]]
@@ -359,6 +365,11 @@ Coop72 splat72(const float16_t v)
     return construct72(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
 }
 
+Coop112 splat112(const float16_t v)
+{
+    return construct112(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
+}
+
 Coop16 splat16(const float16_t v)
 {
     return construct16(v , v , v , v , v , v , v , v , v , v , v , v , v , v , v , v);
@@ -444,6 +455,11 @@ Coop80 clampFinite(Coop80 z)
 Coop144 clampFinite(Coop144 z)
 {
     return clamp<Coop144>(z , splat144(-FP16_SAFE_LIMIT) , splat144(FP16_SAFE_LIMIT));
+}
+
+Coop112 clampFinite(Coop112 z)
+{
+    return clamp<Coop112>(z , splat112(-FP16_SAFE_LIMIT) , splat112(FP16_SAFE_LIMIT));
 }
 
 Coop16 clampFinite(Coop16 z)

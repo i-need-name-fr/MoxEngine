@@ -28,13 +28,16 @@ namespace AI
 
         inline static constexpr uint32_t levelCount = MOX_MUD_LEVEL_COUNT;
 
+        // every level is poolFactor times smaller than the last one on every axis ( the pooling over poolFactor x poolFactor pixels ) . the same number is POOL in MUD.hlsl
+        inline static constexpr uint32_t poolFactor = 4ul;
+
         inline static constexpr uint32_t slotCount = levelCount * 2ul - 1ul;
 
         // still have to decide how many inputs there should be , the least amount
         // but probably diffuse.xyz , indirect.xyz , diff with history , but proably will be smth like 11 or less
         // diffuse , indirect .xyz both             - 6
         // lengths as a diff from history           - 8
-        Buffer::pNeuralBuffer<8 , 80, "downScale_1"> downScale1; 
+        Buffer::pNeuralBuffer<8 , 112, "downScale_1"> downScale1; 
         Buffer::pNeuralBuffer<8 , window * window * 8, "downScale_2"> downScale2;
         Buffer::pNeuralBuffer<8 , window * window * 8, "downScale_3"> downScale3; // last downscale buffer
 
@@ -51,6 +54,8 @@ namespace AI
         std::array<Image::pFrameTarget , 2> diffuseResult{};
         // the same for the indirect light ( ping pong ) : the history of its temporal accumulation . the count of the history is the same one ( the alpha of diffuseResult )
         std::array<Image::pFrameTarget , 2> indirectResult{};
+        // the moments of the luminance ( ping pong ) : ( mean , mean of the square ) of the raw diffuse and of the raw indirect , the noise feature of the net . the same accumulation as the history
+        std::array<Image::pFrameTarget , 2> momentsResult{};
 
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::MUD::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
@@ -80,7 +85,7 @@ namespace AI
             if(imagesCleared || !cmd) return;
             imagesCleared = true;
 
-            const std::array<Image::FrameTarget* , 4> images = {diffuseResult[0].get() , diffuseResult[1].get() , indirectResult[0].get() , indirectResult[1].get()};
+            const std::array<Image::FrameTarget* , 6> images = {diffuseResult[0].get() , diffuseResult[1].get() , indirectResult[0].get() , indirectResult[1].get() , momentsResult[0].get() , momentsResult[1].get()};
 
             const auto transition = [&](const bool fromUndefined , const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) -> void
             {
@@ -112,14 +117,14 @@ namespace AI
             transition(false , VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT , VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
         }
 
-        // the size of the level : ceil of the half every time
+        // the size of the level : ceil of the division by poolFactor every time
         MOX_NO_DISCARD static VkExtent2D levelExtent(const VkExtent2D base , const uint32_t level) noexcept
         {
             VkExtent2D extent = base;
             for(uint32_t i = 0; i < level; i++)
             {
-                extent.width = std::max(1u , (extent.width + 1u) / 2u);
-                extent.height = std::max(1u , (extent.height + 1u) / 2u);
+                extent.width = std::max(1u , (extent.width + poolFactor - 1u) / poolFactor);
+                extent.height = std::max(1u , (extent.height + poolFactor - 1u) / poolFactor);
             }
             return extent;
         }
@@ -170,6 +175,8 @@ namespace AI
             diffuseResult[1] = nullptr;
             indirectResult[0] = nullptr;
             indirectResult[1] = nullptr;
+            momentsResult[0] = nullptr;
+            momentsResult[1] = nullptr;
 
             SourceCluster::processDelete();
         }
@@ -230,7 +237,7 @@ namespace AI
         {   
             try
             {
-                downScale1 = _implMakeLayer<Buffer::NeuralBuffer<8 , 80 , "downScale_1">>();
+                downScale1 = _implMakeLayer<Buffer::NeuralBuffer<8 , 112 , "downScale_1">>();
                 downScale2 = _implMakeLayer<Buffer::NeuralBuffer<8 , window * window * 8 , "downScale_2">>();
                 downScale3 = _implMakeLayer<Buffer::NeuralBuffer<8 , window * window * 8 , "downScale_3">>();
 
@@ -309,6 +316,8 @@ namespace AI
                     diffuseResult[1] = std::make_shared<Image::FrameTarget>(info);
                     indirectResult[0] = std::make_shared<Image::FrameTarget>(info);
                     indirectResult[1] = std::make_shared<Image::FrameTarget>(info);
+                    momentsResult[0] = std::make_shared<Image::FrameTarget>(info);
+                    momentsResult[1] = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {
@@ -363,6 +372,11 @@ namespace AI
 
                 {
                     const auto result = _implAddSource(indirectResult , "MUDIndirectResult");   // MUDIndirectResult_0 , MUDIndirectResult_1
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(momentsResult , "MUDMoments");   // MUDMoments_0 , MUDMoments_1
                     MOX_CHECK_RESULT(result)
                 }
 

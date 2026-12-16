@@ -65,16 +65,18 @@ namespace MUD
 [[vk::binding(  43  ,   MOX_MUD_INCLUDED    )]] ConstantBuffer<AI::ptrData> up3PtrBuffer;
 [[vk::binding(  44  ,   MOX_MUD_INCLUDED    )]] RWStructuredBuffer<AI::Parameter> up3ParamBuffer;
 
-// the denoised diffuse of the full resolution : the last layer writes it ( diffuseImage stays the raw signal ) , the last frame is the history
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  45  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> diffuseResult;
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  46  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> prevDiffuseResult;
-// the same for the indirect light : the denoised indirect of the full resolution ( the history of its accumulation ) . the count of the history is the alpha of diffuseResult
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  47  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> indirectResult;
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  48  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> prevIndirectResult;
+[[vk::image_format("rgba16f")]]
+[[vk::binding(  49  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> momentsResult;
+[[vk::image_format("rgba16f")]]
+[[vk::binding(  50  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> prevMoments;
 
 // the same slope as coop::LEAKY_SLOPE of CoopVec.hlsl ( the gate of the backward pass is coop::leakyReluGate ) : the activation of the whole net is the leaky relu
 static const float LEAKY_SLOPE = 0.01f;
@@ -95,6 +97,10 @@ void accumulateSlot(const uint slot , const int2 pixel , const float weight , in
     for(uint i = 0 ; i < 8 ; i++) sum[i] += weight * (h[i] > 0.0f ? h[i] : LEAKY_SLOPE * h[i]);
 }
 
+// the pooling : every level is POOL times smaller on every axis ( POOL in MUD.hpp : poolFactor ) . the average over POOL x POOL pixels
+static const uint POOL = 4;
+static const uint POOL_AREA = POOL * POOL;
+
 void readDownscale(const int2 pixel , const uint layer , out float h[8])
 {
     float sum[8] = (float[8])0;
@@ -107,12 +113,12 @@ void readDownscale(const int2 pixel , const uint layer , out float h[8])
         return;
     }
 
-    const int2 origin = pixel * 2;
+    const int2 origin = pixel * int(POOL);
     float count = 0.0f;
     [unroll]
-    for(uint i = 0 ; i < 4 ; i++)
+    for(uint i = 0 ; i < POOL_AREA ; i++)
     {
-        const int2 tap = origin + int2(int(i & 1u) , int(i >> 1u));
+        const int2 tap = origin + int2(int(i % POOL) , int(i / POOL));
         if(any(tap >= int2(int(source.width) , int(source.height)))) continue;
         accumulateSlot(layer - 1u , tap , 1.0f , sum);
         count += 1.0f;
@@ -174,9 +180,10 @@ namespace MUD
 {
 static const uint WINDOW = 3;
 static const uint PIXEL_COUNT = WINDOW * WINDOW;                    // 9 pixels of the window of the full resolution
-static const uint FEATURE_COUNT = 8;                                // of one pixel : diffuse ( 3 ) , indirect ( 3 ) , the diff with the history of diffuse and of indirect
-static const uint CENTER_OFFSET = PIXEL_COUNT * FEATURE_COUNT;      // 72 : the 8 numbers of the centre only
-static const uint INPUT_COUNT = 80;
+static const uint FEATURE_COUNT = 11;                               // of one pixel : diffuse ( 3 ) , indirect ( 3 ) , the diff with the history of diffuse and of indirect , the noise of diffuse and of indirect , the age of the history
+static const uint CENTER_OFFSET = PIXEL_COUNT * FEATURE_COUNT;      // 99 : the 13 numbers of the centre only
+static const uint INPUT_COUNT = 112;                                // 99 + 13 numbers of the centre
+static const float INPUT_HISTORY_FRAMES = 16.0f;                    // the age of the history of a neighbour is 1.0 for the net at this count
 static const float STRONG_HISTORY_FRAMES = 32.0f;                   // the history is older : temporal accumulation is enough , the pixel does not need the net and as a neighbour it is skipped
 static const float NO_HISTORY_DEVIATION = 0.5f;                     // the diff with the history where there is none ( the same as JDU )
 static const float PLANE_RELATIVE = 0.02f;                          // the neighbour has to lie on the plane of the centre : the part of the distance to the player
@@ -338,7 +345,7 @@ bool reproject(const uint2 directPixel , out uint2 prevDirectPixel)
 #if MOX_MUD_TRAINING_REQUIRED
 static const float MAX_HISTORY_FRAMES = 24.0f / 4.0f;
 #else
-static const float MAX_HISTORY_FRAMES = 24.0f;
+static const float MAX_HISTORY_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES;   // like JDU
 #endif
 
 // the count of the history that the pixel had BEFORE this frame ( 0 : none ) . inference : the alpha of diffuseResult of the last frame in the reprojected pixel
@@ -359,6 +366,7 @@ struct History
 {
     float3 diffuse;
     float3 indirect;
+    float4 moments;
     float count;
     bool valid;
 };
@@ -368,6 +376,7 @@ History reprojectHistory(const uint2 directPixel)
     History history;
     history.diffuse = float3(0.0f , 0.0f , 0.0f);
     history.indirect = float3(0.0f , 0.0f , 0.0f);
+    history.moments = float4(0.0f , 0.0f , 0.0f , 0.0f);
     history.count = 0.0f;
     history.valid = false;
 
@@ -378,6 +387,10 @@ History reprojectHistory(const uint2 directPixel)
     const float3 P = positionImage[directPixel].xyz;
     const float3 N = normalImage[directPixel].xyz;
     const float planeLimit = max(AI::NKPD::DISOCCLUSION_MIN_DISTANCE , length(P - generalBuffer.playerPosition) * AI::NKPD::DISOCCLUSION_RELATIVE);
+
+    const float3 viewDirection = normalize(P - generalBuffer.playerPosition);
+    const float pixelFootprint = max(2.0f * length(P - generalBuffer.playerPosition) / (abs(generalBuffer.projOnly[1][1]) * float(dSize.y)) , 1e-5f);
+    const float pointLimit = 2.0f * pixelFootprint / max(abs(dot(N , viewDirection)) , 0.25f);
 
     const float2 prevPoint = prevUV * float2(dSize) - 0.5f;
     const int2 base = int2(floor(prevPoint));
@@ -399,6 +412,7 @@ History reprojectHistory(const uint2 directPixel)
 
         const float planeDistance = abs(dot(prevPosition.xyz - P , N));
         if(planeDistance > planeLimit) continue;
+        if(length(prevPosition.xyz - P) > pointLimit) continue;
         const float normalDot = dot(N , prevNormalImage[q].xyz);
         if(normalDot < 0.7f) continue;
 
@@ -407,6 +421,7 @@ History reprojectHistory(const uint2 directPixel)
         if(weight <= 0.0f) continue;
 
         history.diffuse += weight * readPrevDiffuse(q);
+        history.moments += weight * prevMoments[q];
 #if MOX_MUD_TRAINING_REQUIRED
         history.indirect += weight * prevIndirectImage[q].xyz;
 #else
@@ -421,8 +436,8 @@ History reprojectHistory(const uint2 directPixel)
     const float inverse = 1.0f / weightSum;
     history.diffuse *= inverse;
     history.indirect *= inverse;
+    history.moments *= inverse;
 #if MOX_MUD_TRAINING_REQUIRED
-    // NKPD ( the teacher ) has already added this frame to diffuseHistoryImage.r of the pixel , so - 1 ( there is no history of the last frame left in that image )
     history.count = max(diffuseHistoryImage[directPixel].r - 1.0f , 0.0f);
 #else
     history.count *= inverse;
@@ -431,31 +446,82 @@ History reprojectHistory(const uint2 directPixel)
     return history;
 }
 
+float4 nextMoments(const float3 diffuse , const float3 indirect , const History history)
+{
+    const float lumD = min(luminance(diffuse) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);
+    const float lumI = min(luminance(indirect) , AI::NKPD::NKPD_VARIANCE_LUM_MAX);
+    const float4 current = float4(lumD , lumD * lumD , lumI , lumI * lumI);
+    if(!history.valid) return current;
+
+    const float alpha = max(1.0f / (history.count + 1.0f) , 1.0f / MAX_HISTORY_FRAMES);
+    return lerp(history.moments , current , alpha);
+}
+
+float momentsNoise(const float2 moments)
+{
+    return saturate(sqrt(max(moments.y - moments.x * moments.x , 0.0f)) / (moments.x + 0.01f) * 0.25f);
+}
+
+void writeMoments(const uint2 directPixel)
+{
+    if(pixelCheck[directPixel] != COLOR_PIXEL)
+    {
+        momentsResult[directPixel] = float4(0.0f , 0.0f , 0.0f , 0.0f);
+        return;
+    }
+    momentsResult[directPixel] = nextMoments(readDiffuse(directPixel) , readIndirect(directPixel) , reprojectHistory(directPixel));
+}
+
 // the count of the history that the pixel had BEFORE this frame ( 0 : none )
 float readHistoryCount(const uint2 directPixel)
 {
     return reprojectHistory(directPixel).count;
 }
 
-// the count that goes into the history of THIS frame
-float nextHistoryCount(const uint2 directPixel)
+float3 clampFirefly(const float3 signal , const float2 moments)
 {
-    const History history = reprojectHistory(directPixel);
-    return history.valid ? min(history.count + 1.0f , MAX_HISTORY_FRAMES) : 1.0f;
+    const float lum = luminance(signal);
+    const float sigma = sqrt(max(moments.y - moments.x * moments.x , 0.0f));
+    const float limit = moments.x + 3.0f * sigma + 0.02f;
+    return (lum > limit) ? signal * (limit / lum) : signal;
 }
 
-// the temporal accumulation of diffuse and indirect : lerp( the history , the signal , 1 / ( count + 1 ) ) , no history : the signal itself
-void readAccumulatedSignals(const uint2 directPixel , out float3 diffuseResult , out float3 indirectResult)
+// the temporal accumulation of diffuse and indirect : lerp( the history , the signal , 1 / ( count + 1 ) ) , no history : the signal itself .
+// ( the history is NOT weakened by the colour : the raw signal is a single noisy sample , its difference with the history is mostly noise ) . count : the one that goes into the history of THIS frame
+void accumulateSignals(const uint2 directPixel , out float3 diffuseResult , out float3 indirectResult , out float count)
 {
     diffuseResult = readDiffuse(directPixel);
     indirectResult = readIndirect(directPixel);
+    count = 1.0f;
 
     const History history = reprojectHistory(directPixel);
     if(!history.valid) return;
 
-    const float alpha = 1.0f / min(history.count + 1.0f , MAX_HISTORY_FRAMES);
+    if(history.count >= 4.0f)   // the moments of a young history are not a measure yet
+    {
+        diffuseResult = clampFirefly(diffuseResult , history.moments.xy);
+        indirectResult = clampFirefly(indirectResult , history.moments.zw);
+    }
+
+    count = min(history.count + 1.0f , MAX_HISTORY_FRAMES);
+    const float alpha = 1.0f / count;
     diffuseResult = lerp(history.diffuse , diffuseResult , alpha);
     indirectResult = lerp(history.indirect , indirectResult , alpha);
+}
+
+void readAccumulatedSignals(const uint2 directPixel , out float3 diffuseResult , out float3 indirectResult)
+{
+    float count;
+    accumulateSignals(directPixel , diffuseResult , indirectResult , count);
+}
+
+// the count that goes into the history of THIS frame
+float nextHistoryCount(const uint2 directPixel)
+{
+    float3 diffuse , indirect;
+    float count;
+    accumulateSignals(directPixel , diffuse , indirect , count);
+    return count;
 }
 
 float3 readAccumulatedDiffuse(const uint2 directPixel)
@@ -513,10 +579,23 @@ uint neighbourMask(const uint2 id)
 // the kernel of the output : 4 x 4 pixels ( -1 .. 2 from the pixel ) , the pixel i of the kernel is ( i % 4 - 1 , i / 4 - 1 ) . the logits : 0 .. 15 diffuse , 16 .. 31 indirect
 static const uint KERNEL_WINDOW = 4;
 static const uint KERNEL_COUNT = KERNEL_WINDOW * KERNEL_WINDOW;
-int2 kernelOffset(const uint i){return int2(int(i % KERNEL_WINDOW) - 1 , int(i / KERNEL_WINDOW) - 1);}
+int2 kernelOffset(const uint i , const uint step){return int2(int(i % KERNEL_WINDOW) - 1 , int(i / KERNEL_WINDOW) - 1) * int(step);}
+
+// the distance between the points of the kernel ( like the step of a-trous ) : the less history the pixel has , the wider . the farther the pixel is , the wider
+static const float KERNEL_FAR_DISTANCE = 20.0f;
+static const float KERNEL_VERY_FAR_DISTANCE = 60.0f;
+static const uint KERNEL_MAX_STEP = 4;
+uint kernelStep(const uint2 id)
+{
+    const float count = readHistoryCount(id);
+    uint step = (count >= 8.0f) ? 1u : ((count >= 3.0f) ? 2u : 3u);
+    const float distance = depthImage[id];
+    step += (distance > KERNEL_FAR_DISTANCE ? 1u : 0u) + (distance > KERNEL_VERY_FAR_DISTANCE ? 1u : 0u);
+    return min(step , KERNEL_MAX_STEP);
+}
 
 // the mask of the kernel : the same geometry tests as neighbourMask , the pixel itself is always in
-uint kernelMask(const uint2 id)
+uint kernelMask(const uint2 id , const uint step)
 {
     if(pixelCheck[id] != COLOR_PIXEL) return 0u;
 
@@ -530,7 +609,7 @@ uint kernelMask(const uint2 id)
     [unroll]
     for(uint i = 0 ; i < KERNEL_COUNT ; i++)
     {
-        const int2 window = kernelOffset(i);
+        const int2 window = kernelOffset(i , step);
         const int2 position = int2(id) + window;
 
         if(any(position < int2(0 , 0)) || any(position >= int2(dSize))) continue;
@@ -541,6 +620,7 @@ uint kernelMask(const uint2 id)
             if(pixelCheck[q] != COLOR_PIXEL) continue;
             if(abs(cD - depthImage[q]) / cD > AI::NKPD::NKPD_DEPTH_CUTOFF) continue;
             if(abs(dot(positionImage[q].xyz - cP , cN)) > planeTolerance) continue;
+            if(dot(cN , normalImage[q].xyz) < 0.7f) continue;
         }
 
         mask |= 1u << i;
@@ -550,19 +630,23 @@ uint kernelMask(const uint2 id)
 
 #define MUD_ROW(i) float16_t(data[(i) + 0]) , float16_t(data[(i) + 1]) , float16_t(data[(i) + 2]) , float16_t(data[(i) + 3]) , float16_t(data[(i) + 4]) , float16_t(data[(i) + 5]) , float16_t(data[(i) + 6]) , float16_t(data[(i) + 7]) , float16_t(data[(i) + 8]) , float16_t(data[(i) + 9]) , float16_t(data[(i) + 10]) , float16_t(data[(i) + 11]) , float16_t(data[(i) + 12]) , float16_t(data[(i) + 13]) , float16_t(data[(i) + 14]) , float16_t(data[(i) + 15])
 
-bool fillFirstLayerVector(const uint2 id , out Coop80 firstLayerVector , out uint validMask)
+bool fillFirstLayerVector(const uint2 id , out Coop112 firstLayerVector , out uint validMask)
 {
-    firstLayerVector = coop::splat80(float16_t(0.0f));
+    firstLayerVector = coop::splat112(float16_t(0.0f));
     validMask = neighbourMask(id);
     if(validMask == 0u) return false;
 
-    const float centerHistory = readHistoryCount(id);
     const uint2 dSize = directSize();
     const uint2 iSize = indirectSize();
     const float3 cN = normalImage[id].xyz;
     const float cD = depthImage[id];
 
     float data[INPUT_COUNT] = (float[INPUT_COUNT])0;
+
+    float3 centerDiffuse = float3(0.0f , 0.0f , 0.0f);
+    float3 centerIndirect = float3(0.0f , 0.0f , 0.0f);
+    float3 centerPrevDiffuse = float3(0.0f , 0.0f , 0.0f);
+    float3 centerPrevIndirect = float3(0.0f , 0.0f , 0.0f);
 
     [unroll]
     for(uint i = 0 ; i < PIXEL_COUNT ; i++)
@@ -571,13 +655,22 @@ bool fillFirstLayerVector(const uint2 id , out Coop80 firstLayerVector , out uin
         if((validMask & (1u << i)) == 0u) continue;
         const uint2 q = uint2(int2(id) + window);
 
-        uint2 prevQ;
-        const bool valid = reproject(q , prevQ);
+        // the SAME history as the accumulation reads ( bilinear , the same tests ) : the net judges what is really accumulated
+        const History past = reprojectHistory(q);
+        const bool valid = past.valid;
 
         const float3 diffuse = readDiffuse(q);
         const float3 indirect = readIndirect(q);
-        const float3 prevDiffuse = valid ? readPrevDiffuse(prevQ) : diffuse;
-        const float3 prevIndirect = valid ? readPrevIndirect(prevQ) : indirect;
+        const float3 prevDiffuse = valid ? past.diffuse : diffuse;
+        const float3 prevIndirect = valid ? past.indirect : indirect;
+
+        if(i == 4u)   // the pixel itself : the block of the centre is built from it after the loop
+        {
+            centerDiffuse = diffuse;
+            centerIndirect = indirect;
+            centerPrevDiffuse = prevDiffuse;
+            centerPrevIndirect = prevIndirect;
+        }
 
         const uint base = i * FEATURE_COUNT;
         const float3 cDiffuse = AI::NKPD::compressHDR(diffuse);
@@ -590,24 +683,52 @@ bool fillFirstLayerVector(const uint2 id , out Coop80 firstLayerVector , out uin
         data[base + 5] = cIndirect.z;
         data[base + 6] = historyDeviation(diffuse , prevDiffuse , valid);
         data[base + 7] = historyDeviation(indirect , prevIndirect , valid);
+
+        const float4 moments = nextMoments(diffuse , indirect , past);
+        data[base + 8] = momentsNoise(moments.xy);
+        data[base + 9] = momentsNoise(moments.zw);
+        data[base + 10] = valid ? min(past.count + 1.0f , INPUT_HISTORY_FRAMES) / INPUT_HISTORY_FRAMES : 0.0f;
     }
 
     {
-        // the centre only : the normal , the depth , the roughness , the age of the history , where the pixel is inside of the cell of the low grid ( the net has to know which part of the block it is )
-        const float2 gridPosition = (float2(id) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f;
-        const float2 phase = gridPosition - floor(gridPosition);
+        // the centre ( like JDU : after the loop ) : what the neighbours can not tell . the last signals of the centre , how much it changed , how sharp the edges around are , the motion , the depth
+        float minNormalDot = 1.0f;
+        float maxDepthJump = 0.0f;
+        static const int2 edgeOffsets[4] = { int2(1 , 0) , int2(-1 , 0) , int2(0 , 1) , int2(0 , -1) };
+        [unroll]
+        for(uint e = 0 ; e < 4 ; e++)
+        {
+            const uint2 edgePixel = uint2(clamp(int2(id) + edgeOffsets[e] , int2(0 , 0) , int2(dSize) - 1));
+            if(pixelCheck[edgePixel] != COLOR_PIXEL)
+            {
+                minNormalDot = 0.0f;
+                maxDepthJump = 1.0f;
+                continue;
+            }
+            minNormalDot = min(minNormalDot , saturate(dot(cN , normalImage[edgePixel].xyz)));
+            maxDepthJump = max(maxDepthJump , saturate(abs(depthImage[edgePixel] - cD) / max(cD , 1e-4f) / 0.1f));
+        }
 
-        data[CENTER_OFFSET + 0] = cN.x;
-        data[CENTER_OFFSET + 1] = cN.y;
-        data[CENTER_OFFSET + 2] = cN.z;
-        data[CENTER_OFFSET + 3] = saturate(log2(1.0f + cD) / log2(1.0f + 100.0f));
-        data[CENTER_OFFSET + 4] = roughnessImage[id];
-        data[CENTER_OFFSET + 5] = min(centerHistory , STRONG_HISTORY_FRAMES) / STRONG_HISTORY_FRAMES;
-        data[CENTER_OFFSET + 6] = phase.x;
-        data[CENTER_OFFSET + 7] = phase.y;
+        const float motionLength = length(motionVector[id] * float2(dSize));
+        const float3 prevDiffuseCompressed = AI::NKPD::compressHDR(centerPrevDiffuse);
+        const float3 prevIndirectCompressed = AI::NKPD::compressHDR(centerPrevIndirect);
+
+        data[CENTER_OFFSET + 0] = prevDiffuseCompressed.x;
+        data[CENTER_OFFSET + 1] = prevDiffuseCompressed.y;
+        data[CENTER_OFFSET + 2] = prevDiffuseCompressed.z;
+        data[CENTER_OFFSET + 3] = prevIndirectCompressed.x;
+        data[CENTER_OFFSET + 4] = prevIndirectCompressed.y;
+        data[CENTER_OFFSET + 5] = prevIndirectCompressed.z;
+        data[CENTER_OFFSET + 6] = saturate(min(AI::NKPD::relMSE(centerDiffuse , centerPrevDiffuse) , 4.0f) * 0.25f);
+        data[CENTER_OFFSET + 7] = saturate(min(AI::NKPD::relMSE(centerIndirect , centerPrevIndirect) , 4.0f) * 0.25f);
+        data[CENTER_OFFSET + 8] = 1.0f - minNormalDot;   // the edge strength by the normals : 0 = the plane , 1 = the sharp corner / the silhouette
+        data[CENTER_OFFSET + 9] = maxDepthJump;          // the edge strength by the depth
+        data[CENTER_OFFSET + 10] = log2(1.0f + motionLength) / log2(1.0f + 32.0f);
+        data[CENTER_OFFSET + 11] = saturate(log2(1.0f + cD) / log2(1.0f + 100.0f));
+        data[CENTER_OFFSET + 12] = saturate(log2(1.0f + luminance(centerDiffuse)) / log2(1.0f + 64.0f));
     }
 
-    firstLayerVector = coop::construct80(MUD_ROW(0) , MUD_ROW(16) , MUD_ROW(32) , MUD_ROW(48) , MUD_ROW(64));
+    firstLayerVector = coop::construct112(MUD_ROW(0) , MUD_ROW(16) , MUD_ROW(32) , MUD_ROW(48) , MUD_ROW(64) , MUD_ROW(80) , MUD_ROW(96));
     return true;
 }
 #undef MUD_ROW

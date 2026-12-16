@@ -90,10 +90,13 @@ float3 upsampleIndirect(const uint2 directPixel)
         {
             const int2 tapSigned = clamp(int2(base) + int2(x , y) , int2(0 , 0) , int2(iSize) - 1);
             const uint2 tap = uint2(tapSigned);
-            const float bilinear = ((x == 0) ? 1.0f - fraction.x : fraction.x) * ((y == 0) ? 1.0f - fraction.y : fraction.y);
-
             const uint2 tapDirect = indirectToDirectPixel(tap , indirectJitter(tap , generalBuffer.frameIndex));
             if(pixelCheck[tapDirect] != COLOR_PIXEL) continue;
+
+            // the tap REALLY looked at tapDirect ( the jitter ) , not at the centre of its cell : the weight is by that position ( the tent of 1.5 cells , like JDU )
+            const float2 realGrid = (float2(tapDirect) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f;
+            const float2 tent = saturate(1.0f - abs(realGrid - gridPosition) / 1.5f);
+            const float bilinear = tent.x * tent.y;
 
             const float planeDistance = abs(dot(positionImage[tapDirect].xyz - P , N));
             const float geometry = exp(-2.0f * planeDistance / tolerance) * pow(saturate(dot(N , normalImage[tapDirect].xyz)) , 16.0f);

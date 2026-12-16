@@ -59,8 +59,8 @@ void lastLayer(const uint2 p , out Coop72 x , out uint mask , out Coop32 dz , ou
     const int f16 = AI::NKPD::NP_F16;
     const Coop32 logits = coop::clampFinite(coop::matMulAdd<Coop32>(x , AI::NKPD::NP_F16 , weights.Get().data , 0 , f16 , weights.Get().data , int(AI::MUD::up3OffsetBuffer.BIAS_OFFSET) , f16 , 32 , 72 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 2 * 144 , 0));
 
-    // the kernel of the output is 4 x 4 : 16 logits for diffuse , 16 for indirect
-    const uint kernel = inside ? AI::MUD::kernelMask(p) : 0u;
+    const uint kernelStep = inside ? AI::MUD::kernelStep(p) : 1u;
+    const uint kernel = inside ? AI::MUD::kernelMask(p , kernelStep) : 0u;
 
     float diffuseLogits[16];
     float indirectLogits[16];
@@ -87,7 +87,7 @@ void lastLayer(const uint2 p , out Coop72 x , out uint mask , out Coop32 dz , ou
         indirectSignal[n] = float3(0.0f , 0.0f , 0.0f);
         if((kernel & (1u << n)) == 0u) continue;
 
-        const uint2 q = uint2(int2(p) + AI::MUD::kernelOffset(n));
+        const uint2 q = uint2(int2(p) + AI::MUD::kernelOffset(n , kernelStep));
         AI::MUD::readAccumulatedSignals(q , diffuseSignal[n] , indirectSignal[n]);
         diffuse += diffuseWeights[n] * diffuseSignal[n];
         indirect += indirectWeights[n] * indirectSignal[n];
@@ -200,7 +200,7 @@ void process1(uint2 id)
     const bool inside = all(id < directSize());
     const bool sky = !inside || pixelCheck[min(id , directSize() - 1u)] != COLOR_PIXEL;
 
-    Coop80 x = coop::splat80(float16_t(0.0f));
+    Coop112 x = coop::splat112(float16_t(0.0f));
     uint validMask = 0u;
     if(!sky) AI::MUD::fillFirstLayerVector(id , x , validMask);
 
@@ -209,7 +209,7 @@ void process1(uint2 id)
     if(sky) centre = (float[8])0;
     const Coop8 dz1 = floatsToCoop8(centre);
 
-    coop::outerProduct(grads.Get().data , 0 , dz1 , x , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , f16 , 80 * 2);
+    coop::outerProduct(grads.Get().data , 0 , dz1 , x , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , f16 , 112 * 2);
     coop::reduceSum(grads.Get().data , int(AI::MUD::down1OffsetBuffer.BIAS_GRAD_OFFSET) , dz1);
 }
 
@@ -326,7 +326,7 @@ void process2(uint2 id)
     // 2.
     const AI::MUD::Cascade z1 = AI::MUD::MUDCascade[0];
     const int2 q = int2(id);
-    const int2 m = q >> 1;
+    const int2 m = q / int(AI::MUD::POOL);
 
     float dhPool[8];
     layer2InputGradient(m , dhPool);    // every thread of the wave goes through it ( the cooperative vector )
@@ -338,9 +338,9 @@ void process2(uint2 id)
     // the average in the forward pass was over the pixels of the block that are inside of the slot ( readDownscale ) : the same number here
     float count = 0.0f;
     [unroll]
-    for(uint i = 0 ; i < 4 ; i++)
+    for(uint i = 0 ; i < AI::MUD::POOL_AREA ; i++)
     {
-        const int2 tap = m * 2 + int2(int(i & 1u) , int(i >> 1u));
+        const int2 tap = m * int(AI::MUD::POOL) + int2(int(i % AI::MUD::POOL) , int(i / AI::MUD::POOL));
         if(all(tap < int2(int(z1.width) , int(z1.height)))) count += 1.0f;
     }
     const float inverse = count > 0.0f ? 1.0f / count : 0.0f;
@@ -433,7 +433,7 @@ void process3(const uint2 id)
     // 2.
     const AI::MUD::Cascade z2 = AI::MUD::MUDCascade[1];
     const int2 q = int2(id);
-    const int2 m = q >> 1;
+    const int2 m = q / int(AI::MUD::POOL);
 
     float dhPool[8];
     layer3InputGradient(m , dhPool);    // every thread of the wave goes through it ( the cooperative vector )
@@ -445,9 +445,9 @@ void process3(const uint2 id)
     // the average in the forward pass was over the pixels of the block that are inside of the slot ( readDownscale ) : the same number here
     float count = 0.0f;
     [unroll]
-    for(uint i = 0 ; i < 4 ; i++)
+    for(uint i = 0 ; i < AI::MUD::POOL_AREA ; i++)
     {
-        const int2 tap = m * 2 + int2(int(i & 1u) , int(i >> 1u));
+        const int2 tap = m * int(AI::MUD::POOL) + int2(int(i % AI::MUD::POOL) , int(i / AI::MUD::POOL));
         if(all(tap < int2(int(z2.width) , int(z2.height)))) count += 1.0f;
     }
     const float inverse = count > 0.0f ? 1.0f / count : 0.0f;
@@ -488,15 +488,15 @@ void process4(uint2 id)
 
     const int2 q = int2(id);
     const float2 ratio = float2(float(src.width) / float(cur.width) , float(src.height) / float(cur.height));
-    // the pixels r that can have q in their bilinear taps : u( r ) = ( r + 0.5 ) * ratio - 0.5 is in ( q - 1 , q + 1 ) , 4 pixels on every axis
+    // the pixels r that can have q in their bilinear taps : u( r ) = ( r + 0.5 ) * ratio - 0.5 is in ( q - 1 , q + 1 ) , 2 * POOL pixels on every axis
     const int2 start = int2(floor((float2(q) - 0.5f) / ratio - 0.5f)) + 1;
 
     float accumulated[8] = (float[8])0;
     [loop]
-    for(int j = 0 ; j < 4 ; j++)
+    for(int j = 0 ; j < int(AI::MUD::POOL) * 2 ; j++)
     {
         [loop]
-        for(int i = 0 ; i < 4 ; i++)
+        for(int i = 0 ; i < int(AI::MUD::POOL) * 2 ; i++)
         {
             const int2 r = start + int2(i , j);
             float weight = 0.0f;
@@ -569,10 +569,10 @@ void process5(const uint2 id)
 
     float accumulated[8] = (float[8])0;
     [loop]
-    for(int j = 0 ; j < 4 ; j++)
+    for(int j = 0 ; j < int(AI::MUD::POOL) * 2 ; j++)
     {
         [loop]
-        for(int i = 0 ; i < 4 ; i++)
+        for(int i = 0 ; i < int(AI::MUD::POOL) * 2 ; i++)
         {
             const int2 r = start + int2(i , j);
             float weight = 0.0f;

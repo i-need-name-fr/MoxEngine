@@ -38,6 +38,8 @@ void main(uint3 id :SV_DispatchThreadID)
 
         if(any(id.xy >= directSize())) return;
 
+        AI::MUD::writeMoments(id.xy);
+
         const uint32_t offset = AI::MUD::MUDCascade[0].offset;
         const uint32_t slot = offset + id.y * AI::MUD::MUDCascade[0].width + id.x;
         if(pixelCheck[id.xy] != COLOR_PIXEL)
@@ -46,12 +48,12 @@ void main(uint3 id :SV_DispatchThreadID)
             return;
         }
 
-        Coop80 inputVector;
+        Coop112 inputVector;
         uint validMask;
         AI::MUD::fillFirstLayerVector(id.xy , inputVector , validMask);
         BufPtr input = BufPtr(AI::MUD::down1PtrBuffer.pWeightBuffer);
         const int f16 = AI::NKPD::NP_F16;
-        Coop8 output = coop::matMulAdd<Coop8>(inputVector , AI::NKPD::NP_F16 , input.Get().data , 0 , f16 , input.Get().data , int(AI::MUD::down1OffsetBuffer.BIAS_OFFSET) , f16 , 8 , 80 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false, 2 * 80 , 0);
+        Coop8 output = coop::matMulAdd<Coop8>(inputVector , AI::NKPD::NP_F16 , input.Get().data , 0 , f16 , input.Get().data , int(AI::MUD::down1OffsetBuffer.BIAS_OFFSET) , f16 , 8 , 112 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false, 2 * 80 , 0);
         AI::MUD::MUDTranslation[slot] = fillWeights(output);
         
     }
@@ -66,7 +68,6 @@ void main(uint3 id :SV_DispatchThreadID)
         if(any(id.xy >= directSize())) return;
         if(pixelCheck[id.xy] != COLOR_PIXEL)
         {
-            // the sky : the pixel is cleaned ( not skipped ) . diffuseResult is a ping pong image : without it the old value of two frames ago stays here , and the count of the history with it
             AI::MUD::diffuseResult[id.xy] = float4(0.0f , 0.0f , 0.0f , 0.0f);
             AI::MUD::indirectResult[id.xy] = float4(0.0f , 0.0f , 0.0f , 0.0f);
             diffuseHistoryImage[id.xy] = float4(0.0f , 0.0f , 0.0f , 0.0f);
@@ -100,10 +101,10 @@ void main(uint3 id :SV_DispatchThreadID)
 
         BufPtr input = BufPtr(AI::MUD::up3PtrBuffer.pWeightBuffer);
         const int f16 = AI::NKPD::NP_F16;
-        // 32 logits : 0 .. 15 the kernel 4 x 4 of diffuse , 16 .. 31 the kernel 4 x 4 of indirect
         const Coop32 output = coop::clampFinite(coop::matMulAdd<Coop32>(inputVector , AI::NKPD::NP_F16 , input.Get().data , 0 , f16 , input.Get().data , int(AI::MUD::up3OffsetBuffer.BIAS_OFFSET) , f16 , 32 , 72 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 2 * 144 , 0));
 
-        const uint kernel = AI::MUD::kernelMask(id.xy);
+        const uint kernelStep = AI::MUD::kernelStep(id.xy);
+        const uint kernel = AI::MUD::kernelMask(id.xy , kernelStep);
 
         float diffuseLogits[16];
         float indirectLogits[16];
@@ -125,7 +126,7 @@ void main(uint3 id :SV_DispatchThreadID)
         for(uint n = 0 ; n < 16 ; n++)
         {
             if((kernel & (1u << n)) == 0u) continue;
-            const uint2 q = uint2(int2(id.xy) + AI::MUD::kernelOffset(n));
+            const uint2 q = uint2(int2(id.xy) + AI::MUD::kernelOffset(n , kernelStep));
             float3 neighbourDiffuse , neighbourIndirect;
             AI::MUD::readAccumulatedSignals(q , neighbourDiffuse , neighbourIndirect);
             diffuse += diffuseWeights[n] * neighbourDiffuse;
