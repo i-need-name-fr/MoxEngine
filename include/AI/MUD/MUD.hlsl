@@ -371,6 +371,16 @@ struct History
     bool valid;
 };
 
+// 1 : the history is read by 4 taps with bilinear weights ( smoother , ~4 times more reads ) . 0 : by the nearest pixel ( 1 tap )
+#ifndef MOX_MUD_BILINEAR_HISTORY
+#define MOX_MUD_BILINEAR_HISTORY 0
+#endif
+#if MOX_MUD_BILINEAR_HISTORY
+static const uint HISTORY_TAPS = 4;
+#else
+static const uint HISTORY_TAPS = 1;
+#endif
+
 History reprojectHistory(const uint2 directPixel)
 {
     History history;
@@ -398,14 +408,18 @@ History reprojectHistory(const uint2 directPixel)
 
     float weightSum = 0.0f;
     [unroll]
-    for(uint tap = 0 ; tap < 4 ; tap++)
+    for(uint tap = 0 ; tap < HISTORY_TAPS ; tap++)
     {
+#if MOX_MUD_BILINEAR_HISTORY
         const int2 offset = int2(int(tap & 1u) , int(tap >> 1u));
         const int2 position = base + offset;
+        const float bilinear = ((offset.x == 0) ? 1.0f - fraction.x : fraction.x) * ((offset.y == 0) ? 1.0f - fraction.y : fraction.y);
+#else
+        const int2 position = int2(floor(prevPoint + 0.5f));   // the nearest pixel of the last frame : 1 tap instead of 4
+        const float bilinear = 1.0f;
+#endif
         if(any(position < int2(0 , 0)) || any(position >= int2(dSize))) continue;
         const uint2 q = uint2(position);
-
-        const float bilinear = ((offset.x == 0) ? 1.0f - fraction.x : fraction.x) * ((offset.y == 0) ? 1.0f - fraction.y : fraction.y);
 
         const float4 prevPosition = prevPositionImage[q];
         if(prevPosition.w == 0.0f) continue;   // the sky of the last frame
@@ -585,14 +599,27 @@ int2 kernelOffset(const uint i , const uint step){return int2(int(i % KERNEL_WIN
 static const float KERNEL_FAR_DISTANCE = 20.0f;
 static const float KERNEL_VERY_FAR_DISTANCE = 60.0f;
 static const uint KERNEL_MAX_STEP = 4;
-uint kernelStep(const uint2 id)
+uint kernelStepFromCount(const uint2 id , const float count)
 {
-    const float count = readHistoryCount(id);
     uint step = (count >= 8.0f) ? 1u : ((count >= 3.0f) ? 2u : 3u);
     const float distance = depthImage[id];
     step += (distance > KERNEL_FAR_DISTANCE ? 1u : 0u) + (distance > KERNEL_VERY_FAR_DISTANCE ? 1u : 0u);
     return min(step , KERNEL_MAX_STEP);
 }
+
+uint kernelStep(const uint2 id)
+{
+    return kernelStepFromCount(id , readHistoryCount(id));
+}
+
+// the count that goes into the history of THIS frame , from the history that is already reprojected ( same as nextHistoryCount )
+float nextCountFromHistory(const History history)
+{
+    return history.valid ? min(history.count + 1.0f , MAX_HISTORY_FRAMES) : 1.0f;
+}
+
+// the weights below this are skipped in the forward of the last layer ( the history of that point is not even read ) , the rest is renormalized
+static const float KERNEL_SKIP_WEIGHT = 0.01f;
 
 // the mask of the kernel : the same geometry tests as neighbourMask , the pixel itself is always in
 uint kernelMask(const uint2 id , const uint step)

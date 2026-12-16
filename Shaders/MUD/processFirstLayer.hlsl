@@ -77,9 +77,9 @@ void main(uint3 id :SV_DispatchThreadID)
         const uint validMask = AI::MUD::neighbourMask(id.xy);
         if(validMask == 0u)
         {
-            const float count = AI::MUD::nextHistoryCount(id.xy);
+            float count;
             float3 accumulatedDiffuse , accumulatedIndirect;
-            AI::MUD::readAccumulatedSignals(id.xy , accumulatedDiffuse , accumulatedIndirect);
+            AI::MUD::accumulateSignals(id.xy , accumulatedDiffuse , accumulatedIndirect , count);
             AI::MUD::diffuseResult[id.xy] = float4(accumulatedDiffuse , count);
             diffuseHistoryImage[id.xy] = float4(count , count , 0.0f , 0.0f);   // the same count for diffuse ( r ) and indirect ( g )
             AI::MUD::indirectResult[id.xy] = float4(accumulatedIndirect , 0.0f);
@@ -103,7 +103,8 @@ void main(uint3 id :SV_DispatchThreadID)
         const int f16 = AI::NKPD::NP_F16;
         const Coop32 output = coop::clampFinite(coop::matMulAdd<Coop32>(inputVector , AI::NKPD::NP_F16 , input.Get().data , 0 , f16 , input.Get().data , int(AI::MUD::up3OffsetBuffer.BIAS_OFFSET) , f16 , 32 , 72 , AI::NKPD::NP_LAYOUT_INFERENCING_OPTIMAL , false , 2 * 144 , 0));
 
-        const uint kernelStep = AI::MUD::kernelStep(id.xy);
+        const AI::MUD::History pastHistory = AI::MUD::reprojectHistory(id.xy);   // the only reprojection of the pixel itself : the step and the count come from it
+        const uint kernelStep = AI::MUD::kernelStepFromCount(id.xy , pastHistory.count);
         const uint kernel = AI::MUD::kernelMask(id.xy , kernelStep);
 
         float diffuseLogits[16];
@@ -122,18 +123,33 @@ void main(uint3 id :SV_DispatchThreadID)
 
         float3 diffuse = float3(0.0f , 0.0f , 0.0f);
         float3 indirect = float3(0.0f , 0.0f , 0.0f);
+        float diffuseSum = 0.0f;
+        float indirectSum = 0.0f;
         [unroll]
         for(uint n = 0 ; n < 16 ; n++)
         {
             if((kernel & (1u << n)) == 0u) continue;
+            const bool useDiffuse = diffuseWeights[n] >= AI::MUD::KERNEL_SKIP_WEIGHT;
+            const bool useIndirect = indirectWeights[n] >= AI::MUD::KERNEL_SKIP_WEIGHT;
+            if(!useDiffuse && !useIndirect) continue;   // the history of this point is not read at all
             const uint2 q = uint2(int2(id.xy) + AI::MUD::kernelOffset(n , kernelStep));
             float3 neighbourDiffuse , neighbourIndirect;
             AI::MUD::readAccumulatedSignals(q , neighbourDiffuse , neighbourIndirect);
-            diffuse += diffuseWeights[n] * neighbourDiffuse;
-            indirect += indirectWeights[n] * neighbourIndirect;
+            if(useDiffuse)
+            {
+                diffuse += diffuseWeights[n] * neighbourDiffuse;
+                diffuseSum += diffuseWeights[n];
+            }
+            if(useIndirect)
+            {
+                indirect += indirectWeights[n] * neighbourIndirect;
+                indirectSum += indirectWeights[n];
+            }
         }
+        diffuse /= max(diffuseSum , 1e-6f);
+        indirect /= max(indirectSum , 1e-6f);
 
-        const float count = AI::MUD::nextHistoryCount(id.xy);
+        const float count = AI::MUD::nextCountFromHistory(pastHistory);
         AI::MUD::diffuseResult[id.xy] = float4(diffuse , count);   // not diffuseImage : the neighbours of the other threads read it . the alpha is the count of the history
         diffuseHistoryImage[id.xy] = float4(count , count , 0.0f , 0.0f);   // the same count for diffuse ( r ) and indirect ( g )
         AI::MUD::indirectResult[id.xy] = float4(indirect , 0.0f);   // the history of the next frame

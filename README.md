@@ -15,7 +15,7 @@ About **51 400 lines** of own code written by one person ( the third party libra
 | HLSL | 109 | ~19 800 |
 | MDL ( *.mox* + *.smox* ) | 60 | ~1 600 |
 
-42 passes , 45 pipelines , 16 source clusters , 90 shader files , 3 neural networks ( *NRC* , *NKPD* , *JDU* ) , 107 commits
+42 passes , 45 pipelines , 16 source clusters , 90 shader files , 4 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* ) , 107 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -25,21 +25,21 @@ This engine by that time contains such features as :
 3. example of ReBLUR
 4. example of ReLAX
 5. Neural Radiance Cache build on Cooperative Vector NV from extensions
-6. Neural Kernel Prediction Denoiser
+6. Neural Kernel Prediction Denoiser ( NKPD , replaced by MUD )
 7. DLSS from Nvidia SDK
 8. FrameGeneration from Nvidia SDK
 9. HDR with Auto Exposure and ACES tone mapping
 10. Volumetric fog ( froxels )
 11. Atmosphere scattering ( LUT based )
 12. IBL ( diffuse irradiance of the sky )
-13. JDU - Joint Denoiser Upscaler , a small MLP on Cooperative Vector that denoises and upscales the indirect light
+13. JDU - Joint Denoiser Upscaler , a small MLP on Cooperative Vector that denoises and upscales the indirect light ( replaced by MUD )
 14. ReSTIR Surface Scattering ( subsurface scattering with reservoirs )
 15. RSP - Reservoir Screen Probes , own idea of Global Illumination ( Ray Tracing and Path Tracing ) , the cleanest indirect light of the engine at **50 - 80 FPS** ( without Frame Generation ) . RSP works too well
 16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
 17. GPU timers for every pass
 18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
 19. Lichen - personal caching system
-20. MUD - personal Mox U-net denoiser with upscalling for indirect 
+20. MUD - Mox U-net Denoiser , a U-net on Cooperative Vector that denoises the diffuse light and denoises + upscales the indirect light , it replaces NKPD , JDU and ReBLUR ( only ReLAX is left ) . 50 - 60 FPS 
 
 > One of the main goals was to imitate popular algorimth for Global Illumination
 Personally i like the idea of Reservoirs ( ReSTIR family ) , since they can easily used to perform
@@ -69,8 +69,8 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 > Most of mechanics are from *SVGF* Denoiser , for example multi step , based on StepSize and Variance *temporal accumulation*
 > Works better than ReBLUR , however takes about 10.ms to perform
 
-> NOTE: NKPD will be changed to U net format instead of MLP AI style , since the NKPD is useless now
-> due to JDU born ( before JDU , NKPD was used for both indirect and direct images ), which also will get rewrite to U net
+> NOTE: NKPD is replaced by **MUD** ( U net ) , when MUD is turned on NKPD is off ( it stays as the teacher for the training of MUD )
+> before JDU , NKPD was used for both indirect and direct images
 
 <p>
   <img src="docs/images/nkpd_input.webp" width="49%">
@@ -225,7 +225,7 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 |---|---|---|
 | Global Illumination | *Radiance Cascades* ( probes ) , smooth but biased | *ReSTIR GI* , *ReSTIR PT* , *NRC* , Reservoir Radiance Caching |
 | Temporal accumulation | none for the probes , only a spatial filter | reservoirs and the history of every pixel |
-| Denoising | spatial filter of the probes | **NKPD** ( neural ) , ReBLUR , ReLAX |
+| Denoising | spatial filter of the probes | **MUD** ( neural U-net ) , NKPD , JDU , ReBLUR , ReLAX |
 | Resolution | native | DLSS Super Resolution + Frame Generation ( DLSS can be turned off with *MOX_DLSS_STATUS* ) |
 | Performance | indirect light at the **half** extent | **2 - 5 FPS** faster than PE2 , with the indirect light at the **full** extent |
 | Shaders and barriers | | automatic barriers and descriptors from *.mox* files ( **MDL** ) |
@@ -234,7 +234,7 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 > **PE2** has very strong and saturated *color bleeding* ( green and pink stone , light that goes through thin walls ) and a flat ambient light
 > The probes give a smooth picture even without a denoiser , however the light is **biased** and the contrast is low
 > **MVE** counts the light for every pixel , so the materials stay neutral , there is a directional *sun* with sharp shadows , *volumetric* light shafts and a higher contrast
-> The price of it is the noise of the raw signal : the picture needs a good denoiser , that is why **NKPD** exists
+> The price of it is the noise of the raw signal : the picture needs a good denoiser , that is why **MUD** ( and **NKPD** before it ) exists
 
 ## COMPARISON OF THE INDIRECT LIGHT
 > All the pictures below are the **indirect image** ( only the indirect light , without the direct light ) , the same two places of Sponza for every mode
@@ -510,7 +510,7 @@ How Lichen looks in the debug view ( **LICHEN VIEW** ) : every color is one prob
 
 1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
 2. Add sort of optimization for textures with format BC7 or smth like that
-3. rewrite NKPD to U net format with JDU in pair. Instead of 2 AI , will be only one , that output direct image ( probably )
+3. ~~rewrite NKPD to U net format with JDU in pair~~ DONE : **MUD** , one U net for the diffuse and the indirect light
 4. probably add Path guiding for better direction selection , however i still have to learn how to make it good
 > probably i will try to make it as a helping hand for denoiser , to reduce of produced noise , based on direction ( the reason of the noise )
 
@@ -816,6 +816,18 @@ added personal surface caching **Lichen**
 Added new denoiser **MUD : Mox U-net Denoiser** , basically an evolution of ReBLUR + NKPD + JDU ( literally all denoisers i have)
 
 MUD: is a denoiser for diffuse , and upscaller for indirect ( denoiser too ), works much better than JDU , since U-net is a king for upscalling
-Provides with same FPS ( or higher ) and better quality of image ( indirect image now looks perfect due to real upscaller)
 
 Now no more artifacts during movement
+
+<p>
+  <img src="docs/images/mud_vs_jdu_mud.webp" width="49%">
+  <img src="docs/images/mud_vs_jdu_jdu.webp" width="49%">
+</p>
+
+> Left : **MUD** , right : **JDU** 
+
+<p>
+  <img src="docs/images/mud_final.webp" width="70%">
+</p>
+
+> MUD is heavier than JDU , FPS is 50 - 60 ( with LRSP )
