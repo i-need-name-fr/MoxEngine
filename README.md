@@ -7,15 +7,15 @@ For example :
 2. PE1 (personalEngine)
 
 # BY THE NUMBERS
-About **51 400 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **55 500 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 102 | ~30 000 |
-| HLSL | 109 | ~19 800 |
-| MDL ( *.mox* + *.smox* ) | 60 | ~1 600 |
+| C++ ( header only engine ) | 106 | ~31 400 |
+| HLSL | 118 | ~22 200 |
+| MDL ( *.mox* + *.smox* ) | 67 | ~1 900 |
 
-42 passes , 45 pipelines , 16 source clusters , 90 shader files , 4 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* ) , 107 commits
+49 passes in the render graph , 16 source clusters , 96 shader files , 4 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* ) , 115 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -38,8 +38,11 @@ This engine by that time contains such features as :
 16. GPU driven mesh shading ( meshlets , the culling is made on the GPU and the draw is indirect )
 17. GPU timers for every pass
 18. MDL - own language of the passes with auto barriers , with a VS Code extension for validation
-19. Lichen Validity Assessment - personal caching system
-20. MUD - Mox U-net Denoiser , a U-net on Cooperative Vector that denoises the diffuse light and denoises + upscales the indirect light , it replaces NKPD , JDU and ReBLUR ( only ReLAX is left ) . 50 - 60 FPS 
+19. Lichen Validity Assessment - personal caching system , radiance + sun and sky visibility
+20. MUD - Mox U-net Denoiser , a U-net on Cooperative Vector that denoises the diffuse light and denoises + upscales the indirect light , while MUD is on , NKPD , JDU and ReBLUR are off ( ReLAX stays ) . 50 - 60 FPS 
+21. Rasterization path without Ray Tracing ( the base , with *CSM* shadows )
+22. RSV - Reservoir Screen Volume , an alternative of the froxel volumetric render
+23. Bloom
 
 > One of the main goals was to imitate popular algorimth for Global Illumination
 Personally i like the idea of Reservoirs ( ReSTIR family ) , since they can easily used to perform
@@ -51,7 +54,7 @@ Which is Responsible for denoising a little the output result by making it stabl
 1. ReSTIR GI
 2. NRC
 3. ReSTIR PT
-4. HRC - Hashed Reservoir Caching ( own idea , the multibounce for RSP )
+4. Lichen - Lichen Validity Assessment ( own idea , the multibounce and the cache for RSP )
 5. RSP and RSP PT ( Reservoir Screen Probes , own idea , Ray Tracing and Path Tracing )
 
 ## Workthough all these features
@@ -223,7 +226,7 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 ## What was changed
 | | PE2 | MVE |
 |---|---|---|
-| Global Illumination | *Radiance Cascades* ( probes ) , smooth but biased | *ReSTIR GI* , *ReSTIR PT* , *NRC* , Reservoir Radiance Caching |
+| Global Illumination | *Radiance Cascades* ( probes ) , smooth but biased | *ReSTIR GI* , *ReSTIR PT* , *NRC* , *RSP* , *Lichen* |
 | Temporal accumulation | none for the probes , only a spatial filter | reservoirs and the history of every pixel |
 | Denoising | spatial filter of the probes | **MUD** ( neural U-net ) , NKPD , JDU , ReBLUR , ReLAX |
 | Resolution | native | DLSS Super Resolution + Frame Generation ( DLSS can be turned off with *MOX_DLSS_STATUS* ) |
@@ -300,18 +303,18 @@ The second place ( 40 FPS vs 33 FPS on these shots )
   <img src="docs/images/indirect_pt_restirpt_2.webp" width="49%">
 </p>
 
-> **RSP works too well** : with HRC both **RSP** and **RSP PT** run at **50 - 80 FPS** without Frame Generation , and the picture stays clean ( see *PATCH 11.12* )
+> **RSP works too well** : both **RSP** and **RSP PT** run at **50 - 80 FPS** without Frame Generation , and the picture stays clean
 
 ### Memory of ReSTIR GI and RSP
 
-| screen | ReSTIR GI | RSP | RSP + HRC | RSP + HRC against ReSTIR GI |
-|---|---|---|---|---|
-| 1920x1080 | 63.3 MiB | 40.1 MiB | **58.4 MiB** | -4.9 MiB ( -8% ) |
-| 2560x1440 | 112.5 MiB | 71.2 MiB | **89.5 MiB** | -23.0 MiB ( -20% ) |
-| 3840x2160 | 253.1 MiB | 160.2 MiB | **178.5 MiB** | -74.6 MiB ( -29% ) |
+| screen | ReSTIR GI | RSP | RSP against ReSTIR GI |
+|---|---|---|---|
+| 1920x1080 | 63.3 MiB | **40.1 MiB** | -23.2 MiB ( -37% ) |
+| 2560x1440 | 112.5 MiB | **71.2 MiB** | -41.3 MiB ( -37% ) |
+| 3840x2160 | 253.1 MiB | **160.2 MiB** | -92.9 MiB ( -37% ) |
 
-> **HRC** is always **18.3 MiB** on any resolution : 50 x 30 x 50 cells x 8 reservoirs x 32 bytes , one buffer
 > The details of the count of RSP are in *PATCH 08.12*
+> **Lichen** is not counted here , its buffer is about **153 MiB** on any resolution : 19600 probes x 256 texels x 32 bytes
 
 ## What is new in the engine itself
 1. **MDL** - the language of *.mox* files , it gives *auto barriers* and automatic binding of descriptor buffers ( a VS Code extension validates it )
@@ -350,12 +353,14 @@ It has a C++ and C style syntax , however there are some rules
 > once per file , outside of the sets , the numbers are not 0 ( for example *[dispatch: 8 , 8 , 1]* )
 3. to attach the *SourceCluster* you should define
 
-*#include <name><<set index>>*
+*import<<set index>> "path to the .smox file"*
 
 for example:
 
-*#include SceneBuffers<<0>>*
-> SceneBuffers is the name for SourceCluster , 0 is for set index
+*import<<0>> "include/moxSourceCluster/SceneBuffers.smox"*
+> the path is the file of the SourceCluster , 0 is for set index
+
+A cluster that has no *.smox* file is attached by its name : *#include <name><<set index>>* , for example *#include TextureHub<<4>>*
 
 ## SET INDEX RULE
 > if shader doesnt bind any SourceCluster , but instead requires *one format sources*
@@ -364,8 +369,8 @@ for example:
 
 ## Format for MDL
 
-#include SceneBuffers<<0>>
-#include SceneImages<<1>>
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/SceneImages.smox"
 
 [stage:compute]
 [dispatch: 8 , 8 , 1]
@@ -387,7 +392,7 @@ Examples
 3. <<binding , ACCESS>> and <<binding , CURRENT or PREV , ACCESS>> is **ONLY FOR GENERAL BINDINGS** where binding is index for attachment
 
 ## MDL EXAMPLES
-> A real file of the engine : the *Path Tracing Indirect* pass , it has the *raytracing* stage and uses 9 SourceClusters
+> A real file of the engine : the *Path Tracing Indirect* pass , it has the *raytracing* stage and uses 11 SourceClusters ( the picture is older )
 
 <p>
   <img src="docs/images/mdl_path_tracing_indirect.png" width="60%">
@@ -486,11 +491,11 @@ Thats why there is one more layer of reservoirs on the indirect image ( **Reserv
 
 [IDEA] this project used to have SHaRC algorithm inspired from UE5 , but i didnt know that its only works as a cache for PT or other calling.
 But not as alternative for GI. Aftet adding RSP, i didnt want to update or do anything with SHaRC , so i decided to remake it from scratch and create **HRC**
-as *Hashed Reservoir Caching* same kind of algorithm as SHaRC but with ReSTIR Logic , you can see it being added in patches down the page.
+as *Hashed Reservoir Caching* same kind of algorithm as SHaRC but with ReSTIR Logic , you can see it being added in patches down the page ( HRC is removed now ).
 It still had a problem with being caching within high distances , since **Position % gridSize** will output kinda same numbers all around the place , which is pretty bad for *caching*
 Since the cache behavior is undefined. Thats where **Lichen** comes in hand
 
-Lichen Validity Assessment - the idea of surface caching within probes in atlas image with WSR like logic of blending radiances ( but without WSR itself ) for multibounce. I was inspired by idea of Gaussian splats, thinking about
+Lichen Validity Assessment - the idea of surface caching within probes in atlas buffer ( it was an image before *PATCH 17.12* ) with WSR like logic of blending radiances ( but without WSR itself ) for multibounce. I was inspired by idea of Gaussian splats, thinking about
 "what about making surface caching within that kind of splats ?" , i didnt look for sources to look how did engines store cache , since it wouldnt be interesting. Thats how i started making my
 surface caching based on probes.
 
@@ -508,13 +513,15 @@ How Lichen looks in the debug view ( **LICHEN VIEW** ) : every color is one prob
 
 # Next Features
 
-1. i would like to make a casual rasterization pipeline , without RayTracing or PathTracing
+1. ~~i would like to make a casual rasterization pipeline , without RayTracing or PathTracing~~ the base is DONE ( *PATCH 06.12* ) , VSM and so on after New year
 2. Add sort of optimization for textures with format BC7 or smth like that
 3. ~~rewrite NKPD to U net format with JDU in pair~~ DONE : **MUD** , one U net for the diffuse and the indirect light
 4. probably add Path guiding for better direction selection , however i still have to learn how to make it good
 > probably i will try to make it as a helping hand for denoiser , to reduce of produced noise , based on direction ( the reason of the noise )
 
    
+> NOTE : the patches below are the history of the project , some things from them are already removed or changed ( SHaRC , HRC , Lichen atlas image )
+
 ## PATCH 29.11.26
 
 Added new profiles for HDR and added Jitter macros for indirect pixel pick
@@ -679,41 +686,8 @@ Added **RSP PT** , the path traced version of RSP
 
 ## PATCH 11.12
 
-Added **HRC** - **Hashed Reservoir Caching** , it replaces SHaRC
-
-**THE PROBLEM** : the probes of RSP live in *Screen Space* , so for the multibounce they know nothing about the places outside of the screen
-**SOLUTION** : a cache in *World Space* , that remembers what light comes to a place **from a direction**
-
-## How HRC works
-
-The world is divided into cells ( 1 m ) , every cell has **8 reservoirs** , one for each octant of the direction . So the key is *position + direction* , not *position + normal* as in SHaRC
-
-## How the history is created
-
-1. Every ray of a probe writes its result into the cell of the probe , in the direction of the ray
-2. The sample was made at the point of the probe , but the reservoir belongs to the whole cell , so it is moved to the center of the cell with a **jacobian** ( the samples that change too much are not written )
-3. Every write adds to the history ( *M* ) of the reservoir
-4. A reservoir is **valid** only after enough history ( *M >= 16* ) , before that nobody reads it
-
-## How HRC is used
-
-In **RSP PT** , starting from the second hit , the path can ask HRC . If the reservoir is valid , the path takes the cached light and **stops** , no more rays are traced , since HRC already knows what comes next
-> It is much cheaper than tracing : it is only one read of a buffer
-
-## Why the history is always clean
-
-The result of every path is stored separately from what is shown on the screen :
-- **for the picture** : the whole path , with HRC or with the tail ( NRC or RSP of the previous frame )
-- **for the cache** : only the light that the rays really traced , **before** HRC and the tail were added
-
-So HRC **never reads its own values back into itself** : a wrong value can not feed itself and stay in the cache , it is always replaced by new traced samples
-> In the basic **RSP** the cache is only written , from the radiance of the probes
-
-## Results
-
-- **Quality** : there is practically no difference in the picture
-- **FPS** : the difference with HRC is **2 - 3 FPS** at most in Path Tracing
-- **RSP** and **RSP PT** run at **50 - 80 FPS** ( without Frame Generation ) , compared to about **20 - 30 FPS** that the engine had before with the plain ReSTIR GI and the plain Path Tracing
+Added **HRC** - **Hashed Reservoir Caching** , it replaces SHaRC ( a cache in *World Space* , the key is *position + direction* )
+> HRC is removed now , **Lichen** replaced it
 
 ## MDL UPDATE
 
@@ -725,27 +699,6 @@ Now MDLAutoCluster will do it for you , new file .smox has information about *wh
 ## NOTE:
 MDLAutoCluster does not support Arrays in descriptors , for example Texture2D texturesp[3]
 Only as a data type Texture2DArray 
-
-
-## PATCH 12.12
-
-[PROBLEM] HRC had a problem with Reservoir temporal accumulation, cache had a problem with updating to be exact.
-Temporal Accumulation in HRC Reservoir is based on blending , its not WSR as an original ReSTIR , due to my prev projects , where WSR provided with nothing but noise
-So i decided to make it EMA instead , its a little bit blurry at some places , however it provides with least amount of noise and gives multibounce due to blending
-
-We otherwise make a EMA system with biased style , but getting blurry image and higher FPS. Or we are using WSR getting a lot of noice due to win or lose system with W being the main character and getting lower FPS to decrease amount of Noise produced
-Its a trade off that is hard to manage, however indirect image is always the GI ( SSGI , ReSTIR GI , RTXGI and etc.) therefore its hard to notice difference in most conditions
-
-> Talking about HRC , the real difference , HRC is not based on screen space. It is world space grid 50x50x30 by 1.0f cell size , therefore history count cannot be changed , it will always be MAX_M
-> Therefore alpha blending will always be 1.0f / float(MAX_M) , it will more time to update.
-> New solution is to change ReSTIR math again, add back a little bit of WSR : a condition to win the reservoir based on difference in colors
-
-## PROBLEM WITH NEW SOLUTION
-
-HRC had pretty clean image due to biased accumulation , however it took a while to change. Therefore new system provides with less time to update , but more noise as a trade off
-
-[NOTE] Even tho the HRC now might produce a noise , RSP PT has temporal accumulation and S&T accumulation on the screen too , therefore the output will still be pretty solid
-There is no really difference between producing noise in HRC or not , since its multibounce , it doesnt affect really the output based on my view
 
 
 ## PATCH 13.12 RSV
