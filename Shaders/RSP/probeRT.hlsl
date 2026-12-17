@@ -164,6 +164,27 @@ float skyVisibilityAt(const float3 P , const float3 N , inout uint seed)
     return escaped / float(sampleCount);
 }
 
+float skyVisibilityAt(const float3 P , const float3 N , inout uint seed , out float3 dir)
+{
+    dir = float3(0.0f , 1.0f , 0.0f);   // nothing escaped : a defined direction , not a garbage ( it is multiplied by skyVisibility = 0 , NaN * 0 is NaN )
+    const uint sampleCount = features.skyboxSampleCount;
+    // no rays : nothing says that the point is covered
+    if(sampleCount == 0u) return 1.0f;
+
+    float escaped = 0.0f;
+    [loop]
+    for(uint i = 0 ; i < sampleCount ; i++){
+        const float3 direction = sampleCone(float3(0.0f , 1.0f , 0.0f), 0.5f , seed );
+        const float shadow = calculateShadows(offsetRay(P , N , generalBuffer.playerPosition) , direction , 100.0f);
+        if(shadow == 1.0f) 
+        {
+            escaped += 1.0f;
+            dir = direction;
+        }
+    }
+    return escaped / float(sampleCount);
+}
+
 float3 sampleIBL(const float3 N)
 {
     return IBL.SampleLevel(txSampler , N , 0).xyz * sunBuffer.intensity;
@@ -185,7 +206,26 @@ float3 diffuseWithoutAlbedo(const GeneralObjectInfo info , const float3 L)
     return (1.0f - F) * (1.0f - info.metallic) / PI;
 }
 
-// the CLEAN direct light d_k of a vertex , the label of NRC : the light that reaches the point , WITHOUT the albedo of the point
+#include "../../include/moxSourceCluster/LichenGeometry.hlsl"
+
+// L and NdotL : the jittered sun ray of the caller
+void sunAndSkyAt(const float3 P , const float3 N , const float3 L , const float NdotL , inout uint seed ,
+                 out float skyVisibility , out float sunShadow , out float sunAffect)
+{
+    const float readChance = 1.0f - MOX_LICHEN_GEOMETRY_TRACE_CHANCE;
+
+    float3 skyDir;
+    skyVisibility = lichenSkyVisibility(P , N , seed , features.useLichen != 0 , readChance , skyDir);
+
+    sunShadow = 0.0f;
+    sunAffect = 0.0f;
+    if(sunBuffer.intensity <= 0.0f || NdotL <= 0.0f) return;   // no ray : nothing to save
+
+    float rawShadow;
+    sunShadow = lichenSunShadow(P , N , offsetRay(P , N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , seed , features.useLichen != 0 , readChance , rawShadow);
+    sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
+}
+
 float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
 {
     uint lightCount , lightIndices[lg::MAX_LIGHT_PER_CELL];
@@ -194,7 +234,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     float3 result = 0.0f;
     if(lightCount)
     {
-        // one lamp of the cell , chosen at random : the result is multiplied by the count
         const uint id = (uint)(rand(seed) * lightCount);
         lg::LightSource light = lightBuffer[lightIndices[id]];
         if(light.type == MOX_AREA_LIGHT_TYPE_DISK)
@@ -214,9 +253,7 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
             L = normalize(L);
 
             const float NdotL = saturate(dot(data.N , L));
-            // a disk shines only to the side it faces
             const float DdotL = saturate(dot(-L , light.direction));
-            // the ray is traced only if the light can reach the point at all ( the surface faces the lamp and the lamp faces the surface ) : otherwise the result is multiplied by 0 anyway
             const float shadow = (NdotL * DdotL > 0.0f) ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , d - 1e-3f) : 0.0f;
             const float window = calculateLightWindow(light , d);
 
@@ -224,7 +261,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
         }
         else
         {
-            // the centre of the lamp , not a random point of its sphere ( the indirect light : a big sphere reached through the walls )
             float3 realL = light.position - data.P;
             const float dist = length(realL);
             realL = normalize(realL);
@@ -237,21 +273,16 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
         }
     }
 
-    const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
+    
+
+    const float3 sunL = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
+    const float sunNdotL = saturate(dot(data.N , sunL));
+    float skyVisibility , sunShadow , sunAffect;
+    sunAndSkyAt(data.P , data.N , sunL , sunNdotL , seed , skyVisibility , sunShadow , sunAffect);
+
     [branch] if(sunBuffer.intensity > 0.0f)
     {
-        const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-        // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
-        const float sunNdotL = saturate(dot(data.N , L));
-        float sunShadow = 0.0f;
-        float sunAffect = 0.0f;
-        if(sunNdotL > 0.0f)
-        {
-            float rawShadow;
-            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
-            sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
-        }
-        result += diffuseWithoutAlbedo(data , L) * sunNdotL * sunBuffer.diffuse * sunShadow * sunAffect;
+        result += diffuseWithoutAlbedo(data , sunL) * sunNdotL * sunBuffer.diffuse * sunShadow * sunAffect;
     }
 
     if(skyVisibility > 0.0f)
@@ -264,7 +295,6 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
     return result;
 }
 
-// ---------------------------------------------------------------- the hit
 struct HitSurface
 {
     float3 position;
@@ -274,7 +304,6 @@ struct HitSurface
     float2 uv;
 };
 
-// the attributes of the triangle in the object space , interpolated by the barycentrics . the indices of a mesh are LOCAL ( vertex = firstVertex + index )
 HitSurface interpolateHit(const uint meshID , const uint primitive , const float2 barycentrics)
 {
     const MeshData mesh = meshBuffer[meshID];
@@ -297,7 +326,6 @@ HitSurface interpolateHit(const uint meshID , const uint primitive , const float
     return surface;
 }
 
-// the same as the one of the fragment shader , but SampleLevel : a ray has no derivatives
 float2 calculateParallaxAtHit(const float2 currentUV , const float3 V , const int depthID)
 {
     if(depthID == NON_VALID_SLOT) return currentUV;
@@ -309,7 +337,6 @@ float2 calculateParallaxAtHit(const float2 currentUV , const float3 V , const in
     return currentUV - float2(p.x , -p.y);
 }
 
-// the material of the committed hit : the same maps as the fragment shader of the G buffer reads . objectAO is the baked occlusion of the material ( 1 : there is no map ) : it darkens the direct light
 GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDirection , out float objectAO)
 {
     const InstanceData instance = instanceLayoutBuffer[rq.CommittedInstanceID()];
@@ -828,18 +855,14 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
         }
     }
 
-    const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
+    const float3 sunL = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
+    float skyVisibility , sunShadow , sunAffect;
+    sunAndSkyAt(data.P , data.N , sunL , saturate(dot(data.N , sunL)) , seed , skyVisibility , sunShadow , sunAffect);
+
     [branch] if(sunBuffer.intensity > 0.0f){
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
-        const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-        float sunShadow = 0.0f;
-        float sunAffect = 0.0f;
+        const float3 L = sunL;
         const float NdotL =  clamp(dot(data.N , L),  0.0f , 1.0f);
-        if(NdotL > 0.0f){
-            float rawShadow;
-            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
-            sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
-        }
         computeLight(data , L , sunDiffuse , sunSpecular);
         sunDiffuse /= saveAlbedo;
         result += (sunDiffuse) * NdotL * sunBuffer.diffuse  * sunShadow * sunAffect;
@@ -954,18 +977,14 @@ void computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x1P
         }
     }
 
-    const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
+    const float3 sunL = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
+    float skyVisibility , sunShadow , sunAffect;
+    sunAndSkyAt(data.P , data.N , sunL , saturate(dot(data.N , sunL)) , seed , skyVisibility , sunShadow , sunAffect);
+
     [branch] if(sunBuffer.intensity > 0.0f){
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
-        const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-        float sunShadow = 0.0f;
-        float sunAffect = 0.0f;
+        const float3 L = sunL;
         const float NdotL =  clamp(dot(data.N , L),  0.0f , 1.0f);
-        if(NdotL > 0.0f){
-            float rawShadow;
-            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
-            sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
-        }
         computeLight(data , L , sunDiffuse , sunSpecular);
         sunDiffuse /= saveAlbedo;
         load.accumulatedColor += (sunDiffuse) * NdotL * sunBuffer.diffuse  * sunShadow * sunAffect * load.throughput;

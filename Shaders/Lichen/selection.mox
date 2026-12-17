@@ -10,7 +10,7 @@ import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
     StorageBuffer freeBuffer<<ShaderRead>>
     StorageBuffer requestBuffer<<ShaderRead>>
     StorageBuffer hashBuffer<<ShaderBoth>>
-    StorageImage atlasImage<<ShaderWrite>>
+    StorageBuffer atlasBuffer<<ShaderWrite>>
 }
 
 [SceneBuffers]

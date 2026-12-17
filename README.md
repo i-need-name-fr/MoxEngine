@@ -845,3 +845,10 @@ There is a new function named : writeLichenForced to reset cache
 
 > it also lerps radiance of LRSP and indirectFullImage , since LRSP might contain LVA ask result , therefore we lerp it with denoised variant, to get more profit ( lerp is 0.5f )
 
+
+## PATCH 17.12
+
+Lichen now stores not only radiance of a position, but a near by geometry cache , for example shadows of sun or is the sky visible
+Atlas image ( where we get radiance ) now stores multiple data based on geometry ( i had to make a buffer instead of image , since it took 32 bytes , not 16 as it used to)
+
+> This works only for indirect , since Lichen is still a caching based on probes located on Hash table , therefore data we are reading is pretty rough  ( looks like low poly tbh )

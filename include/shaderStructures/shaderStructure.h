@@ -1714,6 +1714,7 @@ namespace Lichen
 #define MOX_LICHEN_PROBE_BUILD_SIZE 16u
 #define MOX_LICHEN_BILINEAR 1   // 1 : the 2x2 cells in the plane of the surface , 0 : only the cell of the point
 #define MOX_LICHEN_REFRESH_CHANCE 0.1f   // 1 of 5 : a texel with a trusted cache is traced anyway , so the light can change
+#define MOX_LICHEN_GEOMETRY_TRACE_CHANCE 0.2f   // 1 of 5 : sun / sky are traced and saved even with a trusted texel
 #define MOX_LICHEN_NEW_HISTORY 1u   // a pixel with a history not longer than this shows the cache , the reservoir is written as usual
 #define MOX_LICHEN_NEW_SAMPLES 8u   // directions of the cache that are averaged for such a pixel ( no rays )
 #define MOX_LICHEN_REQUEST_CHANCE 0.125f   // the chance of a RSP probe to ask for a Lichen probe
@@ -1772,6 +1773,74 @@ namespace Lichen
         }
     #endif
         uint32_t uv;
+    };
+
+    struct Reservoir
+    {
+        uint32_t radiance;
+        uint32_t M;
+        uint32_t skyVisible;
+        uint32_t skyDir;
+        uint32_t sunShadow;
+        uint32_t sunDirection;
+
+        uint32_t savedGeometry;
+        uint32_t face;   // of the sun / sky fields : 0 empty , 1..6 the side of the cell they were written from
+
+    #ifndef __cplusplus
+
+        bool savedSky()
+        {
+            const uint32_t check = 1 & savedGeometry;
+            return check == 1 ? true : false;
+        }
+
+        bool savedSun()
+        {
+            const uint32_t check = 1 & (savedGeometry >> 1);
+            return check == 1 ? true : false;
+        }
+
+        void setSkyStatus(bool saved)
+        {
+            savedGeometry = (savedGeometry & ~1u) | (saved ? 1u : 0u);
+        }
+
+        void setSunStatus(bool saved)
+        {
+            savedGeometry = (savedGeometry & ~2u) | (saved ? 2u : 0u);
+        }
+
+        float3 unpack(uint32_t uv)
+        {
+            const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+            return octahedralDecode(octUV);
+        }
+
+        uint32_t pack(float3 data)
+        {
+            const float2 octUV = saturate(octahedralEncode(data));
+            uint32_t uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+            return uv;
+        }
+
+        // RGB9E5 : the radiance has a magnitude , pack() keeps only a direction . dither 0..1 : stochastic rounding for the EMA
+        uint32_t packRadiance(float3 color , float dither)
+        {
+            const float3 c = clamp(color , 0.0f , 65408.0f);
+            const float m = max(c.x , max(c.y , c.z));
+            if(!(m > 0.0f)) return 0u;
+
+            const int e = max(-16 , int(floor(log2(m)))) + 16;
+            const uint3 v = min(uint3(c * exp2(float(24 - e)) + dither) , 511u);
+            return v.x | (v.y << 9) | (v.z << 18) | (uint(e) << 27);
+        }
+
+        float3 unpackRadiance(uint32_t data)
+        {
+            return float3(data & 511u , (data >> 9) & 511u , (data >> 18) & 511u) * exp2(float(data >> 27) - 24.0f);
+        }
+    #endif
     };
 }
 

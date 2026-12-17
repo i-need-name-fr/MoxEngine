@@ -29,13 +29,11 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     const uint slot = Lichen::freeBuffer[prev - 1];
 
-    const uint perRow = Lichen::generalBuffer[0].probeCount;
-    const int  build  = int(Lichen::generalBuffer[0].buildSize);
-    const int2 tile   = int2(slot % perRow , slot / perRow) * build;
+    const uint build  = uint(Lichen::generalBuffer[0].buildSize);
+    const uint texels = build * build;
 
-    [loop] for(int y = 0 ; y < build ; y++)
-    [loop] for(int x = 0 ; x < build ; x++)
-        Lichen::atlasImage[tile + int2(x , y)] = 0.0f;
+    [loop] for(uint i = 0u ; i < texels ; i++)
+        Lichen::atlasBuffer[slot * texels + i] = (Lichen::Reservoir)0;
 
     Lichen::Probe probe = Lichen::probeBuffer[slot];
     probe.position = shape.position;

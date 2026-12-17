@@ -47,7 +47,7 @@ namespace Source
         Buffer::pDeviceStaticBuffer hashBuffer{};
         Buffer::pDeviceStaticBuffer indirectBuffer{}; // VkDispatchIndirectCommand of the allocation
 
-        Image::pFrameTarget atlasImage{};
+        Buffer::pDeviceStaticBuffer atlasBuffer{};
 
         ~Lichen() noexcept
         {
@@ -58,7 +58,7 @@ namespace Source
 
         void Destroy() noexcept
         {
-            atlasImage = nullptr;
+            atlasBuffer = nullptr;
             probeBuffer = nullptr;
             requestBuffer = nullptr;
             generalBuffer = nullptr;
@@ -132,24 +132,16 @@ namespace Source
                 }
 
                 {
-                    Image::FrameTarget::CreateInfo info{};
-                    info.imageFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-                    info.imageType = VK_IMAGE_TYPE_2D;
-                    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-                    info.imageUsage =VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
-                    info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-                    
-                    info.clear.float32[0] = 0.0f;
-                    info.clear.float32[1] = 0.0f;
-                    info.clear.float32[2] = 0.0f;
-                    info.clear.float32[3] = 0.0f;
-                    
-                    info.layerCount = 1;
-                    info.mipMapCount = 1;
-                    info.context = context;
-                    info.extent = extent;
-                    
-                    atlasImage = std::make_shared<Image::FrameTarget>(info);
+                    // buildSize^2 reservoirs per probe
+                    const size_t size = static_cast<size_t>(extent.width) * extent.height;
+                    std::vector<::Lichen::Reservoir> reservoirs(size);
+
+                    Buffer::DeviceStaticBuffer::CreateInfo info{};
+                    info.context =context;
+                    info.size = sizeof(::Lichen::Reservoir) * size;
+                    info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+
+                    atlasBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info, reservoirs.data());
                 }
 
                 {
@@ -203,7 +195,7 @@ namespace Source
             }
 
             {
-                const auto result = _implAddSource(atlasImage.get() , "atlasImage");
+                const auto result = _implAddSource(atlasBuffer.get() , "atlasBuffer");
                 MOX_CHECK_RESULT(result)
             }
 

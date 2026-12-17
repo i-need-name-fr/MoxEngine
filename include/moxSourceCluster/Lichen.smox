@@ -4,7 +4,7 @@ export Lichen
     StorageBuffer requestBuffer
     StorageBuffer freeBuffer
     StorageBuffer generalBuffer
-    StorageImage atlasImage
+    StorageBuffer atlasBuffer
     StorageBuffer hashBuffer
     StorageBuffer indirectBuffer
 }

@@ -84,5 +84,5 @@ import<<10>> "include/moxSourceCluster/Lichen.smox"
 {
     StorageBuffer generalBuffer<<ShaderRead>>
     StorageBuffer hashBuffer<<ShaderRead>>
-    StorageImage atlasImage<<ShaderRead>>
+    StorageBuffer atlasBuffer<<ShaderRead>>
 }
