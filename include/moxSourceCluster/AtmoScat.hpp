@@ -30,12 +30,16 @@ namespace Source
 
         static constexpr uint32_t iblResolution = 32;
 
+        static constexpr uint32_t starSkyboxResolution = 1024;
+        inline static const std::string starSkyboxPath = "../textures/skybox_stars.png";
+
         Image::pFrameTarget transmissionLUT{nullptr};
         Image::pFrameTarget multiscatterLUT{nullptr};
         Image::pFrameTarget skyViewLUT{nullptr};
 
         Image::pSkybox skybox{nullptr};
         Image::pSkybox IBL{nullptr};
+        Image::pSkybox StarSkybox{nullptr};
 
         Buffer::pDeviceReadableBuffer skyBuffer{nullptr};
 
@@ -80,6 +84,7 @@ namespace Source
             skyViewLUT = nullptr;
             skybox = nullptr;
             IBL = nullptr;
+            StarSkybox = nullptr;
             skyBuffer = nullptr;
             clampSampler = nullptr;
         }
@@ -116,6 +121,19 @@ namespace Source
             return std::make_shared<Image::Skybox>(info);
         }
 
+        MOX_NO_DISCARD Image::pSkybox _implLoadCube(const std::string& path , const uint32_t resolution) const
+        {
+            Image::Skybox::CreateInfo info{};
+            info.context = context;
+            info.isTexture = true;
+            info.path = path;
+            info.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+            info.extent = {resolution , resolution};
+            info.resolution = resolution;
+
+            return std::make_shared<Image::Skybox>(info);
+        }
+
         MOX_NO_DISCARD ErrorDataOutput<void> _implInit() noexcept
         {
             try
@@ -141,6 +159,7 @@ namespace Source
 
                 skybox = _implCreateCube(skyboxResolution);
                 IBL = _implCreateCube(iblResolution);
+                StarSkybox = _implLoadCube(starSkyboxPath , starSkyboxResolution);
 
                 // the lookups of the LUTs and of the cube : linear , clamp to edge
                 {
@@ -217,6 +236,12 @@ namespace Source
                     MOX_CHECK_RESULT(result)
                 }
 
+                {
+                    const auto result = _implAddSource(StarSkybox.get() , "StarSkybox");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                _implUseView("StarSkybox" , StarSkybox->view);
                 _implUseView("RWSkybox" , skybox->storageView);
                 _implUseView("skybox" , skybox->view);
                 _implUseView("RWIBL" , IBL->storageView);

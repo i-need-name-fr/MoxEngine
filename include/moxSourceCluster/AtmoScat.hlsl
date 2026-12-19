@@ -19,6 +19,7 @@
 [[vk::binding(  9   ,   MOX_ATMO_SCAT_INCLUDED  )]] Texture2D txSkyViewLUT;
 [[vk::binding(  10   ,   MOX_ATMO_SCAT_INCLUDED  )]] SamplerState acSamp;
 [[vk::binding(  11   ,   MOX_ATMO_SCAT_INCLUDED  )]] ConstantBuffer<SkyViewData> skyBuffer;
+[[vk::binding(  12   ,   MOX_ATMO_SCAT_INCLUDED  )]] TextureCube StarSkybox;
 
 
 #endif

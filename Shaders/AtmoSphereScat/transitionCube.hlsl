@@ -23,6 +23,13 @@ float3 GetCubemapDirection(uint face, float2 uv)
     return normalize(dir);
 }
 
+// DTid : xy is the pixel of a face , z is the face
+float3 GetSkyboxDirection(uint3 DTid)
+{
+    const float2 uv = (float2(DTid.xy) + 0.5) / float(FACE_SIZE);
+    return GetCubemapDirection(DTid.z, uv);
+}
+
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void main(uint3 DTid : SV_DispatchThreadID)
@@ -31,8 +38,7 @@ void main(uint3 DTid : SV_DispatchThreadID)
     if (DTid.x >= FACE_SIZE || DTid.y >= FACE_SIZE || face >= 6)
         return;
 
-    float2 uv = (float2(DTid.xy) + 0.5) / float(FACE_SIZE);
-    float3 dir = GetCubemapDirection(face, uv);
+    const float3 dir = GetSkyboxDirection(DTid);
     const float sunAzimuth = atan2(skyBuffer.sunSinAzimuth , skyBuffer.sunCosAzimuth);
     float realAzimuth = atan2(dir.z, dir.x) - sunAzimuth;
     float elevation = asin(clamp(dir.y , -1.0 , 1.0));
@@ -45,5 +51,8 @@ void main(uint3 DTid : SV_DispatchThreadID)
     float v = l * 0.5 + 0.5;
 
     const float4 sky = txSkyViewLUT.SampleLevel(acSamp, float2(u, v), 0);
-    RWSkybox[uint3(DTid.xy, face)] = float4(sky.rgb * lerp(float3(1.0 , 1.0 , 1.0) , GROUND_COLOR , groundBlend) , sky.a);
+    const float4 result = float4(sky.rgb * lerp(float3(1.0 , 1.0 , 1.0) , GROUND_COLOR , groundBlend) , sky.a);
+    const float night = smoothstep(0.05f , -0.15f , skyBuffer.sunCosZenith);
+    const float3 stars = StarSkybox.SampleLevel(acSamp , dir , 0).rgb * (1.0f - groundBlend);
+    RWSkybox[uint3(DTid.xy, face)] = float4(result.rgb + stars * night , result.a);
 }

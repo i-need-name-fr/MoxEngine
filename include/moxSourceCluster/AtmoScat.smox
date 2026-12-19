@@ -12,4 +12,5 @@ export AtmoScat
     Texture txSkyViewLUT
     Sampler acSamp
     UniformBuffer skyBuffer
+    Texture StarSkybox
 }
