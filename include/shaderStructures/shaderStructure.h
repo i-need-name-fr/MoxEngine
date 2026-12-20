@@ -70,6 +70,8 @@ static const float PI = 3.14159265f;
 
 #define MOX_INDIRECT_DIVISOR_RESOLUTION 2ul
 #define MOX_INDIRECT_JDU_DIVISOR_RESOLUTION 4ul
+// cloudImage : 1 - the full resolution , 2 - the half
+#define MOX_CLOUD_DIVISOR_RESOLUTION 1ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
 #define MOX_MUD_TRAINING_REQUIRED 0
 

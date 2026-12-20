@@ -101,4 +101,8 @@
 
 [[vk::image_format("rgba16f")]]
 [[vk::binding( 44   ,   MOX_SCENE_IMAGES_INCLUDED   )]] RWTexture2D<float4> indirectFullImage;
+
+// the clouds : RGB - the light , A - the transmittance ( 1 : the sky is seen as it is ) . color = sky * a + rgb
+[[vk::image_format("rgba16f")]]
+[[vk::binding( 45   ,   MOX_SCENE_IMAGES_INCLUDED   )]] RWTexture2D<float4> cloudImage;
 #endif

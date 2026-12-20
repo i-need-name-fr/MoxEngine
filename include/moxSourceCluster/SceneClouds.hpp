@@ -39,8 +39,6 @@ namespace Source
         Image::pTexture3D detailedNoiseImage{};
         pSampler sampler{};
 
-        // BaseNoiseTexture
-        // detailedNoiseTexture
 
         ~SceneClouds() noexcept
         {
@@ -56,6 +54,7 @@ namespace Source
             cloudShadowImage = nullptr;
             baseNoiseImage = nullptr;
             detailedNoiseImage = nullptr;
+            sampler = nullptr;
         }
 
         ErrorDataOutput<void> _implInit()
@@ -117,7 +116,7 @@ namespace Source
                 }
 
                 {
-                    const auto result = getParameter("BaseNoiseTexture");
+                    const auto result = getParameter("baseNoiseTexture");
                     MOX_CHECK_RESULT(result)
 
                     const auto& data = result.value();
@@ -153,11 +152,8 @@ namespace Source
                 {
                     Sampler::CreateInfo info{};
                     info.context = context;
-                    info.textureSampler = false;
-                    info.requiredTypicalSampler = true;
-                    info.requiredComparingSampler = false;
-                    info.borderColorIsWhite = false;
-                    info.requiredRepeats = true;
+                    // linear , repeat , mips : the noise is seamless
+                    info.textureSampler = true;
 
                     sampler = std::make_shared<Sampler>(info);
                 }

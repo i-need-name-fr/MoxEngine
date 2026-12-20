@@ -49,4 +49,5 @@ export SceneImages
     StorageImage DLSSImage
     StorageImage rawSignalImage
     StorageImage indirectFullImage
+    StorageImage cloudImage
 }

@@ -108,6 +108,8 @@ namespace Source
         static constexpr uint32_t multiScatterRoughnessSize = 512;
         Image::pFrameTarget MultiScatterRoughness{nullptr};
         Image::pFrameTarget indirectFullImage;
+        // the clouds : RGB - the light , A - the transmittance
+        Image::pFrameTarget cloudImage;
 
         MOX_NO_DISCARD VkImageMemoryBarrier2 requestHiZBarrier(const VkPipelineStageFlags2 stage , const VkAccessFlags2 access , const uint32_t mipCount , const uint32_t mipIndex) noexcept
         {
@@ -123,7 +125,7 @@ namespace Source
             const uint32_t id = static_cast<uint32_t>(context->sc->frameIndex % 2);
             const bool firstClear = !historyCleared;
 
-            const std::array<Image::FrameTarget* , 28> images = {
+            const std::array<Image::FrameTarget* , 29> images = {
                 // the current half of the ping pong images
                 positionImage[id].get() , normalImage[id].get() , depthImage[id].get() , diffuseImage[id].get() , diffuseDistance[id].get() ,
                 specularImage[id].get() , specularDistance[id].get() , indirectImage[id].get() , indirectDistance[id].get() ,
@@ -132,7 +134,7 @@ namespace Source
                 albedoImage.get() , roughnessImage.get() , metallicImage.get() ,indirectFullImage.get() , objectAOImage.get() , fAmbientImage.get() ,
                 finalImage.get() , motionVector.get() , viewImage.get() , guiImage.get() , guiCleanImage.get() ,
                 // the temporary and the history images
-                tmpDiffuseImage.get() , tmpSpecularImage.get() , 
+                tmpDiffuseImage.get() , tmpSpecularImage.get() , cloudImage.get() ,
                 // the HISTORY images keep the frame counts of the temporal accumulation from frame to frame : they are cleared ONCE ( the first call ) . cleared every frame they were always 0 ,
                 // the counter never grew and the noise was never accumulated
                 firstClear ? diffuseHistoryImage.get() : nullptr , firstClear ? specularHistoryImage.get() : nullptr ,
@@ -204,6 +206,7 @@ namespace Source
             DLSSImage = nullptr;
             MultiScatterRoughness = nullptr;
             indirectFullImage = nullptr;
+            cloudImage = nullptr;
             for(const auto& id : { 0 ,1})
             {
                 positionImage[id] = nullptr;
@@ -268,6 +271,12 @@ namespace Source
                 HDRImage[1] = std::make_shared<Image::FrameTarget>(info);
 
                 indirectFullImage = std::make_shared<Image::FrameTarget>(info);
+
+                // no light and the transmittance 1 : where nothing is written there are no clouds
+                info.clear.float32[3] = 1.0f;
+                info.extent = cloudExtent(context->getResolutionExtent());
+                cloudImage = std::make_shared<Image::FrameTarget>(info);
+                info.clear.float32[3] = 0.0f;
 
                 info.extent = context->sc->extent; // the real extent 
                 DLSSImage = std::make_shared<Image::FrameTarget>(info);
@@ -530,6 +539,11 @@ namespace Source
 
                 {
                     const auto result = _implAddSource(indirectFullImage.get() , "indirectFullImage");
+                    if(!result.has_value()) return result;
+                }
+
+                {
+                    const auto result = _implAddSource(cloudImage.get() , "cloudImage");
                     if(!result.has_value()) return result;
                 }
 

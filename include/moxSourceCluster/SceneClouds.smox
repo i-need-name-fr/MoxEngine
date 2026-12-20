@@ -8,4 +8,5 @@ export SceneClouds
     Texture baseNoiseImage
     Texture detailedNoiseImage
     Sampler cloudSampler
+    StorageImage cloudShadowImage
 }
