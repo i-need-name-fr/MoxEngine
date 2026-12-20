@@ -149,60 +149,45 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 </p>
 
 # RENDER RESULTS
-> The frames of **PATH TRACING + NRC** and **RAY TRACING without NRC** are the **Sponza** scene with the fog , the sun and the auto exposure . Both modes use the same denoiser ( **NKPD** ) and DLSS . The scene of the last section is **San Miguel**
-> Both modes run at about **16 - 20 FPS** , all the frames are rendered with the **full indirect extent** ( not the half resolution )
+> The frames of **PATH TRACING : RSP PT + Lichen** are the **Sponza** scene . The scene of the last section is **San Miguel**
 
-## PATH TRACING + NRC
-> *ReSTIR PT* with the **Neural Radiance Cache** at the end of the path
+## PATH TRACING : RSP PT + Lichen
+> **RSP PT** with the **Lichen** surfel cache
 
 ### Day
 <p>
-  <img src="docs/images/pt_day_1.webp" width="49%">
-  <img src="docs/images/pt_day_2.webp" width="49%">
+  <img src="docs/images/rsp_pt_day_1.webp" width="49%">
+  <img src="docs/images/rsp_pt_day_2.webp" width="49%">
 </p>
 
 <p>
-  <img src="docs/images/pt_day_3.webp" width="49%">
-  <img src="docs/images/pt_day_4.webp" width="49%">
+  <img src="docs/images/rsp_pt_day_3.webp" width="49%">
+  <img src="docs/images/rsp_pt_day_4.webp" width="49%">
 </p>
 
-### Light rays
+### Fog
 <p>
-  <img src="docs/images/pt_light_rays.webp" width="80%">
+  <img src="docs/images/rsp_pt_fog_1.webp" width="49%">
+  <img src="docs/images/rsp_pt_fog_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/rsp_pt_fog_3.webp" width="80%">
 </p>
 
 ### Night
 <p>
-  <img src="docs/images/pt_night_1.webp" width="49%">
-  <img src="docs/images/pt_night_2.webp" width="49%">
+  <img src="docs/images/rsp_pt_night_1.webp" width="49%">
+  <img src="docs/images/rsp_pt_night_2.webp" width="49%">
 </p>
 
 <p>
-  <img src="docs/images/pt_night_3.webp" width="49%">
-</p>
-
-## RAY TRACING without NRC
-> *ReSTIR GI* with the ray traced lighting , the path is not continued by the cache
-
-### Day
-<p>
-  <img src="docs/images/rt_day_1.webp" width="49%">
-  <img src="docs/images/rt_day_2.webp" width="49%">
+  <img src="docs/images/rsp_pt_night_3.webp" width="49%">
+  <img src="docs/images/rsp_pt_night_4.webp" width="49%">
 </p>
 
 <p>
-  <img src="docs/images/rt_day_3.webp" width="49%">
-  <img src="docs/images/rt_day_4.webp" width="49%">
-</p>
-
-### Night
-<p>
-  <img src="docs/images/rt_night_1.webp" width="49%">
-  <img src="docs/images/rt_night_2.webp" width="49%">
-</p>
-
-<p>
-  <img src="docs/images/rt_night_3.webp" width="49%">
+  <img src="docs/images/rsp_pt_night_5.webp" width="49%">
 </p>
 
 ## SAN MIGUEL

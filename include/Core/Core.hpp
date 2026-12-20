@@ -36,18 +36,14 @@ namespace mox
             Source::pSceneBuffers buffers{};
             Source::pVolSource vol{};
             Source::pSceneImages images{};
-            Source::pSceneReSTIR restir{};
             Source::pLightHub lights{};
             Source::pTextureHub textures{};
             Source::pAtmoScat atmo{};
             Source::pLichen lichen{};
-            Source::AI::pNeuralRadianceCache nrc{};
-            Source::AI::pNKPD nkpd;
             Source::AI::pJDU jdu{};
             std::shared_ptr<Source::AI::MUD> mud{};
             Source::pBloomSource bloom{};
             Source::pRSP rsp{};
-            std::shared_ptr<Source::CascadeShadow> csm{};
         } sources;
 
 
@@ -204,10 +200,8 @@ namespace mox
             gpuTimers.reset();   // the query pool : the device is alive still , the GPU is idle
 #endif
             recordFunction = {};
-            sources.nkpd = nullptr;
             sources.jdu = nullptr;
             sources.mud = nullptr;
-            sources.nrc = nullptr;
             step("the sky manager");
             skyManager = nullptr;
             step("the entity forge ( the models and the heap )");
@@ -219,13 +213,11 @@ namespace mox
             sources.lights = nullptr;
             sources.atmo = nullptr;
             sources.textures = nullptr;
-            sources.restir = nullptr;
             sources.images = nullptr;
             sources.buffers = nullptr;
             sources.bloom = nullptr;
 
             sources.rsp = nullptr;
-            sources.csm = nullptr;
 
             step("the context ( the swapchain , the queues , Streamline , the device )");
             context = nullptr;
@@ -282,11 +274,11 @@ namespace mox
                     // the graph creates the clusters and binds them , here they are kept since Core and EntityForge use them directly
                     {
                         const ErrorDataOutput<void> results[] = {
-                            graph.createSource(sources.buffers) , graph.createSource(sources.images) , graph.createSource(sources.restir) ,
+                            graph.createSource(sources.buffers) , graph.createSource(sources.images) ,
                             graph.createSource(sources.textures) , graph.createSource(sources.lights) , graph.createSource(sources.vol) ,
-                            graph.createSource(sources.lichen) , graph.createSource(sources.nrc) , graph.createSource(sources.nkpd) ,
+                            graph.createSource(sources.lichen) ,
                             graph.createSource(sources.jdu) , graph.createSource(sources.mud) , graph.createSource(sources.rsp) ,
-                            graph.createSource(sources.csm) , graph.createSource(sources.bloom)
+                            graph.createSource(sources.bloom)
                         };
 
                         for(const auto& result : results)
@@ -458,7 +450,7 @@ namespace mox
         
         MOX_NO_DISCARD ErrorDataOutput<void> initPasses() noexcept
         {
-            if(!context || !sources.buffers || !sources.images || !sources.restir || !sources.lights || !sources.textures || !sources.atmo || !sources.vol  || !sources.lichen)
+            if(!context || !sources.buffers || !sources.images || !sources.lights || !sources.textures || !sources.atmo || !sources.vol  || !sources.lichen)
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create the passes , since the sources are not created ( initSources )");
             }
@@ -1118,7 +1110,7 @@ namespace mox
             // features
             featureSettings = GeneralFeatures{};
             featureSettings.AO = SSAO_REQUIRED;
-            featureSettings.AO_iteration = 16;
+            featureSettings.AO_iteration = 4;
             featureSettings.AOradius = 0.6f;
             featureSettings.AO_intens = 1.0f;
             featureSettings.shadowThickness = 1.0f;
@@ -1129,19 +1121,19 @@ namespace mox
             featureSettings.volumentricFog = 0;
             featureSettings.IndirectShare = 0.5f;
             featureSettings.maxDepth = 50.0f;
-            featureSettings.ReSTIRGI = true;
+            featureSettings.ReSTIRGI = false;
             featureSettings.ReSTIRGI_temporal = true;
             featureSettings.lightShadowFade = 0.5f;
-            featureSettings.skyboxSampleCount = 4u;
+            featureSettings.skyboxSampleCount = 2u;
             featureSettings.sunShadowFade = 200.0f;
             featureSettings.NRC = false;
-            featureSettings.ReSTIRSSS = true;
+            featureSettings.ReSTIRSSS = false;
             featureSettings.sssScale = 1.0f;
             featureSettings.NKPD = false;
             featureSettings.NKPDTrain = false;
             featureSettings.MUD = true;
             featureSettings.bloomRequired = 1u;
-            featureSettings.RSP = false;
+            featureSettings.RSP = true;
             featureSettings.RSPPT = false;
             featureSettings.CSM = false;
             featureSettings.RSV = false;
