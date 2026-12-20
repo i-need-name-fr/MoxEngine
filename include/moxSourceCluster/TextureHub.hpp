@@ -4,6 +4,7 @@
 #include "../Vulkan/DescriptorBuffer2/DescriptorBuffer2.hpp"
 #include "../Vulkan/DescriptorLayout/DescriptorLayout.hpp"
 #include "SourceCluster.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 namespace mox{
 namespace Source{
     // one is buffer
@@ -266,6 +267,7 @@ namespace Source{
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(TextureHub)
     MOX_DECLARE_PTR_STRUCTURE(TextureHub)
 }
 }

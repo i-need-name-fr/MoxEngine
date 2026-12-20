@@ -5,6 +5,7 @@
 #include "MDLAutoCluster.hpp"
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 #include "IndirectExtent.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -210,6 +211,7 @@ namespace Source
         }  
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(RSP)
     MOX_DECLARE_PTR_STRUCTURE(RSP)
 }
 }

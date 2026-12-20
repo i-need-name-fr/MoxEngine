@@ -2,6 +2,7 @@
 
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 #include "MDLAutoCluster.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 namespace mox{
 
     // the corner of the grid with the smallest x y z ( world space ) : the player snapped down to a whole cell , minus half of the cube
@@ -492,6 +493,7 @@ namespace Source
         Player* user;
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(LightHub)
     MOX_DECLARE_PTR_STRUCTURE(LightHub)
 }
 }

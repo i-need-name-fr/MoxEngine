@@ -2,6 +2,7 @@
 
 #include "../NeuralBuffer/NeuralBuffer.hpp"
 #include "../../moxSourceCluster/MDLAutoCluster.hpp"
+#include "../../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -373,6 +374,7 @@ namespace AI
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(NeuralRadianceCache)
     MOX_DECLARE_PTR_STRUCTURE(NeuralRadianceCache)
 }
 }

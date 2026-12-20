@@ -6,6 +6,7 @@
 #include "../Vulkan/Image/Images.hpp"
 #include "MDLAutoCluster.hpp"
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -354,6 +355,7 @@ namespace Source
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(BloomSource)
     MOX_DECLARE_PTR_STRUCTURE(BloomSource)
 }
 }

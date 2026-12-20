@@ -3,6 +3,7 @@
 #include "MDLAutoCluster.hpp"
 #include "IndirectExtent.hpp"
 #include "../Vulkan/Image/Images.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -133,5 +134,6 @@ namespace Source
             return {};
         }
     };
+    MOX_REGISTRATE_SOURCE_CLUSTER(CascadeShadow)
 }
 }

@@ -44,6 +44,8 @@ namespace mox
     {
     public:
         
+        using InitializeFunction = std::function<std::shared_ptr<SourceCluster>(moxContext2*)>;
+
         // no copy and no move : the cluster keeps raw pointers to the resources of its heirs , a moved cluster would point into the dead object
         SetTypicalOperators(SourceCluster)
         SourceCluster(SourceCluster&& input) = delete;

@@ -3,6 +3,7 @@
 #include "../NeuralBuffer/NeuralBuffer.hpp"
 #include "../../moxSourceCluster/MDLAutoCluster.hpp"
 #include "../../moxSourceCluster/IndirectExtent.hpp"
+#include "../../SourceRegister/SourceRegister.hpp"
 namespace mox
 {
 namespace Source
@@ -396,6 +397,7 @@ namespace AI
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(NKPD)
     MOX_DECLARE_PTR_STRUCTURE(NKPD)
 }
 }

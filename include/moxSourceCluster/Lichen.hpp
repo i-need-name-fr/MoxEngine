@@ -4,6 +4,7 @@
 #include "../shaderStructures/shaderStructure.h"
 #include "MDLAutoCluster.hpp"
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 
 namespace mox
@@ -21,14 +22,14 @@ namespace Source
 
         inline static const std::string Name = "Lichen";
 
-        explicit Lichen(moxContext2* context , ErrorDataOutput<void> &error) : MDL::MDLAutoCluster(context , Name)
+        explicit Lichen(moxContext2* context) : MDL::MDLAutoCluster(context , Name)
         {
             const auto result = _implInit();
             if(!result.has_value())
             {
+                engineLogger(result);
                 Destroy();
-                error = result;
-                return;
+                THROW_MESSAGE;
             }
         }
 
@@ -212,6 +213,7 @@ namespace Source
 
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(Lichen)
     MOX_DECLARE_PTR_STRUCTURE(Lichen)
 }
 }

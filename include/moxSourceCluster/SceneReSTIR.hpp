@@ -3,6 +3,7 @@
 #include "../shaderStructures/shaderStructure.h"
 #include "MDLAutoCluster.hpp"
 #include "IndirectExtent.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -150,6 +151,7 @@ namespace Source
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(SceneReSTIR)
     MOX_DECLARE_PTR_STRUCTURE(SceneReSTIR)
 }
 }

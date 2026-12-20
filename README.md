@@ -820,3 +820,31 @@ RenderGraph now creates SourceClusters automatically if it has name of the type
 You may ask why do we need Parameters ? Some of the Clusters require special Shaders ( LightHub requires update shader for example) , RenderGraph
 doesnt know anything about CreateInfo of each SourceCluster it has, but we need to translate somehow other data to the smox file in order it to work , but we also dont want 
 it to be hardcoded in the code, since it creates mess. Thats how Parameter was born , it transports values to SourceCluster
+
+> The name of a parameter is written without "" , the value can be int , float or "string"
+
+Because of this , SourceClusters dont need CreateInfo anymore , all of them are created from the context only ( Lichen takes its sizes from the macros ,
+since shaders use the same ones )
+
+## SOURCE REGISTER
+
+In order for RenderGraph to create a cluster by its name , it has to know how to create it . I didnt want to write an if else for each one ,
+so now there is **SourceRegister** , a map of name -> function that creates the cluster
+
+All you need is one line after the class
+
+```cpp
+MOX_REGISTRATE_SOURCE_CLUSTER(BloomSource)
+```
+
+
+and when the header is included , the cluster adds itself into the register before main . The requirement is a static **Name** and a constructor from context
+
+> AtmoScat and VertexHeap are not registered , they have their own unique behaviour , so they are still binded from outside
+
+## RESULT
+
+Core got much smaller , no more filling CreateInfo and binding each cluster by hand , and in order to add a new cluster there is no need to touch RenderGraph
+or Core at all if only passes use it
+
+[ADD] VS extension for MDL now understands **Parameter** ( version 0.3.0 )

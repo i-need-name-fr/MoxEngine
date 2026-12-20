@@ -3,6 +3,7 @@
 #include "../NeuralBuffer/NeuralBuffer.hpp"
 #include "../../moxSourceCluster/MDLAutoCluster.hpp"
 #include "../../moxSourceCluster/IndirectExtent.hpp"
+#include "../../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -414,6 +415,7 @@ namespace AI
 
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(JDU)
     MOX_DECLARE_PTR_STRUCTURE(JDU)
 }
 }

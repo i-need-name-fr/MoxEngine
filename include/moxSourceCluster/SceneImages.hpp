@@ -4,6 +4,7 @@
 #include "IndirectExtent.hpp"
 #include "../Vulkan/Image/Images.hpp"
 #include "../utils/MultiScatterRoughness/MSR.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -776,6 +777,7 @@ namespace Source
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(SceneImages)
     MOX_DECLARE_PTR_STRUCTURE(SceneImages)
 }
 }

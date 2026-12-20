@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MDLAutoCluster.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -77,6 +78,7 @@ namespace Source
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(HRC)
     MOX_DECLARE_PTR_STRUCTURE(HRC)
 }
 }

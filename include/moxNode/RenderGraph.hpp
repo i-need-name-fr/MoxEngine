@@ -2,6 +2,7 @@
 
 #include "NodePass.hpp"
 #include "GpuTimers.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 #include "../moxSourceCluster/SceneBuffers.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
 #include "../moxSourceCluster/SceneReSTIR.hpp"
@@ -154,29 +155,8 @@ namespace mox
 
             try
             {
-                std::shared_ptr<SourceCluster> cluster{};
-
-                if(name == Source::SceneBuffers::Name) cluster = std::make_shared<Source::SceneBuffers>(context);
-                else if(name == Source::SceneImages::Name) cluster = std::make_shared<Source::SceneImages>(context);
-                else if(name == Source::SceneReSTIR::Name) cluster = std::make_shared<Source::SceneReSTIR>(context);
-                else if(name == Source::TextureHub::Name) cluster = std::make_shared<Source::TextureHub>(context);
-                else if(name == Source::LightHub::Name) cluster = std::make_shared<Source::LightHub>(context);
-                else if(name == Source::VolSource::Name) cluster = std::make_shared<Source::VolSource>(context);
-                else if(name == Source::BloomSource::Name) cluster = std::make_shared<Source::BloomSource>(context);
-                else if(name == Source::CascadeShadow::Name) cluster = std::make_shared<Source::CascadeShadow>(context);
-                else if(name == Source::RSP::Name) cluster = std::make_shared<Source::RSP>(context);
-                else if(name == Source::HRC::Name) cluster = std::make_shared<Source::HRC>(context);
-                else if(name == Source::AI::NeuralRadianceCache::Name) cluster = std::make_shared<Source::AI::NeuralRadianceCache>(context);
-                else if(name == Source::AI::NKPD::Name) cluster = std::make_shared<Source::AI::NKPD>(context);
-                else if(name == Source::AI::JDU::Name) cluster = std::make_shared<Source::AI::JDU>(context);
-                else if(name == Source::AI::MUD::Name) cluster = std::make_shared<Source::AI::MUD>(context);
-                else if(name == Source::Lichen::Name)
-                {
-                    ErrorDataOutput<void> error{};
-                    cluster = std::make_shared<Source::Lichen>(context , error);
-                    MOX_CHECK_RESULT(error)
-                }
-                else
+                std::shared_ptr<SourceCluster> cluster = utils::SourceRegister::createSource(context , name);
+                if(!cluster)
                 {
                     MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to create cluster , since there is no cluster with such name , named -> {}" , name));
                 }

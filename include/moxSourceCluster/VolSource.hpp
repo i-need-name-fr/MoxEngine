@@ -2,6 +2,7 @@
 
 #include "../shaderStructures/shaderStructure.h"
 #include "MDLAutoCluster.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -166,6 +167,7 @@ namespace Source
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(VolSource)
     MOX_DECLARE_PTR_STRUCTURE(VolSource)
 }
 }

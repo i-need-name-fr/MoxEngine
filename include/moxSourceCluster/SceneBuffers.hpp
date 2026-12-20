@@ -3,6 +3,7 @@
 #include <random>
 #include "../shaderStructures/shaderStructure.h"
 #include "MDLAutoCluster.hpp"
+#include "../SourceRegister/SourceRegister.hpp"
 
 namespace mox
 {
@@ -20,7 +21,7 @@ namespace Source
 
     */
 
-    class SceneBuffers final : public mox::MDL::MDLAutoCluster
+    class SceneBuffers : public mox::MDL::MDLAutoCluster
     {
     public:
 
@@ -183,6 +184,7 @@ namespace Source
         }
     };
 
+    MOX_REGISTRATE_SOURCE_CLUSTER(SceneBuffers)
     MOX_DECLARE_PTR_STRUCTURE(SceneBuffers)
 }
 }
