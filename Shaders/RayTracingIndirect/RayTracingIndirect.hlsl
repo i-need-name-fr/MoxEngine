@@ -246,7 +246,7 @@ float3 computeDirectAt(const GeneralObjectInfo data , inout uint seed)
         if(sunNdotL > 0.0f)
         {
             float rawShadow;
-            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+            sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , features.sunShadowFade , rawShadow);
             sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
         }
         result += diffuseWithoutAlbedo(data , L) * sunNdotL * sunBuffer.diffuse * sunShadow * sunAffect;
@@ -794,7 +794,7 @@ namespace ReSTIRGI{
             const float NdotL =  clamp(dot(data.N , L),  0.0f , 1.0f);
             if(NdotL > 0.0f){
                 float rawShadow;
-                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , features.sunShadowFade , rawShadow);
                 sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
             }
             computeLight(data , L , sunDiffuse , sunSpecular);

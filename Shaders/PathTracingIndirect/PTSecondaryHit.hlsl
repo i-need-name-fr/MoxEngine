@@ -661,7 +661,7 @@ void processSecondaryBounce(inout RayPayLoadSecondary load , in float2 barycentr
         // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
         if(NdotL > 0.0f){
             float rawShadow;
-            shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , L , 1000.0f , 200.0f , rawShadow);
+            shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , L , 1000.0f , features.sunShadowFade , rawShadow);
             sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
         }
         float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;

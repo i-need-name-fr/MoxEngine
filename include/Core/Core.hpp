@@ -336,60 +336,60 @@ namespace mox
 
         #if MOX_JDU_DEBUG
         #else
-        {
-            Model3::CreateInfo info{};
-            info.color = glm::vec3(0.0f);
-            info.modelPath = "../models/IntelSponza/Main/NewSponza_Main_glTF_003.gltf";
-            info.metallic = 0.0f;
-            info.roughness = 1.0f;
-            info.skipBlend = true;
-            info.randomSSS = true;
-            utils::ForgeBluePrint print{};
-            print.mInfo = info;
-            print.name = "sponza";
-            print.type = utils::moxBluePrintModel3;
-            print.eInfo = {};
-            eForge->addBluePrint(print);
-        }
+        // {
+        //     Model3::CreateInfo info{};
+        //     info.color = glm::vec3(0.0f);
+        //     info.modelPath = "../models/IntelSponza/Main/NewSponza_Main_glTF_003.gltf";
+        //     info.metallic = 0.0f;
+        //     info.roughness = 1.0f;
+        //     info.skipBlend = true;
+        //     info.randomSSS = true;
+        //     utils::ForgeBluePrint print{};
+        //     print.mInfo = info;
+        //     print.name = "sponza";
+        //     print.type = utils::moxBluePrintModel3;
+        //     print.eInfo = {};
+        //     eForge->addBluePrint(print);
+        // }
         #endif
-            // {
-            //     Model3::CreateInfo info{};
-            //     info.color = glm::vec3(0.0f);
-            //     info.modelPath = "../models/SanMiguel/san_miguel_low_poly.gltf";
-            //     info.metallic = 0.0f;
-            //     info.roughness = 1.0f;
-            //     info.skipBlend = true;
-            //     info.randomSSS = true;
-            //     // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
-            //     // info.skipNodes = {"exterior"};
-            //     // models[0]->setMatrix(intelSponzaMatrix() , 0);
-            //     utils::ForgeBluePrint print{};
-            //     print.mInfo = info;
-            //     print.name = "SanMiguel";
-            //     print.type = utils::moxBluePrintModel3;
-            //     print.eInfo = {};
-            //     eForge->addBluePrint(print);
-            // }
-
-
-            bool first = true;
-            for(const char* path : {"../models/IntelSponza/Curtains/NewSponza_Curtains_glTF.gltf" , "../models/IntelSponza/Ivy/NewSponza_IvyGrowth_glTF.gltf"}){
+            {
                 Model3::CreateInfo info{};
                 info.color = glm::vec3(0.0f);
-                info.modelPath = path;
+                info.modelPath = "../models/SanMiguel/san_miguel_low_poly.gltf";
                 info.metallic = 0.0f;
                 info.roughness = 1.0f;
+                info.skipBlend = true;
                 info.randomSSS = true;
-                // models[2]->setMatrix(intelSponzaMatrix() , 0);
+                // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
+                // info.skipNodes = {"exterior"};
+                // models[0]->setMatrix(intelSponzaMatrix() , 0);
                 utils::ForgeBluePrint print{};
                 print.mInfo = info;
-                print.name = first ? "curtains" : "ivyGrowth";
+                print.name = "SanMiguel";
                 print.type = utils::moxBluePrintModel3;
                 print.eInfo = {};
                 eForge->addBluePrint(print);
-                // the second model gets the name of the second : without this both were "curtains" and the forge refused the second one
-                first = false;
             }
+
+
+            // bool first = true;
+            // for(const char* path : {"../models/IntelSponza/Curtains/NewSponza_Curtains_glTF.gltf" , "../models/IntelSponza/Ivy/NewSponza_IvyGrowth_glTF.gltf"}){
+            //     Model3::CreateInfo info{};
+            //     info.color = glm::vec3(0.0f);
+            //     info.modelPath = path;
+            //     info.metallic = 0.0f;
+            //     info.roughness = 1.0f;
+            //     info.randomSSS = true;
+            //     // models[2]->setMatrix(intelSponzaMatrix() , 0);
+            //     utils::ForgeBluePrint print{};
+            //     print.mInfo = info;
+            //     print.name = first ? "curtains" : "ivyGrowth";
+            //     print.type = utils::moxBluePrintModel3;
+            //     print.eInfo = {};
+            //     eForge->addBluePrint(print);
+            //     // the second model gets the name of the second : without this both were "curtains" and the forge refused the second one
+            //     first = false;
+            // }
 
             const auto result = eForge->execute();
             MOX_CHECK_RESULT(result)
@@ -399,12 +399,12 @@ namespace mox
             model = glm::scale(model , glm::vec3(3.0f));
             #if MOX_JDU_DEBUG
             #else
-            eForge->setMatrixM("sponza" , intelSponzaMatrix() , 0);
+            // eForge->setMatrixM("sponza" , intelSponzaMatrix() , 0);
             #endif
-            // eForge->setMatrixM("SanMiguel" , model , 0);
+            eForge->setMatrixM("SanMiguel" , model , 0);
 
-            eForge->setMatrixM("curtains" , intelSponzaMatrix() , 0);
-            eForge->setMatrixM("ivyGrowth" , intelSponzaMatrix() , 0);
+            // eForge->setMatrixM("curtains" , intelSponzaMatrix() , 0);
+            // eForge->setMatrixM("ivyGrowth" , intelSponzaMatrix() , 0);
 
             return {};
         }
@@ -1125,7 +1125,7 @@ namespace mox
             featureSettings.ReSTIRGI_temporal = true;
             featureSettings.lightShadowFade = 0.5f;
             featureSettings.skyboxSampleCount = 2u;
-            featureSettings.sunShadowFade = 200.0f;
+            featureSettings.sunShadowFade = 0.0f;
             featureSettings.NRC = false;
             featureSettings.ReSTIRSSS = false;
             featureSettings.sssScale = 1.0f;

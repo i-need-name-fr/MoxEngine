@@ -199,8 +199,7 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 </p>
 
 <p>
-  <img src="docs/images/san_miguel_3.webp" width="49%">
-  <img src="docs/images/san_miguel_4.webp" width="49%">
+  <img src="docs/images/san_miguel_3.webp" width="80%">
 </p>
 
 > San Miguel 2.0 : modelled by and © Guillermo M. Leal Llaguno ( [evvisual.com](http://www.evvisual.com/) ) , the 2017 version improved by Morgan McGuire , Guedis Cardenas , Michael Mara ( Williams College ) and Nicholas Hull ( NVIDIA ) . Free for research and educational use with attribution . Taken from [Morgan McGuire's Computer Graphics Archive](https://casual-effects.com/data)

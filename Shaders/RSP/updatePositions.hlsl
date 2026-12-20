@@ -46,11 +46,20 @@ void main(uint3 id : SV_DispatchThreadID)
 
     RSP::probeBuffer[probeID] = probe;
 
-    if(!valid || !features.useLichen) return;
-    if(length(generalBuffer.playerPosition - probe.position) >= MOX_LICHEN_MIN_DISTANCE) return;
+    if(!features.useLichen) return;
 
     uint seed = initSeed(id.xy , generalBuffer.frameIndex);
     if(rand(seed) >= MOX_LICHEN_REQUEST_CHANCE) return;
+
+    // a random pixel of the tile : from the centre only , a still camera asked for the same cells every frame
+    const float2 offset = float2(rand(seed) , rand(seed));
+    const uint2 requestIndirect = min(uint2((float2(id.xy) + offset) * cellsPerProbe) , uint2(indirectWidth - 1u , indirectHeight - 1u));
+    const float2 jitter = float2(rand(seed) , rand(seed));
+    const uint2 requestPixel = indirectToDirectPixel(requestIndirect , jitter);
+
+    if(pixelCheck[requestPixel] != COLOR_PIXEL) return;
+    const float3 position = positionImage[requestPixel].xyz;
+    if(length(generalBuffer.playerPosition - position) >= MOX_LICHEN_MIN_DISTANCE) return;
 
     const uint capacity = Lichen::generalBuffer[0].probeCount * Lichen::generalBuffer[0].probeCount;
     uint slot;
@@ -58,8 +67,8 @@ void main(uint3 id : SV_DispatchThreadID)
     if(slot >= capacity) return;
 
     Lichen::Shape shape;
-    shape.position = probe.position;
-    shape.storeDir(probe.normal);
+    shape.position = position;
+    shape.storeDir(normalImage[requestPixel].xyz);
     Lichen::requestBuffer[slot] = shape;
     InterlockedMax(Lichen::indirectBuffer[0] , slot / 64u + 1u);
 }
