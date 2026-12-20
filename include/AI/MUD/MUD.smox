@@ -51,4 +51,6 @@ export MUD
     StorageImage MUDIndirectResult<<PREV>>
     StorageImage MUDMoments<<CURRENT>>
     StorageImage MUDMoments<<PREV>>
+    StorageImage MUDAccumDiffuse
+    StorageImage MUDAccumIndirect
 }

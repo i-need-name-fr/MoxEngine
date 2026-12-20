@@ -1342,13 +1342,15 @@ namespace AI
             float data3;
             float data4;
 
+        #if MOX_MUD_TRAINING_REQUIRED
             float data5;
             float data6;
             float data7;
             float data8;
+        #endif
 
 #ifndef __cplusplus
-            // the use of the 32 bytes : data1 .. data4 = z of the 8 neurons ( 8 halves , 2 in a word ) , data5 .. data8 = dz of the same neurons ( 8 halves ) .
+            // the use of the 32 bytes ( inference : only the first 16 ) : data1 .. data4 = z of the 8 neurons ( 8 halves , 2 in a word ) , data5 .. data8 = dz of the same neurons ( 8 halves ) .
             // the forward pass writes the whole struct ( dz = 0 ) , the backward pass writes only its own half : read the struct , store , write it back ( the pixel is owned by the thread ) .
             // the values have to be in the range of half : the callers cut them ( z : clampFinite , dz : the scale of the loss )
             static float packHalves(const float a , const float b){return asfloat(f32tof16(a) | (f32tof16(b) << 16));}
@@ -1367,6 +1369,7 @@ namespace AI
                 p = unpackHalves(data4);        z[6] = p.x;  z[7] = p.y;
             }
 
+        #if MOX_MUD_TRAINING_REQUIRED
             void storeDZ(const float dz[8])
             {
                 data5 = packHalves(dz[0] , dz[1]);   data6 = packHalves(dz[2] , dz[3]);  data7 = packHalves(dz[4] , dz[5]);  data8 = packHalves(dz[6] , dz[7]);
@@ -1379,6 +1382,10 @@ namespace AI
                 p = unpackHalves(data7);         dz[4] = p.x;  dz[5] = p.y;
                 p = unpackHalves(data8);         dz[6] = p.x;  dz[7] = p.y;
             }
+        #else
+            void storeDZ(const float dz[8]){}
+            void getDZ(out float dz[8]){dz = (float[8])0;}
+        #endif
 #endif
         };
 

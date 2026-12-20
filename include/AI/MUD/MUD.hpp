@@ -57,6 +57,9 @@ namespace AI
         std::array<Image::pFrameTarget , 2> indirectResult{};
         // the moments of the luminance ( ping pong ) : ( mean , mean of the square ) of the raw diffuse and of the raw indirect , the noise feature of the net . the same accumulation as the history
         std::array<Image::pFrameTarget , 2> momentsResult{};
+        // the accumulated signals of THIS frame : the first layer makes them once for every pixel , the last one reads up to 16 of them ( it made every one again before )
+        Image::pFrameTarget accumDiffuse{};
+        Image::pFrameTarget accumIndirect{};
 
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::MUD::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
@@ -178,6 +181,8 @@ namespace AI
             indirectResult[1] = nullptr;
             momentsResult[0] = nullptr;
             momentsResult[1] = nullptr;
+            accumDiffuse = nullptr;
+            accumIndirect = nullptr;
 
             SourceCluster::processDelete();
         }
@@ -277,7 +282,7 @@ namespace AI
                         offset += extent.width * extent.height;
                     }
 
-                    // offset is now the count of the pixels of all the slots : one Weights per pixel ( 8 halfs = z of the 8 neurons , 8 halfs = dz )
+                    // offset is now the count of the pixels of all the slots : one Weights per pixel ( 8 halfs = z of the 8 neurons , the training : + 8 halfs = dz )
                     {
                         Buffer::DeviceReadableBuffer::CreateInfo info{};
                         info.context = context;
@@ -319,6 +324,8 @@ namespace AI
                     indirectResult[1] = std::make_shared<Image::FrameTarget>(info);
                     momentsResult[0] = std::make_shared<Image::FrameTarget>(info);
                     momentsResult[1] = std::make_shared<Image::FrameTarget>(info);
+                    accumDiffuse = std::make_shared<Image::FrameTarget>(info);
+                    accumIndirect = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {
@@ -378,6 +385,16 @@ namespace AI
 
                 {
                     const auto result = _implAddSource(momentsResult , "MUDMoments");   // MUDMoments_0 , MUDMoments_1
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(accumDiffuse.get() , "MUDAccumDiffuse");
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
+                    const auto result = _implAddSource(accumIndirect.get() , "MUDAccumIndirect");
                     MOX_CHECK_RESULT(result)
                 }
 

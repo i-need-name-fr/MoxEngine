@@ -832,3 +832,9 @@ Core got much smaller , no more filling CreateInfo and binding each cluster by h
 or Core at all if only passes use it
 
 [ADD] VS extension for MDL now understands **Parameter** ( version 0.3.0 )
+
+
+## MUD
+
+Fixed MUD pulling 7ms to work , problem was with reading all the same data for literally nothing , fixed with groupshared memory
+Now MUD works at 60-90 FPS , better than JDU 
