@@ -146,6 +146,7 @@ namespace Image
             VkExtent2D extent{};
             uint32_t mips{1};
             uint32_t layers{1};
+            uint32_t depth{1};
         };
 
         ImageInfo base{};
@@ -274,7 +275,7 @@ namespace Image
             info.format = input.format;
             info.tiling = VK_IMAGE_TILING_OPTIMAL;
             info.imageType = input.imageType;
-            info.extent = {input.extent.width , input.extent.height , 1};
+            info.extent = {input.extent.width , input.extent.height , input.depth};
             info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             info.samples = VK_SAMPLE_COUNT_1_BIT;
             info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;

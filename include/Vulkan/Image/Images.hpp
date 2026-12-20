@@ -6,3 +6,4 @@
 #include "Skybox.hpp"
 #include "FrameTarget.hpp"
 #include "MultiView.hpp"
+#include "Texture3D.hpp"

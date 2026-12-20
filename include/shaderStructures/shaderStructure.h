@@ -987,6 +987,7 @@ struct GeneralFeatures{
     uint32_t viewLichen;
     uint32_t resetLichen;
     uint32_t MUD;
+    uint32_t cloudsRequired;
 #else
 
     uint AO;
@@ -1046,6 +1047,7 @@ struct GeneralFeatures{
     uint32_t viewLichen;
     uint32_t resetLichen;
     uint32_t MUD;
+    uint32_t cloudsRequired;
 #endif
 };
 
@@ -1843,6 +1845,37 @@ namespace Lichen
     #endif
     };
 }
+
+// the distances are in meters
+struct CloudInfo
+{
+    float cloudMinHeight;
+    float cloudMaxHeight;
+    float coverage;
+    float density;          // extinction per meter
+
+    float shapeScale;       // the size of one repeat of the texture
+    float detailScale;
+    float weatherScale;
+    float detailStrength;
+
+#ifdef __cplusplus
+    glm::vec2 windDirection;    // XZ
+#else
+    float2 windDirection;
+#endif
+    float windSpeed;
+    float anisotropy;       // g of the phase function
+
+    unsigned int viewSteps;
+    unsigned int lightSteps;
+    float maxDistance;
+    float padding;
+};
+
+#ifdef __cplusplus
+    static_assert(sizeof(CloudInfo) == 64);
+#endif
 
 #ifndef __cplusplus
 
