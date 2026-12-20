@@ -436,10 +436,11 @@ struct VSM_params{
 #define MOX_RSV_WEIGHT_MIN 0.25f    // the direction weight is never 0
 #define MOX_RSV_DEPTH_SCALE 4.0f    // the relative difference of D that already counts as a "different" history
 
-#define MOX_RESTIR_SPATIAL 2u
-#define MOX_RESTIR_SPATIAL_NO_HISTORY 6u    // the pixel has no history : more neighbours ( see processSpatial )
+#define MOX_RESTIR_SPATIAL 3u
+#define MOX_RESTIR_SPATIAL_NO_HISTORY 5u    // the pixel has no history : more neighbours ( see processSpatial )
 #define MOX_RESTIR_NO_HISTORY_RADIUS 1.5f   // ... and the radius is bigger in this many times
 #define MOX_RESTIR_SPATIAL_M_CAP 4u
+#define MOX_RSP_GROUP_NEIGHBOURS 4u          // RT indirect : the new samples of this frame from the group 8 x 8 ( groupshared ) , 0 : off
 
 #ifndef MOX_RESTIR_DISTANCE_RADIUS
     #define MOX_RESTIR_DISTANCE_RADIUS 0

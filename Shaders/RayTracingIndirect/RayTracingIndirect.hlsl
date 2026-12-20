@@ -390,8 +390,6 @@ GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDir
     return info;
 }
 
-// two pixels in this shader : indirectPixel is a pixel of indirectImage / the reservoirs ( any resolution , see MOX_INDIRECT_DIVISOR_RESOLUTION ) ,
-// directPixel is a pixel of the G buffer ( the full resolution ) . they are never mixed : the sizes are always taken from GetDimensions ( IndirectPixels.hlsl )
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
 #define MOX_JDU_INCLUDED 8
 #include "../../include/AI/JDU/JDU.hlsl"
@@ -1135,6 +1133,38 @@ namespace RSP
         return luminance(fcos * a.radiance.xyz);
     }
 
+
+    // the NEW samples of the 64 pixels of the group : nobody has written them to a buffer yet , only the group can share them .
+    // no border here : a pixel of another group would have to ask its probes again ( the whole askRSP )
+    struct SharedSurface
+    {
+        float3 position;
+        float3 normal;
+    };
+    groupshared ReservoirRSP sharedReservoirs[64];   // M = 0 : the sky or outside of the image
+    groupshared SharedSurface sharedSurfaces[64];
+
+    void reuseGroup(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , const uint index)
+    {
+        [loop] for(uint i = 0 ; i < MOX_RSP_GROUP_NEIGHBOURS ; i++)
+        {
+            uint pick = min(uint(rand(seed) * 63.0f) , 62u);
+            if(pick >= index) pick++;
+
+            const ReservoirRSP neighbour = sharedReservoirs[pick];
+            if(neighbour.M == 0u || any(!isfinite(neighbour.radiance.xyz))) continue;
+
+            GeneralObjectInfo surface = main;
+            surface.P = sharedSurfaces[pick].position;
+            surface.N = sharedSurfaces[pick].normal;
+            if(!ReSTIRGI::checkDisocclusion(main , surface , float4(surface.P , 1.0f))) continue;
+
+            const float w = targetFunctionDirection(neighbour , main);
+            if(w <= 0.0f) continue;   // the direction is below the horizon of this pixel
+            a.update2(neighbour , w , 1.0f , rand(seed));
+        }
+    }
+
     void spatialDirection(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , uint2 prevPixel , const bool noHistory)
     {
         const uint2 iSize = indirectSize();
@@ -1227,10 +1257,10 @@ namespace RSP
         return r;
     }
 
-    ReservoirRSP sampleRSPGI(GeneralObjectInfo info , inout uint seed , const uint2 indirectPixel , out float distance , out bool noHistory)
+    // before the barrier : the new sample of the pixel
+    ReservoirRSP newSample(GeneralObjectInfo info , inout uint seed , out float distance)
     {
         distance = 0.0f;
-        noHistory = false;
         float pdf;
         float3 L;
         sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , info.N ,  L , pdf);
@@ -1244,6 +1274,13 @@ namespace RSP
         res.M = 1u;
         res.W = luminance(result * fcos) / max(pdf , 1e-3f);
         res.weightSum = targetFunctionDirection(res , info);
+        return res;
+    }
+
+    ReservoirRSP sampleRSPGI(GeneralObjectInfo info , inout uint seed , const uint2 indirectPixel , const uint index , ReservoirRSP res , out bool noHistory)
+    {
+        noHistory = false;
+        reuseGroup(seed , res , info , index);
 
         bool spatialDone = false;
         uint2 spatialCenter = indirectPixel;
@@ -1281,11 +1318,11 @@ namespace RSP
 
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
-void main(uint3 id : SV_DispatchThreadID)
+void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
 {
     uint width , height;
     indirectImage.GetDimensions(width , height);
-    if(any(id.xy >= uint2(width , height))) return;
+    const bool inside = all(id.xy < uint2(width , height));
 
     uint seed = initSeed(id.xy , generalBuffer.frameIndex);
     initNoise(id.xy , generalBuffer.frameIndex);
@@ -1298,11 +1335,25 @@ void main(uint3 id : SV_DispatchThreadID)
     ReservoirGI gi = (ReservoirGI)0;
     ReservoirRSP rsp = (ReservoirRSP)0;
 
-    if(pixelCheck[directPixel] == COLOR_PIXEL)
+    // phase 1 : every thread of the group comes to the barrier , the sky and the pixels outside of the image too , they bring an empty reservoir
+    const bool surface = inside && pixelCheck[directPixel] == COLOR_PIXEL;
+    [branch] if(surface)
     {
         dHit = 0.0f;
         info = infoFromGBuffer(directPixel);
+        [branch] if(features.RSP && !features.ReSTIRGI && !features.NRCFull) rsp = RSP::newSample(info , seed , dHit);
+    }
+    RSP::sharedReservoirs[index] = rsp;
+    RSP::sharedSurfaces[index].position = info.P;
+    RSP::sharedSurfaces[index].normal = info.N;
 
+    GroupMemoryBarrierWithGroupSync();
+
+    // phase 2 : now everyone can leave and read the samples of the others
+    if(!inside) return;
+
+    if(surface)
+    {
         [branch] if(features.ReSTIRGI)
         {
             gi = ReSTIRGI::ReSTIR_GI_generation(seed , info , id.xy);
@@ -1321,7 +1372,7 @@ void main(uint3 id : SV_DispatchThreadID)
         else [branch] if(features.RSP)
         {
             bool noHistory;
-            rsp = RSP::sampleRSPGI(info , seed , id.xy , dHit , noHistory);
+            rsp = RSP::sampleRSPGI(info , seed , id.xy , index , rsp , noHistory);
             [branch] if(rsp.radiance.a == 1.0f)
             {
                 const float3 L = rsp.getDirection();
