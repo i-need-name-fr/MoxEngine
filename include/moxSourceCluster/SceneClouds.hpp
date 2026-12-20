@@ -37,6 +37,7 @@ namespace Source
         Image::pFrameTarget cloudShadowImage{};
         Image::pTexture3D baseNoiseImage{};
         Image::pTexture3D detailedNoiseImage{};
+        pSampler sampler{};
 
         // BaseNoiseTexture
         // detailedNoiseTexture
@@ -148,10 +149,57 @@ namespace Source
 
                     detailedNoiseImage = std::make_shared<Image::Texture3D>(info);
                 }
+
+                {
+                    Sampler::CreateInfo info{};
+                    info.context = context;
+                    info.textureSampler = false;
+                    info.requiredTypicalSampler = true;
+                    info.requiredComparingSampler = false;
+                    info.borderColorIsWhite = false;
+                    info.requiredRepeats = true;
+
+                    sampler = std::make_shared<Sampler>(info);
+                }
             }
             catch(std::exception &e)
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , "failed to create SceneClouds");
+            }
+
+            {
+                const auto result = _implAddSource(generalBuffer.get() , "generalBuffer");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(weatherImage.get() , "weatherImage");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(baseNoiseImage.get() , "baseNoiseImage");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(detailedNoiseImage.get() , "detailedNoiseImage");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(cloudShadowImage.get() , "cloudShadowImage");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(sampler.get() , "cloudSampler");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = CreateDescriptorBuffer_Layouts();
+                MOX_CHECK_RESULT(result)
             }
 
             return {};

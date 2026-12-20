@@ -40,6 +40,8 @@ namespace mox{
             bool borderColorIsWhite = false;
             bool requiredComparingSampler = false;
 
+            bool requiredRepeats = false;
+
             VkCompareOp SamplerCompareOp;
         };
 
@@ -131,6 +133,13 @@ namespace mox{
                 info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
                 info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
                 info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+            }
+
+            if(context.requiredRepeats)
+            {
+                info.addressModeU = VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+                info.addressModeV = VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+                info.addressModeW = VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
             }
 
             if(context.borderColorIsWhite){

@@ -681,11 +681,35 @@
       }
     },
     {
-      "name": "fields",
+      "name": "variables and fields",
       "scope": [
+        "variable",
         "variable.other.property",
         "variable.other.member",
-        "variable.other.object.property"
+        "variable.other.object",
+        "variable.other.object.property",
+        "variable.other.constant",
+        "variable.parameter",
+        "meta.definition.variable.name",
+        "entity.name.variable"
+      ],
+      "settings": {
+        "foreground": "#EDEDED"
+      }
+    },
+    {
+      "name": "this",
+      "scope": [
+        "variable.language"
+      ],
+      "settings": {
+        "foreground": "#569CD6"
+      }
+    },
+    {
+      "name": "the values of enums",
+      "scope": [
+        "variable.other.enummember"
       ],
       "settings": {
         "foreground": "#8FD694"
@@ -735,14 +759,14 @@
     "customLiteral": "#DCDCAA",
     "numberLiteral": "#b5cea8",
     "namespace": "#F26D78",
-    "property": "#8FD694",
+    "property": "#EDEDED",
     "macro": "#FF9E64",
     "class": "#4EC9B0",
     "struct": "#4EC9B0",
     "type": "#4EC9B0",
     "interface": "#4EC9B0",
     "enum": "#B8D7A3",
-    "enumMember": "#4FC1FF",
+    "enumMember": "#8FD694",
     "typeParameter": {
       "foreground": "#4EC9B0",
       "italic": true
@@ -753,9 +777,9 @@
     },
     "function": "#DCDCAA",
     "method": "#DCDCAA",
-    "variable": "#9CDCFE",
+    "variable": "#EDEDED",
     "parameter": {
-      "foreground": "#9CDCFE",
+      "foreground": "#EDEDED",
       "italic": true
     },
     "comment": "#6B6B6B"

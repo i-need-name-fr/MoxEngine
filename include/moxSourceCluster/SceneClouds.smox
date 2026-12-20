@@ -7,4 +7,5 @@ export SceneClouds
     StorageImage weatherImage
     Texture baseNoiseImage
     Texture detailedNoiseImage
+    Sampler cloudSampler
 }

@@ -9,11 +9,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # ---- the colours to play with
 RED = "#F26D78"         # namespaces
-GREEN = "#8FD694"       # the fields of the structures
+WHITE = "#EDEDED"       # variables , parameters and the fields of the structures : a function next to them is yellow
+GREEN = "#8FD694"       # the values of enums
 ORANGE = "#FF9E64"      # macros
 TEAL = "#4EC9B0"        # classes , the same as Dark+
 ENUM = "#B8D7A3"        # enums
-COMMENT = "#5C7F4C"     # a little darker than Dark+ , the green of the fields is not lost among the comments
+COMMENT = "#5C7F4C"     # a little darker than Dark+ , the green of the enums is not lost among the comments
 
 EDITOR = "#0A0A0A"
 SIDE = "#0E0E0E"        # the side bar , the tabs , the panel
@@ -44,7 +45,9 @@ rule = lambda name, scope, fg, **k: {"name": name, "scope": scope, "settings": {
 tokens = vs["tokenColors"] + plus["tokenColors"] + [
     rule("comments", ["comment", "punctuation.definition.comment"], COMMENT),
     rule("namespaces", ["entity.name.namespace", "entity.name.scope-resolution", "entity.name.type.namespace", "entity.name.type.module"], RED),
-    rule("fields", ["variable.other.property", "variable.other.member", "variable.other.object.property"], GREEN),
+    rule("variables and fields", ["variable", "variable.other.property", "variable.other.member", "variable.other.object", "variable.other.object.property", "variable.other.constant", "variable.parameter", "meta.definition.variable.name", "entity.name.variable"], WHITE),
+    rule("this", ["variable.language"], "#569CD6"),
+    rule("the values of enums", ["variable.other.enummember"], GREEN),
     rule("macros", ["entity.name.function.preprocessor", "entity.name.function.macro"], ORANGE),
     rule("HLSL : the semantics", ["support.constant.semantic.hlsl"], "#D7BA7D"),
     rule("MDL : the sets", ["entity.name.type.set.mdl"], RED),
@@ -54,14 +57,14 @@ tokens = vs["tokenColors"] + plus["tokenColors"] + [
 # clangd ( C++ ) and Mox HLSL say what every name is : these win over the rules above
 semantic = {**vs["semanticTokenColors"], **plus["semanticTokenColors"],
     "namespace": RED,
-    "property": GREEN,
+    "property": WHITE,
     "macro": ORANGE,
     "class": TEAL, "struct": TEAL, "type": TEAL, "interface": TEAL,
     "enum": ENUM,
-    "enumMember": "#4FC1FF",
+    "enumMember": GREEN,
     "typeParameter": {"foreground": TEAL, "italic": True}, "concept": {"foreground": TEAL, "italic": True},
     "function": "#DCDCAA", "method": "#DCDCAA",
-    "variable": "#9CDCFE", "parameter": {"foreground": "#9CDCFE", "italic": True},
+    "variable": WHITE, "parameter": {"foreground": WHITE, "italic": True},
     "comment": "#6B6B6B",       # clangd : the code that #if has cut out
 }
 
