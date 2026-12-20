@@ -142,7 +142,7 @@ void main(inout HitRayPayLoad load , in BuiltInTriangleIntersectionAttributes at
     load.worldPos = hitPoint;
     load.normal = normal;
     load.albedo = albedo;
-    load.roughness = roughness;
+    load.roughness = saturate(roughness * features.roughnessScale);
     load.metallic = metallic;
     // the LUT_index of the caller is already in the payload
     load.sameLUT = (instance.LUT_index == load.LUT_index);

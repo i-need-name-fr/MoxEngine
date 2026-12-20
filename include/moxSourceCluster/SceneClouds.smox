@@ -1,0 +1,10 @@
+[Parameter( baseNoiseTexture , "../textures/clouds/cloudShape.png" )]
+[Parameter( detailedNoiseTexture , "../textures/clouds/cloudDetail.png" )]
+
+export SceneClouds
+{
+    UniformBuffer generalBuffer
+    StorageImage weatherImage
+    Texture baseNoiseImage
+    Texture detailedNoiseImage
+}

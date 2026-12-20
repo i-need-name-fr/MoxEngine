@@ -21,6 +21,15 @@
 #include "../utils/SkyManager/SkyManager.hpp"
 #include "../moxNode/RenderGraph.hpp"
 
+// the scene : exactly ONE of them is 1 . the lamps come with their scene ( San Miguel has none )
+#define MVE_SPONZA_MODEL 0
+#define MVE_SPONZA_INTEL_MODEL 1
+#define MVE_SAN_MIGUEL_MODEL 0
+
+#if (MVE_SPONZA_MODEL + MVE_SPONZA_INTEL_MODEL + MVE_SAN_MIGUEL_MODEL) != 1
+    #error "exactly one of MVE_SPONZA_MODEL , MVE_SPONZA_INTEL_MODEL , MVE_SAN_MIGUEL_MODEL has to be 1"
+#endif
+
 namespace mox
 {
     class mCore final
@@ -334,77 +343,48 @@ namespace mox
         {
 
 
-        #if MOX_JDU_DEBUG
-        #else
-        // {
-        //     Model3::CreateInfo info{};
-        //     info.color = glm::vec3(0.0f);
-        //     info.modelPath = "../models/IntelSponza/Main/NewSponza_Main_glTF_003.gltf";
-        //     info.metallic = 0.0f;
-        //     info.roughness = 1.0f;
-        //     info.skipBlend = true;
-        //     info.randomSSS = true;
-        //     utils::ForgeBluePrint print{};
-        //     print.mInfo = info;
-        //     print.name = "sponza";
-        //     print.type = utils::moxBluePrintModel3;
-        //     print.eInfo = {};
-        //     eForge->addBluePrint(print);
-        // }
-        #endif
+            const auto addModel = [this](const char* name , const char* path , const bool skipBlend) -> void
             {
                 Model3::CreateInfo info{};
                 info.color = glm::vec3(0.0f);
-                info.modelPath = "../models/SanMiguel/san_miguel_low_poly.gltf";
+                info.modelPath = path;
                 info.metallic = 0.0f;
                 info.roughness = 1.0f;
-                info.skipBlend = true;
+                info.skipBlend = skipBlend;
                 info.randomSSS = true;
-                // "exterior" is NOT skipped any more : the half covered tiles were the culling camera ( fixedPosition was inverted ) , not this node . without it the outer side of the building is open ( black floor from below , loose boxes of the windows )
-                // info.skipNodes = {"exterior"};
-                // models[0]->setMatrix(intelSponzaMatrix() , 0);
                 utils::ForgeBluePrint print{};
                 print.mInfo = info;
-                print.name = "SanMiguel";
+                print.name = name;
                 print.type = utils::moxBluePrintModel3;
                 print.eInfo = {};
                 eForge->addBluePrint(print);
-            }
+            };
 
-
-            // bool first = true;
-            // for(const char* path : {"../models/IntelSponza/Curtains/NewSponza_Curtains_glTF.gltf" , "../models/IntelSponza/Ivy/NewSponza_IvyGrowth_glTF.gltf"}){
-            //     Model3::CreateInfo info{};
-            //     info.color = glm::vec3(0.0f);
-            //     info.modelPath = path;
-            //     info.metallic = 0.0f;
-            //     info.roughness = 1.0f;
-            //     info.randomSSS = true;
-            //     // models[2]->setMatrix(intelSponzaMatrix() , 0);
-            //     utils::ForgeBluePrint print{};
-            //     print.mInfo = info;
-            //     print.name = first ? "curtains" : "ivyGrowth";
-            //     print.type = utils::moxBluePrintModel3;
-            //     print.eInfo = {};
-            //     eForge->addBluePrint(print);
-            //     // the second model gets the name of the second : without this both were "curtains" and the forge refused the second one
-            //     first = false;
-            // }
+        #if MVE_SPONZA_MODEL
+            addModel("sponza" , "../models/Sponza/Sponza.gltf" , false);
+        #elif MVE_SPONZA_INTEL_MODEL
+            // one scene of three files : the add-ons are exported in the same space as the main one
+            addModel("sponza" , "../models/IntelSponza/Main/NewSponza_Main_glTF_003.gltf" , true);
+            addModel("curtains" , "../models/IntelSponza/Curtains/NewSponza_Curtains_glTF.gltf" , false);
+            addModel("ivyGrowth" , "../models/IntelSponza/Ivy/NewSponza_IvyGrowth_glTF.gltf" , false);
+        #else
+            addModel("SanMiguel" , "../models/SanMiguel/san_miguel_low_poly.gltf" , true);
+        #endif
 
             const auto result = eForge->execute();
             MOX_CHECK_RESULT(result)
 
-            glm::mat4 model(1.0f);
-            model = glm::translate(model , glm::vec3(100.0f ,10.0f, 0.0f));
-            model = glm::scale(model , glm::vec3(3.0f));
-            #if MOX_JDU_DEBUG
-            #else
-            // eForge->setMatrixM("sponza" , intelSponzaMatrix() , 0);
-            #endif
+        #if MVE_SPONZA_MODEL
+            const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f) , glm::vec3(0.0f , 10.0f , 0.0f)) , glm::vec3(2.0f));
+            eForge->setMatrixM("sponza" , model , 0);
+        #elif MVE_SPONZA_INTEL_MODEL
+            eForge->setMatrixM("sponza" , intelSponzaMatrix() , 0);
+            eForge->setMatrixM("curtains" , intelSponzaMatrix() , 0);
+            eForge->setMatrixM("ivyGrowth" , intelSponzaMatrix() , 0);
+        #else
+            const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f) , glm::vec3(100.0f , 10.0f , 0.0f)) , glm::vec3(3.0f));
             eForge->setMatrixM("SanMiguel" , model , 0);
-
-            // eForge->setMatrixM("curtains" , intelSponzaMatrix() , 0);
-            // eForge->setMatrixM("ivyGrowth" , intelSponzaMatrix() , 0);
+        #endif
 
             return {};
         }
@@ -424,7 +404,7 @@ namespace mox
                     return std::uniform_real_distribution<float>(std::min(low , high) , std::max(low , high))(rng);
                 };
 
-                for(uint32_t i = 0 ; i < intelLampCount ; i++){
+                for(uint32_t i = 0 ; i < lightCount ; i++){
                     const float intensity = rnd(1.0f , 5.0f);
                     lights[i].diffuse = glm::vec3(rnd(0.4f , 1.0f) , rnd(0.4f , 1.0f) , rnd(0.4f , 1.0f)) * intensity;
                     lights[i].radius = rnd(15.0f , 30.0f);
@@ -435,11 +415,17 @@ namespace mox
                     lights[i].direction = {0.0f , -1.0f , 0.0f};
                 }
 
-                lights[0].position = {-44.6 , 20.6 , -0.3f};
-                lights[1].position = {6.1 , 21.1 , -0.9};
-                lights[2].position = {-44.8 , 35.1 , 0.1};
-                lights[3].position = {-19.0 , 20.1 , -14.7};
-                lights[4].position = {-19.2 , 18.2 , 12.9};
+            #if MVE_SPONZA_MODEL
+                lights[0].position = {-3.7f , 13.0f , -8.7f};
+                lights[1].position = {-13.5f , 20.4f , -7.2f};
+                lights[2].position = {15.5f , 12.6f , 7.2f};
+            #elif MVE_SPONZA_INTEL_MODEL
+                lights[0].position = {-44.6f , 20.6f , -0.3f};
+                lights[1].position = {6.1f , 21.1f , -0.9f};
+                lights[2].position = {-44.8f , 35.1f , 0.1f};
+                lights[3].position = {-19.0f , 20.1f , -14.7f};
+                lights[4].position = {-19.2f , 18.2f , 12.9f};
+            #endif
 
                 for(uint32_t i = 0 ; i < lights.size() ; i++){
                     sources.lights->addLight(lights[i] , std::format("light_{}" , i));
@@ -1129,6 +1115,7 @@ namespace mox
             featureSettings.NRC = false;
             featureSettings.ReSTIRSSS = false;
             featureSettings.sssScale = 1.0f;
+            featureSettings.roughnessScale = 1.0f;
             featureSettings.NKPD = false;
             featureSettings.NKPDTrain = false;
             featureSettings.MUD = true;
@@ -1571,6 +1558,7 @@ namespace mox
                 {
                     info.ReSTIRSSS = !info.ReSTIRSSS;
                 }
+                gui::SliderFloat("roughness scale" , &info.roughnessScale , 0.0f , 3.0f);
                 gui::SliderFloat("SSS scale" , &info.sssScale , 0.1f , 100.0f , "%.2f" , ImGuiSliderFlags_Logarithmic);
             }
 
@@ -1992,8 +1980,13 @@ namespace mox
 
         QueueRecordTypeFunction recordFunction{};
 
-        static constexpr uint32_t intelLampCount = 5;
-        static constexpr uint32_t lightCount = intelLampCount;
+    #if MVE_SPONZA_MODEL
+        static constexpr uint32_t lightCount = 3;
+    #elif MVE_SPONZA_INTEL_MODEL
+        static constexpr uint32_t lightCount = 5;
+    #else
+        static constexpr uint32_t lightCount = 0;
+    #endif
         float dt{0.0f};
         GeneralInfo generalSettings{};
         GeneralFeatures featureSettings{};

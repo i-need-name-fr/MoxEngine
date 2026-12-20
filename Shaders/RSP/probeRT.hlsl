@@ -413,7 +413,7 @@ GeneralObjectInfo readHit(const RayQuery<RAY_FLAG_NONE> rq , const float3 rayDir
     info.V = V;
     info.albedo = albedo;
     // the GGX of a perfect mirror ( roughness 0 ) is degenerate
-    info.roughness = max(roughness , 0.1f);
+    info.roughness = max(saturate(roughness * features.roughnessScale) , 0.1f);
     info.metallic = metallic;
     info.LUT_index = instance.LUT_index;
     return info;
@@ -780,7 +780,7 @@ HitRayPayLoad readGIHit(RayQuery<FLAGS> rq)
     load.worldPos  = hitPoint;
     load.normal    = normal;
     load.albedo    = albedo;
-    load.roughness = roughness;
+    load.roughness = saturate(roughness * features.roughnessScale);
     load.metallic  = metallic;
     return load;
 }

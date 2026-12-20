@@ -34,6 +34,7 @@ namespace Source
         // data buffer , constants for example 
         Buffer::pDeviceReadableBuffer generalBuffer{};
         Image::pFrameTarget weatherImage{};
+        Image::pFrameTarget cloudShadowImage{};
         Image::pTexture3D baseNoiseImage{};
         Image::pTexture3D detailedNoiseImage{};
 
@@ -51,6 +52,7 @@ namespace Source
         {
             generalBuffer = nullptr;
             weatherImage = nullptr;
+            cloudShadowImage = nullptr;
             baseNoiseImage = nullptr;
             detailedNoiseImage = nullptr;
         }
@@ -102,8 +104,15 @@ namespace Source
                     info.layerCount = 1;
                     info.mipMapCount = 1;
                     info.imageFormat = VK_FORMAT_R8G8B8A8_UNORM;
+                    info.extent = {512 , 512};
 
                     weatherImage = std::make_shared<Image::FrameTarget>(info);
+
+                    // the transmittance of the clouds towards the sun : 1 = no shadow
+                    info.imageFormat = VK_FORMAT_R16_SFLOAT;
+                    info.clear.float32[0] = 1.0f;
+
+                    cloudShadowImage = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {

@@ -594,7 +594,7 @@ GeneralObjectInfo readHitData(const float2 barycentrics , out float objectAO){
     info.albedo = albedo;
     info.metallic = metallic;
     // the GGX of a perfect mirror ( roughness 0 ) is degenerate : D is 0 almost everywhere , the surface came out black
-    info.roughness = max(roughness , 0.1f);
+    info.roughness = max(saturate(roughness * features.roughnessScale) , 0.1f);
     info.N = normal;
     info.V = V;
     info.P = hitPoint;

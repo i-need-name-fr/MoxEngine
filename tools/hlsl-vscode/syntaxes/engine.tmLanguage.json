@@ -1,0 +1,15 @@
+{
+  "scopeName": "mox.hlsl.injection",
+  "injectionSelector": "L:source.hlsl -comment -string",
+  "patterns": [
+    { "match": "\\bvoid\\b", "name": "storage.type.void.hlsl" },
+    { "match": "\\bSV_[A-Za-z0-9_]+\\b", "name": "support.constant.semantic.hlsl" },
+    { "match": "(?<=[\\w\\])]\\.)([xyzw]{1,4}|[rgba]{1,4})\\b", "name": "variable.other.property.swizzle.hlsl" },
+    { "match": "\\b(RAY_FLAG|RAYQUERY_FLAG|COMMITTED|CANDIDATE|HIT_KIND)_[A-Z0-9_]+\\b", "name": "constant.language.ray.hlsl" },
+    { "match": "\\b(RayQuery|RayDesc|RaytracingAccelerationStructure|ConstantBuffer|TextureBuffer|HitObject|BuiltInTriangleIntersectionAttributes|BufferPointer|SpirvType|float16_t[1-4]?|u?int16_t[1-4]?|u?int64_t[1-4]?|u?int32_t[1-4]?)\\b", "name": "storage.type.object.hlsl" },
+    { "match": "\\b(ResourceDescriptorHeap|SamplerDescriptorHeap)\\b", "name": "variable.language.heap.hlsl" },
+    { "match": "\\b(vk|dx)(?=\\s*::)", "name": "entity.name.namespace.hlsl" },
+    { "match": "\\b(payload|groupshared|globallycoherent|namespace|using|typename|template)\\b", "name": "storage.modifier.hlsl" },
+    { "match": "\\b(Wave[A-Z][A-Za-z]+|Quad[A-Z][A-Za-z]+|TraceRay|MaybeReorderThread|DispatchMesh|SetMeshOutputCounts|NonUniformResourceIndex|DispatchRaysIndex|DispatchRaysDimensions|WorldRay(Origin|Direction)|RayTCurrent|select|printf)(?=\\s*\\()", "name": "support.function.hlsl" }
+  ]
+}

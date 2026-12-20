@@ -988,6 +988,7 @@ struct GeneralFeatures{
     uint32_t resetLichen;
     uint32_t MUD;
     uint32_t cloudsRequired;
+    float roughnessScale;
 #else
 
     uint AO;
@@ -1048,6 +1049,7 @@ struct GeneralFeatures{
     uint32_t resetLichen;
     uint32_t MUD;
     uint32_t cloudsRequired;
+    float roughnessScale;
 #endif
 };
 

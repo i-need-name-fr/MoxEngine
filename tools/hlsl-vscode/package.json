@@ -1,0 +1,62 @@
+{
+  "name": "mox-hlsl",
+  "displayName": "Mox HLSL",
+  "description": "HLSL on top of dxcompiler.dll : errors while typing , completion of every structure , RayQuery , SER , the descriptor heaps , headers without a reload .",
+  "version": "0.3.0",
+  "publisher": "pe3",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": [ "Programming Languages", "Linters" ],
+  "activationEvents": [ "onLanguage:hlsl" ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      { "id": "hlsl", "extensions": [ ".hlsl", ".hlsli", ".fx", ".fxh" ], "aliases": [ "HLSL" ] }
+    ],
+    "grammars": [
+      { "scopeName": "mox.hlsl.injection", "path": "./syntaxes/engine.tmLanguage.json", "injectTo": [ "source.hlsl" ] }
+    ],
+    "configurationDefaults": {
+      "[hlsl]": { "editor.wordBasedSuggestions": "off" }
+    },
+    "commands": [
+      { "command": "mox-hlsl.chooseContext", "title": "Mox HLSL : Choose the shader that this header is checked through" },
+      { "command": "mox-hlsl.showFlat", "title": "Mox HLSL : Show the shader with all its includes" },
+      { "command": "mox-hlsl.restart", "title": "Mox HLSL : Restart" }
+    ],
+    "configuration": {
+      "title": "Mox HLSL",
+      "properties": {
+        "mox-hlsl.dxcompiler": {
+          "type": "string", "default": "", "scope": "machine-overridable",
+          "description": "The path to dxcompiler.dll . Empty : the one of the Vulkan SDK ."
+        },
+        "mox-hlsl.flags": {
+          "type": "array", "items": { "type": "string" }, "default": [],
+          "description": "The flags of DXC , every word is an item . Empty : they are read from include/DXC/DXCManager.hpp of the engine , another project gets -spirv -T lib_6_7 -HV 202x ."
+        },
+        "mox-hlsl.includeDirs": {
+          "type": "array", "items": { "type": "string" }, "default": [],
+          "description": "More include folders , relative to the root of the project . Usually not needed : a file is also searched up from the one that includes it and in the whole project ."
+        },
+        "mox-hlsl.includeWarning": { "type": "boolean", "default": true, "description": "Tell when an #include is found only by the search : the compiler of the project will not find it without the folder ." },
+        "mox-hlsl.compile": {
+          "type": "string", "enum": [ "onType", "onSave", "never" ], "default": "onType",
+          "enumDescriptions": [ "After a pause in the typing .", "When a file is opened or saved .", "Only when a file is opened , then the fast check alone ." ],
+          "description": "When the full compilation to SPIR-V runs . The fast check runs on every change ."
+        },
+        "mox-hlsl.delay": {
+          "type": "number", "default": 400, "minimum": 50,
+          "description": "The pause in the typing before the full compilation , in milliseconds ."
+        },
+        "mox-hlsl.warnings": { "type": "boolean", "default": true, "description": "Show the warnings of DXC too ." },
+        "mox-hlsl.inactiveRegions": { "type": "boolean", "default": true, "description": "Grey out what #if has cut out ." },
+        "mox-hlsl.parameterHints": { "type": "boolean", "default": true, "description": "Show the names of the parameters before the numbers in the calls ." },
+        "mox-hlsl.nativeDescriptorHeap": {
+          "type": "boolean", "default": false,
+          "description": "Compile ResourceDescriptorHeap through SPV_EXT_descriptor_heap ( -fspv-use-descriptor-heap ) . Needs a DXC that knows the flag ."
+        }
+      }
+    }
+  }
+}

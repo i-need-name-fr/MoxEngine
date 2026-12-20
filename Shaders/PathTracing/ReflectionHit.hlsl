@@ -143,7 +143,7 @@ void main(inout HitRayPayLoad load , in BuiltInTriangleIntersectionAttributes at
     load.normal = normal;
     load.albedo = albedo;
     // the same limit as in pe2 for the hit of a reflection : a perfect mirror gives a spike in the lobe
-    load.roughness = max(roughness , 0.1f);
+    load.roughness = max(saturate(roughness * features.roughnessScale) , 0.1f);
     load.metallic = metallic;
     // the LUT_index of the caller is already in the payload
     load.sameLUT = (instance.LUT_index == load.LUT_index);

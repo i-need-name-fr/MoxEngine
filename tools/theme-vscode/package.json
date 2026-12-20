@@ -1,0 +1,13 @@
+{
+  "name": "mox-dark",
+  "displayName": "Mox Dark",
+  "description": "Dark+ on black : the namespaces are red , the fields are green , the macros are orange .",
+  "version": "0.1.0",
+  "publisher": "pe3",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": [ "Themes" ],
+  "contributes": {
+    "themes": [ { "label": "Mox Dark", "uiTheme": "vs-dark", "path": "./themes/mox-dark.json" } ]
+  }
+}

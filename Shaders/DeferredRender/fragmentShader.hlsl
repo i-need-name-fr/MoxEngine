@@ -14,7 +14,7 @@ struct VsOutput{
 #define MOX_SCENE_BUFFERS_INCLUDED 1
 #include "../../include/moxSourceCluster/SceneBuffers.hlsl"
 #define MOX_SCENE_IMAGES_INCLUDED 2
-#include "../../include/moxSourceCluster/SceneImages.hlsl"
+#include "../../include/moxSourceCluster/SceneImages.hlsl"  
 #define MOX_VERTEX_HEAP_INCLUDED 3
 #include "../../include/moxObject/VertexHeap.hlsl"
 
@@ -45,15 +45,10 @@ PsOutput main(VsOutput input){
 
     PsOutput output;
 
-    // depth & position
-    // the linear depth ( meters ) from 1 / w : SV_Position.w of a pixel shader is 1 / w of the clip space , and w of a perspective projection is the distance along the view axis .
-    // it was LinearizeDepth( SV_Position.z ) : that z has the DEPTH BIAS in it ( vkCmdSetDepthBias ) , and the bias moves the linear depth by 1e-5 * d^2 meters ( 4 cm at 20 m , 25 cm at 50 m ) :
-    // the screen space rays and everything else that compares a point with this image saw a surface that was behind the real one
     output.depth = 1.0f / input.clipPos.w;
 
     // current LUT
     LUT lut = LUT_Buffer[input.LUTindex];
-    // w = the LUT index + 1 : w == 0 is the mark of the SKY for the denoisers / the disocclusion tests ( prevPosition.w == 0 ) . the LUT index 0 itself was a "sky" : those meshes never accumulated and were the very noisy ones . the readers subtract 1
     output.position = float4(input.fragPos, float(input.LUTindex + 1u));
 
     const float3 V = normalize(generalBuffer.playerPosition - input.fragPos);
@@ -74,8 +69,6 @@ PsOutput main(VsOutput input){
         output.normal = float4(input.normal , 1.0f);
     }
 
-    // the culling of the back faces is OFF ( taskShader / meshShader ) : a back face of a two sided surface has the normal that looks AWAY from the viewer . the indirect light is read by the normal
-    // ( the shadows ; the diffuse ) , so the light of the OTHER side of the wall ( the open sky , a lamp ) came in . the normal looks at the viewer , like the normal of a hit of a ray does
     if(dot(output.normal.xyz , V) < 0.0f) output.normal.xyz = -output.normal.xyz;
 
     if(lut.diffuseID != NON_VALID_SLOT){
@@ -123,7 +116,7 @@ PsOutput main(VsOutput input){
     output.objectAmbient = ambientOcclusion;
 
     // a perfect mirror ( roughness 0 ) makes the GGX degenerate : the lower limit is for every path above ( the value , the maps , the ARM )
-    output.roughness = max(output.roughness , 0.01f);
+    output.roughness = max(saturate(output.roughness * features.roughnessScale) , 0.01f);
     if(isSpecularMode(output.roughness , output.metallic))
     {
         output.albedo = lerp(0.04 , output.albedo , output.metallic);

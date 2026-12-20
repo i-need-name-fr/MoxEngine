@@ -165,7 +165,7 @@ void main(uint3 id : SV_DispatchThreadID)
         ambientOcclusion = textureHub[oID].SampleLevel(txSampler , texUV , 0).x;
     }
 
-    roughness = max(roughness , 0.01f);
+    roughness = max(saturate(roughness * features.roughnessScale) , 0.01f);
     if(isSpecularMode(roughness , metallic)){
         albedo = lerp(0.04f , albedo , metallic);
     }
