@@ -42,6 +42,22 @@ namespace MDL
         std::unordered_map<std::string , MVEDescriptorInfo> attachments;
     };
 
+    enum class MVEParameterType
+    {
+        Int,
+        Float,
+        String
+    };
+
+    struct MVEParameter
+    {
+        std::string name;
+        std::string sValue;
+        float fValue;
+        int32_t iValue;
+        MVEParameterType type;
+    };
+
     class MDLImporter final
     {
     public:
@@ -81,6 +97,16 @@ namespace MDL
             return &it->second;
         }
 
+        ErrorDataOutput<MVEParameter> getParameter(const std::string& name) const noexcept
+        {
+            const auto it = parameters.find(name);
+            if(it == parameters.end()) 
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to find a suitable parameter named {} , please check exact type of parameter required" , name));
+            }
+            return it->second;
+        }
+
         ErrorDataOutput<std::vector<MVEDescriptorInfo>> getSortedBindings() const noexcept
         {
             std::vector<MVEDescriptorInfo> infos(__data.size());
@@ -102,6 +128,7 @@ namespace MDL
 
         std::string __Name = {};
         std::unordered_map<std::string , MVEDescriptorInfo> __data{};
+        std::unordered_map<std::string , MVEParameter> parameters;
 
         inline static VkDescriptorType TranslateToDescriptorType(const std::string_view name) noexcept
         {
@@ -112,6 +139,40 @@ namespace MDL
             if(name == Sampler) return VK_DESCRIPTOR_TYPE_SAMPLER;
             if(name == AccelerationStructure) return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
             return VK_DESCRIPTOR_TYPE_MAX_ENUM;   // unknown name
+        }
+
+        [[nodiscard]] ErrorDataOutput<MVEParameter> _implProcessParameter(const std::string& line , const std::string& fileName , const uint32_t lineCount) const noexcept
+        {
+
+            char name[maxBuffer];
+            char sValue[maxBuffer];
+            MVEParameter info{};
+            int consumed = 0;
+
+            // %n is written only if everything before it has matched , so line[consumed] == '\0' means the whole line
+            const auto matched = [&](const int result) { return result == 2 && consumed > 0 && line[consumed] == '\0'; };
+
+            if(matched(sscanf(line.c_str() , "[Parameter( \"%255[^\"]\" , \"%255[^\"]\" )]%n" , name , sValue , &consumed)))
+            {
+                info.type = MVEParameterType::String;
+                info.sValue = sValue;
+            }
+            // int goes before float , since %f reads "5" too
+            else if(consumed = 0; matched(sscanf(line.c_str() , "[Parameter( \"%255[^\"]\" , %d )]%n" , name , &info.iValue , &consumed)))
+            {
+                info.type = MVEParameterType::Int;
+            }
+            else if(consumed = 0; matched(sscanf(line.c_str() , "[Parameter( \"%255[^\"]\" , %f )]%n" , name , &info.fValue , &consumed)))
+            {
+                info.type = MVEParameterType::Float;
+            }
+            else
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong parameter line , expected : [Parameter( \"name\" , value )] , where value is int , float or \"string\" , line -> {}" , fileName , lineCount , line));
+            }
+
+            info.name = name;
+            return info;
         }
 
         inline static constexpr std::string_view StorageBuffer = "StorageBuffer";
@@ -151,6 +212,8 @@ namespace MDL
 
             the binding is the order of the lines
 
+            [Parameter( "name" , value )] can be on any line , value is int , float or "string" , it takes no binding
+
             */
 
             bool exportDeclared = false;
@@ -165,6 +228,20 @@ namespace MDL
                 line.erase(0 , line.find_first_not_of(" \t")); // the spaces at the start do not matter too , so an indented [options:...] or { is fine
 
                 if(line.empty() || line.starts_with("//")) continue;
+
+                if(line.starts_with("[Parameter"))
+                {
+                    const auto result = _implProcessParameter(line , fileName , lineCount);
+                    MOX_CHECK_RESULT(result)
+
+                    const MVEParameter& parameter = result.value();
+                    if(!parameters.insert({parameter.name , parameter}).second)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the parameter {} is declared twice" , fileName , lineCount , parameter.name));
+                    }
+
+                    continue;
+                }
 
                 if(line.starts_with("export"))
                 {
