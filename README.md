@@ -805,3 +805,18 @@ Lichen now stores not only radiance of a position, but a near by geometry cache 
 Atlas image ( where we get radiance ) now stores multiple data based on geometry ( i had to make a buffer instead of image , since it took 32 bytes , not 16 as it used to)
 
 > This works only for indirect , since Lichen is still a caching based on probes located on Hash table , therefore data we are reading is pretty rough  ( looks like low poly tbh )
+
+## PATCH 20.12
+
+Added new ability for MDL named **Parameter** , its a specification about transporting variables to *SourceClusters* or *MDLAutoCluster*
+Format is [Parameter(<name> , <data>)] 
+Example:
+
+[Parameter(BloomShaderUpscale , "../Shaders/Bloom/......")] for transporting path for bloom source cluster
+
+## HOW CAN IT BE USED
+
+RenderGraph now creates SourceClusters automatically if it has name of the type
+You may ask why do we need Parameters ? Some of the Clusters require special Shaders ( LightHub requires update shader for example) , RenderGraph
+doesnt know anything about CreateInfo of each SourceCluster it has, but we need to translate somehow other data to the smox file in order it to work , but we also dont want 
+it to be hardcoded in the code, since it creates mess. Thats how Parameter was born , it transports values to SourceCluster
