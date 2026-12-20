@@ -1,3 +1,5 @@
+[Parameter( LightHubShaderGridUpdate , "../Shaders/lightGridUpdate/lightUpdate.hlsl" )]
+
 export LightHub
 {
     StorageBuffer lightBuffer

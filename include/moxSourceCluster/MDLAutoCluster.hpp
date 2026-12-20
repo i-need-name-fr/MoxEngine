@@ -29,6 +29,16 @@ namespace MDL
                 imp = nullptr;
                 THROW_MESSAGE;
             }
+
+            // the smox is read here , so the parameters can be asked before the descriptors are created
+            ErrorDataOutput<void> result;
+            imp = std::make_shared<MDLImporter>(path , result);
+            if(!result.has_value())
+            {
+                engineLogger(result);
+                imp = nullptr;
+                THROW_MESSAGE;
+            }
         }
 
         virtual ~MDLAutoCluster()
@@ -43,6 +53,26 @@ namespace MDL
         ErrorDataOutput<void> CreateDescriptorBuffer_Layouts() noexcept
         {
             return _implCreateDescriptorBuffer_Layouts();
+        }
+
+        ErrorDataOutput<MVEParameter> getParameter(const std::string &__name) const noexcept
+        {
+            return imp->getParameter(__name);
+        }
+
+        // a "string" parameter of the smox which has to be there and not to be empty , a shader path for example
+        MOX_NO_DISCARD ErrorDataOutput<std::string> getStringParameter(const std::string &__name) const noexcept
+        {
+            const auto result = getParameter(__name);
+            if(!result.has_value()) return std::unexpected(result.error());
+
+            const MVEParameter& data = result.value();
+            if(data.type != MVEParameterType::String || data.sValue.empty())
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("MDLAutoCluster {} : the parameter {} has to be a not empty string , file -> {}" , name , __name , path.string()));
+            }
+
+            return data.sValue;
         }
 
         // by default an image is bound by its view of the layer 0 . if the shader needs another one ( fullView of an array , storageView of a cube ) , it is given here before CreateDescriptorBuffer_Layouts()
@@ -111,12 +141,6 @@ namespace MDL
         {
             try
             {
-
-                {
-                    ErrorDataOutput<void> result;
-                    imp = std::make_shared<MDLImporter>(path , result);
-                    MOX_CHECK_RESULT(result);
-                }
 
                 const auto checkResult = imp->getSortedBindings();
                 MOX_CHECK_RESULT(checkResult);

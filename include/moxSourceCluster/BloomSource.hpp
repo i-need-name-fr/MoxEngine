@@ -21,16 +21,10 @@ namespace Source
 
         inline static const std::string FunctionName = "__MOX_BLOOM_SOURCE_FUNCTION_ANALYZE__";
 
-        struct CreateInfo
-        {
-            moxContext2* context;
-            std::filesystem::path upscal;
-            std::filesystem::path downscale;
-        };
 
-        explicit BloomSource(const CreateInfo info) : mox::MDL::MDLAutoCluster(info.context , Name)
+        explicit BloomSource(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
-            const auto result = _implInit(info);
+            const auto result = _implInit();
             if(!result.has_value())
             {
                 engineLogger(result);
@@ -232,7 +226,7 @@ namespace Source
 
         // init
 
-        MOX_NO_DISCARD ErrorDataOutput<void> _implInit(const CreateInfo& input)
+        MOX_NO_DISCARD ErrorDataOutput<void> _implInit()
         {
 
             try
@@ -304,8 +298,45 @@ namespace Source
                     MOX_CHECK_RESULT(result)
                 }
 
-                downPipe = _implCreatePipe(input.downscale , sizeof(PushDown));
-                upPipe = _implCreatePipe(input.upscal , sizeof(PushUp));
+                std::string upscale;
+                std::string downscale;
+
+                {
+                    // we need to get 2 strings , the name for both of these are BloomShaderUpscale or BloomShaderDownscale
+                    const auto result = getParameter("BloomShaderUpscale");
+                    MOX_CHECK_RESULT(result)
+                    const MDL::MVEParameter& data = result.value();
+                    if(data.type != MDL::MVEParameterType::String)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create Bloom Pipe , since the parameter for shader path is not a string");
+                    }
+
+                    if(data.sValue.empty())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create Bloom Pipe , since the parameter for shader path is empty");
+                    }
+                    upscale = data.sValue;
+                }
+
+                {
+                    // we need to get 2 strings , the name for both of these are BloomShaderUpscale or BloomShaderDownscale
+                    const auto result = getParameter("BloomShaderDownscale");
+                    MOX_CHECK_RESULT(result)
+                    const MDL::MVEParameter& data = result.value();
+                    if(data.type != MDL::MVEParameterType::String)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create Bloom Pipe , since the parameter for shader path is not a string");
+                    }
+
+                    if(data.sValue.empty())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create Bloom Pipe , since the parameter for shader path is empty");
+                    }
+                    downscale = data.sValue;
+                }
+
+                downPipe = _implCreatePipe(downscale , sizeof(PushDown));
+                upPipe = _implCreatePipe(upscale , sizeof(PushUp));
 
             }   
             catch(std::exception &e)

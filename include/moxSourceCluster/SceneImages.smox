@@ -1,3 +1,7 @@
+[Parameter( SceneImagesShaderMultiScatter , "../Shaders/MultiScatter/MultiScatter.hlsl" )]
+[Parameter( SceneImagesShaderHiZTranslate , "../Shaders/HiZShaders/translateToGeneralImage.hlsl" )]
+[Parameter( SceneImagesShaderHiZMips , "../Shaders/HiZShaders/generateMips.hlsl" )]
+
 export SceneImages
 {
     StorageImage positionImage<<CURRENT>>

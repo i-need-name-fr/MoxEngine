@@ -40,6 +40,8 @@ const IDENT = /^[A-Za-z_]\w*$/;
 // the same key as AttachmentKey of the compiler
 const attachmentKey = (name, pingPong) => (pingPong ? `${name}_${pingPong === 'CURRENT' ? 1 : 0}` : name);
 
+const PARAMETER = /^\[Parameter\(\s*([^"\s,()]{1,255})\s*,\s*(?:"[^"]{1,255}"|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*\)\]$/;
+
 /**
  * a .smox file :  export <name>  {  <Type> <name>  /  <Type> <name><<PREV or CURRENT>>  }
  * @param {string} text the content of the file
@@ -49,6 +51,7 @@ function validateSmox(text) {
     const diags = [];
     const add = (line, start, end, message, severity = 'error') => diags.push({ line, start, end, message, severity });
     const entries = new Map();
+    const parameters = new Map();     // name -> line
     let name = null;
     let exportLine = null;
     let opened = false;
@@ -62,6 +65,15 @@ function validateSmox(text) {
         const whole = (message, severity) => add(i, lead, raw.length, message, severity);
 
         if (!line || line.startsWith('//')) continue;
+
+        // [Parameter( name , value )] : any line of the file , takes no binding
+        if (line.startsWith('[Parameter')) {
+            const m = PARAMETER.exec(line);
+            if (!m) { whole('wrong parameter line , expected : [Parameter( name , value )] , where value is int , float or "string"'); continue; }
+            if (parameters.has(m[1])) whole(`the parameter "${m[1]}" is declared twice ( line ${parameters.get(m[1]) + 1} )`);
+            else parameters.set(m[1], i);
+            continue;
+        }
 
         if (line.startsWith('export')) {
             const m = /^export\s+(\S+)$/.exec(line);

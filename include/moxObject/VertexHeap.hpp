@@ -63,6 +63,8 @@ namespace Source
         inline static std::uint32_t slotsCapacity = 0;                  // how many VisibleMeshlet slotsBuffer holds : the culling must not write more
         inline static pTLAS2 tlas{nullptr};
 
+        inline static const std::string Name = "VertexHeap";
+
         inline static std::vector<pBLAS2> blases{};
 
         MOX_NO_DISCARD inline static ErrorDataOutput<void> Begin(VertexHeapStart &input) noexcept
@@ -102,7 +104,7 @@ namespace Source
             return {};
         }
 
-        explicit VertexHeap() : mox::MDL::MDLAutoCluster(_implGetContext() , "VertexHeap")
+        explicit VertexHeap() : mox::MDL::MDLAutoCluster(_implGetContext() , Name)
         {
             std::lock_guard<std::recursive_mutex> guard(heapMutex);
 

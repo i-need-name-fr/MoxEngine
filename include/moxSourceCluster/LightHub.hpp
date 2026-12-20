@@ -37,20 +37,14 @@ namespace Source
     class LightHub final : public mox::MDL::MDLAutoCluster{
     public:
 
-        struct CreateInfo{
-            moxContext2* context;
-            Player* user;
-            std::string shaderPath;
-        };
-
         LightHub() = delete;
         
         inline static const std::string Name = "LightHub";
 
-        explicit LightHub(const CreateInfo &info) : mox::MDL::MDLAutoCluster(info.context , Name)
+        explicit LightHub(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             {
-                const auto result = checkRequirements(VkReqTypeQueueManager| VkReqTypeLogicalDevice | VkReqTypePhysicalDevice , info.context);
+                const auto result = checkRequirements(VkReqTypeQueueManager| VkReqTypeLogicalDevice | VkReqTypePhysicalDevice , context);
                 if(!result.has_value())
                 {
                     engineLogger(result);
@@ -58,24 +52,13 @@ namespace Source
                 }
             }
 
+            if(!context->user)
             {
-                if(!info.user)
-                {
-                    engineLogger({MOX_ERROR_TYPE_FAILED_CREATION , "failed to create light manager , since the user data is nullptr"});
-                    THROW_MESSAGE;
-                }
+                engineLogger({MOX_ERROR_TYPE_FAILED_CREATION , "failed to create light manager , since the user data is nullptr"});
+                THROW_MESSAGE;
             }
 
-            {
-                if(info.shaderPath.empty())
-                {
-                    engineLogger({MOX_ERROR_TYPE_FAILED_CREATION , "failed to create light manager , since the path of the grid shader is empty"});
-                    THROW_MESSAGE;
-                }
-            }
-
-            context = info.context;
-            user = info.user;
+            user = context->user.get();
             {
                 const auto result = _implInitBuffers(context);
                 if(!result.has_value())
@@ -87,7 +70,15 @@ namespace Source
             }
 
             {
-                const auto result = _implCreatePipe(info.shaderPath);
+                const auto shaderPath = getStringParameter("LightHubShaderGridUpdate");
+                if(!shaderPath.has_value())
+                {
+                    engineLogger(&shaderPath.error());
+                    processDelete();
+                    THROW_MESSAGE;
+                }
+
+                const auto result = _implCreatePipe(shaderPath.value());
                 if(!result.has_value())
                 {
                     engineLogger(result);

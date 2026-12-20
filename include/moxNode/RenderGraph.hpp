@@ -2,6 +2,23 @@
 
 #include "NodePass.hpp"
 #include "GpuTimers.hpp"
+#include "../moxSourceCluster/SceneBuffers.hpp"
+#include "../moxSourceCluster/SceneImages.hpp"
+#include "../moxSourceCluster/SceneReSTIR.hpp"
+#include "../moxSourceCluster/TextureHub.hpp"
+#include "../moxSourceCluster/LightHub.hpp"
+#include "../moxSourceCluster/VolSource.hpp"
+#include "../moxSourceCluster/BloomSource.hpp"
+#include "../moxSourceCluster/CascadeShadow.hpp"
+#include "../moxSourceCluster/RSP.hpp"
+#include "../moxSourceCluster/HRC.hpp"
+#include "../moxSourceCluster/Lichen.hpp"
+#include "../AI/NRC/NRC.hpp"
+#include "../AI/NKPD/NKPD.hpp"
+#include "../AI/JDU/JDU.hpp"
+#include "../AI/MUD/MUD.hpp"
+#include "../moxObject/VertexHeap.hpp"
+#include "../moxSourceCluster/AtmoScat.hpp"
 
 namespace mox
 {
@@ -24,6 +41,8 @@ namespace mox
     public:
 
         RenderGraph() = default;
+        // the context is for the clusters which the graph creates itself ( it is not owned )
+        explicit RenderGraph(moxContext2* context) noexcept : context(context) {}
         RenderGraph(RenderGraph& input) = delete;
         RenderGraph(const RenderGraph& input) = delete;
         RenderGraph& operator=(RenderGraph& input) = delete;
@@ -69,6 +88,31 @@ namespace mox
             timers = newTimers;
         }
 
+        template<typename T>
+        T* getSource(const std::string &name) const noexcept
+        {
+            const auto it = generalClusters.find(name);
+            if(it == generalClusters.end()) return nullptr;
+            else return static_cast<T*>(it->second.get());
+        }
+
+        // creates the cluster T ( if there is none ) and binds it : the ownership is shared with the caller , so it can outlive the graph
+        template<typename T>
+        MOX_NO_DISCARD ErrorDataOutput<void> createSource(std::shared_ptr<T>& target) noexcept
+        {
+            const auto result = _implCreateCluster(T::Name);
+            MOX_CHECK_RESULT(result)
+
+            const auto it = generalClusters.find(T::Name);
+            if(it == generalClusters.end())
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("the cluster is bound from outside , the graph does not own it , named -> {}" , T::Name));
+            }
+
+            target = std::static_pointer_cast<T>(it->second);
+            return {};
+        }
+
     private:
 
         void processCopy(RenderGraph&& input) noexcept
@@ -77,9 +121,12 @@ namespace mox
             graphs = std::move(input.graphs);
             generalBuffer = std::move(input.generalBuffer);
             clusters = std::move(input.clusters);
+            generalClusters = std::move(input.generalClusters);
             timers = input.timers;
+            context = input.context;
         }
 
+        moxContext2* context{nullptr};
         GpuTimers* timers{nullptr};
 
         void processDelete() noexcept
@@ -87,11 +134,65 @@ namespace mox
             graphs.clear();
             generalBuffer.clear();
             clusters.clear();
+            generalClusters.clear(); // the owned ones : after the passes and the raw pointers
         }
-
+        std::unordered_map<std::string , std::shared_ptr<SourceCluster>> generalClusters{};
         std::unordered_map<std::string , std::vector<NodePass*>> graphs{};
         std::unordered_map<std::string , moxNodeRenderParameter> generalBuffer{};
         std::unordered_map<std::string ,SourceCluster*> clusters{};
+
+        // creates the cluster of this name if there is none : the graph owns it ( generalClusters ) and sees it as a bound one ( clusters )
+        // AtmoScat and VertexHeap are not here , their behaviour is their own : they are bound from outside
+        ErrorDataOutput<void> _implCreateCluster(const std::string& name) noexcept
+        {
+            if(!context)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to create cluster , since the context is nullptr , named -> {}" , name));
+            }
+
+            if(clusters.contains(name)) return {};
+
+            try
+            {
+                std::shared_ptr<SourceCluster> cluster{};
+
+                if(name == Source::SceneBuffers::Name) cluster = std::make_shared<Source::SceneBuffers>(context);
+                else if(name == Source::SceneImages::Name) cluster = std::make_shared<Source::SceneImages>(context);
+                else if(name == Source::SceneReSTIR::Name) cluster = std::make_shared<Source::SceneReSTIR>(context);
+                else if(name == Source::TextureHub::Name) cluster = std::make_shared<Source::TextureHub>(context);
+                else if(name == Source::LightHub::Name) cluster = std::make_shared<Source::LightHub>(context);
+                else if(name == Source::VolSource::Name) cluster = std::make_shared<Source::VolSource>(context);
+                else if(name == Source::BloomSource::Name) cluster = std::make_shared<Source::BloomSource>(context);
+                else if(name == Source::CascadeShadow::Name) cluster = std::make_shared<Source::CascadeShadow>(context);
+                else if(name == Source::RSP::Name) cluster = std::make_shared<Source::RSP>(context);
+                else if(name == Source::HRC::Name) cluster = std::make_shared<Source::HRC>(context);
+                else if(name == Source::AI::NeuralRadianceCache::Name) cluster = std::make_shared<Source::AI::NeuralRadianceCache>(context);
+                else if(name == Source::AI::NKPD::Name) cluster = std::make_shared<Source::AI::NKPD>(context);
+                else if(name == Source::AI::JDU::Name) cluster = std::make_shared<Source::AI::JDU>(context);
+                else if(name == Source::AI::MUD::Name) cluster = std::make_shared<Source::AI::MUD>(context);
+                else if(name == Source::Lichen::Name)
+                {
+                    ErrorDataOutput<void> error{};
+                    cluster = std::make_shared<Source::Lichen>(context , error);
+                    MOX_CHECK_RESULT(error)
+                }
+                else
+                {
+                    MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to create cluster , since there is no cluster with such name , named -> {}" , name));
+                }
+
+                const auto result = _implBindCluster(cluster.get());
+                MOX_CHECK_RESULT(result)
+
+                generalClusters.insert({name , std::move(cluster)});
+            }
+            catch(std::exception&e)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to create cluster , named -> {}" , name));
+            }
+
+            return {};
+        }
 
         // add source
 
@@ -251,16 +352,43 @@ namespace mox
 
                             if(rq.name == moxNodeRenderGeneralSet) continue;
 
+                            SourceCluster* pSource = nullptr;
+
+                            bool supportedCreation = rq.name != Source::VertexHeap::Name && rq.name != Source::AtmoScat::Name;
+                            bool foundedInGeneral = false;
+
+                            if(supportedCreation && !clusters.contains(rq.name))
+                            {
+                                const auto result = _implCreateCluster(rq.name);
+                                if(!result.has_value()) return std::unexpected(result.error());
+                            }
+
+                            {
+                                const auto it = generalClusters.find(rq.name);
+                                // there is no throwing error , since the cluster might be in @clusters
+                                if(it != generalClusters.end())
+                                {
+                                    pSource = it->second.get();
+                                    foundedInGeneral = true;
+                                }
+                            }
+
                             const auto it = clusters.find(rq.name); // Cluster cannot have nullptr , since there is a check in adding the source
-                            if(it == clusters.end())
+
+                            // there 
+                            if(it == clusters.end() && !foundedInGeneral)
                             {
                                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process NodePass creation , name -> {} , since the cluster requested - doesnt exist , Cluster Source Requested -> {}" , name , rq.name)});
+                            }
+                            else
+                            {
+                                if(!foundedInGeneral) pSource = it->second;
                             }
 
                             moxNodeRenderFeedback data{};
                             data.type = moxNodePassRequestSet;
                             data.name = rq.name;
-                            data.set = it->second;
+                            data.set = pSource;
                             data.attachment = {};
 
                             fd.push_back(data);

@@ -18,19 +18,12 @@ namespace Source
 
         // will add here Allocation function 
         // allocation will be based on amount of free probes 
-        // 
 
-        struct CreateInfo
+        inline static const std::string Name = "Lichen";
+
+        explicit Lichen(moxContext2* context , ErrorDataOutput<void> &error) : MDL::MDLAutoCluster(context , Name)
         {
-
-            moxContext2* context;
-            uint32_t probeCountPerRow;
-            uint32_t buildSize;
-        };
-
-        explicit Lichen(const CreateInfo& info , ErrorDataOutput<void> &error) : MDL::MDLAutoCluster(info.context, "Lichen")
-        {
-            const auto result = _implInit(info);
+            const auto result = _implInit();
             if(!result.has_value())
             {
                 Destroy();
@@ -71,20 +64,20 @@ namespace Source
         pShaderPipe2 allocation{};
         pShaderPipe2 selection{};
 
-        ErrorDataOutput<void> _implInit(const CreateInfo& input) noexcept
+        ErrorDataOutput<void> _implInit() noexcept
         {
             try
             {
 
-                VkExtent2D extent = {input.probeCountPerRow * input.buildSize , input.probeCountPerRow * input.buildSize};
+                VkExtent2D extent = {MOX_LICHEN_PROBES_PER_ROW * MOX_LICHEN_PROBE_BUILD_SIZE , MOX_LICHEN_PROBES_PER_ROW * MOX_LICHEN_PROBE_BUILD_SIZE};
 
                 {   
                     ::Lichen::GeneralInfo data{};
                     data.atlasHeight = extent.height;
                     data.atlasWidth = extent.width;
-                    data.probeCount = input.probeCountPerRow;
-                    data.freeCount = input.probeCountPerRow * input.probeCountPerRow;
-                    data.buildSize = input.buildSize;
+                    data.probeCount = MOX_LICHEN_PROBES_PER_ROW;
+                    data.freeCount = MOX_LICHEN_PROBES_PER_ROW * MOX_LICHEN_PROBES_PER_ROW;
+                    data.buildSize = MOX_LICHEN_PROBE_BUILD_SIZE;
                     data.requestedCount = 0;
 
                     general = data;

@@ -16,14 +16,9 @@ namespace Source
 
         inline static const std::string Name = "HRC";
 
-        struct CreateInfo
+        explicit HRC(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
-            moxContext2* context;
-        };
-
-        explicit HRC(const CreateInfo& info) : mox::MDL::MDLAutoCluster(info.context , Name)
-        {
-            const auto result = _implInit(info.context);
+            const auto result = _implInit(context);
             if(!result.has_value())
             {
                 processDelete();

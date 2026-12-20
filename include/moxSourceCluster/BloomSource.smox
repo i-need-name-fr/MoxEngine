@@ -1,3 +1,6 @@
+[Parameter( BloomShaderUpscale , "../Shaders/Bloom/Upsampler.hlsl" )]
+[Parameter( BloomShaderDownscale , "../Shaders/Bloom/downSampler.hlsl" )]
+
 export BloomSource
 {
     UniformBuffer bloomBuffer

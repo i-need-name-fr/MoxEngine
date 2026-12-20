@@ -20,6 +20,7 @@ In a `.mox` : `import<<9>> "include/moxSourceCluster/HRC.smox"` . The path is co
 Checked while typing :
 
 - the `.smox` : one `export` , one block , the types ( with `Sampler` and `AccelerationStructure` , which exist only here ) , `PREV` / `CURRENT` , repeated names
+- the `.smox` parameters : `[Parameter( name , value )]` , value is int , float or `"string"` , any line of the file , the name is unique
 - `import` : the file exists , it has no errors , the name of the set and the index are free
 - the variables of an imported set : the name , the type and the ping pong are the same as in the `.smox`
 
@@ -39,7 +40,7 @@ The settings : `mdl.extraSets` , `mdl.sourceGlobs` . The command : `MDL : Rescan
 ## Install ( any machine )
 
 ```
-code --install-extension mdl-validator-0.2.0.vsix
+code --install-extension mdl-validator-0.3.0.vsix
 ```
 
 Rebuild after a change : `python build_vsix.py` . Test of the rules : `node test.js` .

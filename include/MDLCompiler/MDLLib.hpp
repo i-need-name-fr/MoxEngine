@@ -152,23 +152,24 @@ namespace MDL
             // %n is written only if everything before it has matched , so line[consumed] == '\0' means the whole line
             const auto matched = [&](const int result) { return result == 2 && consumed > 0 && line[consumed] == '\0'; };
 
-            if(matched(sscanf(line.c_str() , "[Parameter( \"%255[^\"]\" , \"%255[^\"]\" )]%n" , name , sValue , &consumed)))
+            if(matched(sscanf(line.c_str() , "[Parameter( %255[^\" \t,()] , \"%255[^\"]\" )]%n" , name , sValue , &consumed)))
             {
                 info.type = MVEParameterType::String;
                 info.sValue = sValue;
             }
             // int goes before float , since %f reads "5" too
-            else if(consumed = 0; matched(sscanf(line.c_str() , "[Parameter( \"%255[^\"]\" , %d )]%n" , name , &info.iValue , &consumed)))
+            else if(consumed = 0; matched(sscanf(line.c_str() , "[Parameter( %255[^\" \t,()] , %d )]%n" , name , &info.iValue , &consumed)))
             {
                 info.type = MVEParameterType::Int;
             }
-            else if(consumed = 0; matched(sscanf(line.c_str() , "[Parameter( \"%255[^\"]\" , %f )]%n" , name , &info.fValue , &consumed)))
+            else if(consumed = 0; matched(sscanf(line.c_str() , "[Parameter( %255[^\" \t,()] , %f )]%n" , name , &info.fValue , &consumed)))
             {
                 info.type = MVEParameterType::Float;
+                info.iValue = 0; // the int attempt above has already written the part before the dot
             }
             else
             {
-                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong parameter line , expected : [Parameter( \"name\" , value )] , where value is int , float or \"string\" , line -> {}" , fileName , lineCount , line));
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : wrong parameter line , expected : [Parameter( name , value )] , where value is int , float or \"string\" , line -> {}" , fileName , lineCount , line));
             }
 
             info.name = name;
@@ -212,7 +213,7 @@ namespace MDL
 
             the binding is the order of the lines
 
-            [Parameter( "name" , value )] can be on any line , value is int , float or "string" , it takes no binding
+            [Parameter( name , value )] can be on any line , value is int , float or "string" , it takes no binding
 
             */
 

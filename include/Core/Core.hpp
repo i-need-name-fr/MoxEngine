@@ -274,45 +274,25 @@ namespace mox
                 info.asyncMultiThreadQueueCount = 0;
                 info.multithreadQueueCount = 0;
                 context = std::make_shared<moxContext2>(info);
+                graph = RenderGraph(context.get());
 
                 {
                     moxContext2* ctx = context.get();
 
-                    // the general buffers : generalBuffer , features , sunBuffer
-                    sources.buffers = std::make_shared<Source::SceneBuffers>(ctx);
-
+                    // the graph creates the clusters and binds them , here they are kept since Core and EntityForge use them directly
                     {
-                        Source::SceneImages::CreateInfo images{};
-                        images.context = ctx;
-                        images.MSR_path = "../Shaders/MultiScatter/MultiScatter.hlsl";
-                        images.HiZ_translate = "../Shaders/HiZShaders/translateToGeneralImage.hlsl";
-                        images.HiZ_mips = "../Shaders/HiZShaders/generateMips.hlsl";
-                        sources.images = std::make_shared<Source::SceneImages>(images);
-                    }
+                        const ErrorDataOutput<void> results[] = {
+                            graph.createSource(sources.buffers) , graph.createSource(sources.images) , graph.createSource(sources.restir) ,
+                            graph.createSource(sources.textures) , graph.createSource(sources.lights) , graph.createSource(sources.vol) ,
+                            graph.createSource(sources.lichen) , graph.createSource(sources.nrc) , graph.createSource(sources.nkpd) ,
+                            graph.createSource(sources.jdu) , graph.createSource(sources.mud) , graph.createSource(sources.rsp) ,
+                            graph.createSource(sources.csm) , graph.createSource(sources.bloom)
+                        };
 
-                    sources.restir = std::make_shared<Source::SceneReSTIR>(ctx);
-
-                    sources.textures = std::make_shared<Source::TextureHub>(ctx);
-
-                    {
-                        Source::LightHub::CreateInfo lights{};
-                        lights.context = ctx;
-                        lights.user = ctx->user.get();
-                        lights.shaderPath = "../Shaders/lightGridUpdate/lightUpdate.hlsl";
-                        sources.lights = std::make_shared<Source::LightHub>(lights);
-                    }
-
-                    sources.vol = std::make_shared<Source::VolSource>(ctx);
-
-                    {
-                        Source::Lichen::CreateInfo lichen{};
-                        lichen.context = ctx;
-                        lichen.probeCountPerRow = MOX_LICHEN_PROBES_PER_ROW;
-                        lichen.buildSize = MOX_LICHEN_PROBE_BUILD_SIZE;
-
-                        ErrorDataOutput<void> error{};
-                        sources.lichen = std::make_shared<Source::Lichen>(lichen , error);
-                        MOX_CHECK_RESULT(error)
+                        for(const auto& result : results)
+                        {
+                            MOX_CHECK_RESULT(result)
+                        }
                     }
 
                     {
@@ -334,42 +314,6 @@ namespace mox
                         info.txHub = sources.textures.get();
                         info.lHub = sources.lights.get();
                         eForge = std::make_shared<utils::EntityForge>(info);
-                    }
-
-                    {
-                        sources.nrc = std::make_shared<Source::AI::NeuralRadianceCache>(context.get());
-                    }
-
-                    {
-                        sources.nkpd = std::make_shared<Source::AI::NKPD>(context.get());
-                    }
-
-                    {
-                        // the net of the upscale + denoise of the indirect light : the passes of the indirect light write the pool into it ( the training ) , the .mox files do not have conditions , so it always exists
-                        sources.jdu = std::make_shared<Source::AI::JDU>(context.get());
-                    }
-
-                    {
-                        // the unified denoiser + upscaler ( U-Net ) : it replaces NKPD , ReBLUR and JDU while features.MUD is on
-                        sources.mud = std::make_shared<Source::AI::MUD>(context.get());
-                    }
-
-                    {
-                        sources.rsp = std::make_shared<Source::RSP>(context.get());
-                    }
-
-                    {
-                        // the cascades : the depth array and the matrices ( cascadeInfos ) . the culling of mCSMPass uses the indirect and slots buffers of VertexHeap
-                        sources.csm = std::make_shared<Source::CascadeShadow>(context.get());
-                    }
-
-                    {
-                        Source::BloomSource::CreateInfo info{};
-                        info.context = context.get();
-                        info.upscal = "../Shaders/Bloom/Upsampler.hlsl";
-                        info.downscale = "../Shaders/Bloom/downSampler.hlsl";
-
-                        sources.bloom = std::make_shared<Source::BloomSource>(info);
                     }
                 }
             }
@@ -416,11 +360,6 @@ namespace mox
             eForge->addBluePrint(print);
         }
         #endif
-
-
-
-
-
             // {
             //     Model3::CreateInfo info{};
             //     info.color = glm::vec3(0.0f);
@@ -534,11 +473,8 @@ namespace mox
                 moxContext2* ctx = context.get();
 
                 {
-                    SourceCluster* clusters[] = {
-                        sources.buffers.get() , sources.images.get() , sources.atmo.get() , eForge->heap.get() , sources.textures.get() ,
-                        sources.lights.get() , sources.restir.get() , sources.vol.get() , sources.nrc.get() , sources.nkpd.get() , sources.jdu.get() , sources.mud.get() , sources.bloom.get(),
-                        sources.rsp.get() , sources.csm.get() , sources.lichen.get()
-                    };
+                    // only the ones which the graph does not create
+                    SourceCluster* clusters[] = { sources.atmo.get() , eForge->heap.get() };
 
                     for(SourceCluster* cluster : clusters)
                     {

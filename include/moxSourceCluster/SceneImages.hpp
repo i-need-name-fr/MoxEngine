@@ -30,21 +30,12 @@ namespace Source
         using RecordHiZFunctionType = std::function<ErrorDataOutput<void>(VkCommandBuffer& , Image::FrameTarget*)>; 
         inline static const std::string recordHiZFunctionName = "__recordHiZFunction__";
 
-        struct CreateInfo 
-        {
-            moxContext2* context{nullptr};
-            std::filesystem::path MSR_path{moxUndefinedBehavior};
-            // will add later translate the depth buffer to HiZ image and generate mips
-            std::filesystem::path HiZ_mips;
-            std::filesystem::path HiZ_translate;
-        };
-
         inline static const std::string Name = "SceneImages";
 
-        explicit SceneImages(const CreateInfo& info) : mox::MDL::MDLAutoCluster(info.context , Name)
+        explicit SceneImages(moxContext2* context) : mox::MDL::MDLAutoCluster(context , Name)
         {
             {
-                const auto result = _implInit(info);
+                const auto result = _implInit();
                 if(!result.has_value())
                 {
                     engineLogger(result);
@@ -234,7 +225,7 @@ namespace Source
         }
 
 
-        MOX_NO_DISCARD ErrorDataOutput<void> _implInit(const CreateInfo& input) noexcept
+        MOX_NO_DISCARD ErrorDataOutput<void> _implInit() noexcept
         {
             try
             {
@@ -551,15 +542,22 @@ namespace Source
             // here the MSR is created
 
             {
-                const auto result = utils::MSR::Execute(context , MultiScatterRoughness.get() , input.MSR_path);
+                const auto path = getStringParameter("SceneImagesShaderMultiScatter");
+                MOX_CHECK_RESULT(path)
+
+                const auto result = utils::MSR::Execute(context , MultiScatterRoughness.get() , path.value());
                 MOX_CHECK_RESULT(result)
             }
 
-            // the HiZ shaders are optional : without the paths there is no HiZ pass ( the pipes stay nullptr and the record function does nothing )
-            if(!input.HiZ_translate.empty() && !input.HiZ_mips.empty())
             {
+                const auto translate = getStringParameter("SceneImagesShaderHiZTranslate");
+                MOX_CHECK_RESULT(translate)
+
+                const auto mips = getStringParameter("SceneImagesShaderHiZMips");
+                MOX_CHECK_RESULT(mips)
+
                 {
-                    const auto result = _implCreatePipes(input);
+                    const auto result = _implCreatePipes(translate.value() , mips.value());
                     MOX_CHECK_RESULT(result)
                 }
 
@@ -573,7 +571,7 @@ namespace Source
         }
 
 
-        MOX_NO_DISCARD ErrorDataOutput<void> _implCreatePipes(const CreateInfo& input) noexcept
+        MOX_NO_DISCARD ErrorDataOutput<void> _implCreatePipes(const std::string& translatePath , const std::string& mipsPath) noexcept
         {
             try
             {
@@ -606,7 +604,7 @@ namespace Source
                         info.currentStage = VK_SHADER_STAGE_COMPUTE_BIT;
                         info.nextStage = 0;
                         info.layouts = {HiZTranslate->descriptorLayouts[0].get()};
-                        info.filePath = input.HiZ_translate.string();
+                        info.filePath = translatePath;
                         info.pushes = {};
 
                         HiZTranslate->addShader(info);
@@ -642,7 +640,7 @@ namespace Source
                         info.currentStage = VK_SHADER_STAGE_COMPUTE_BIT;
                         info.nextStage = 0;
                         info.layouts = {HiZGenerate->descriptorLayouts[0].get()};
-                        info.filePath = input.HiZ_mips.string();
+                        info.filePath = mipsPath;
                         info.pushes = {};
 
                         HiZGenerate->addShader(info);
