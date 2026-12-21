@@ -610,8 +610,8 @@ void main()
                         const float2 dSize = float2(directSize());
                         const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                         const float motionW = smoothstep(0.0f , ReSTIRPT::MOTION_TOLERANCE , length((prevUV - currentUV) * dSize));
+                        pt = ReSTIRPT::temporalReuse(seed , pt , prevIndirect , prevDirect , info , motionW);   // temporal first , then spatial
                         ReSTIRPT::processSpatial(seed , pt , info , prevIndirect , false);
-                        pt = ReSTIRPT::temporalReuse(seed , pt , prevIndirect , prevDirect , info , motionW);
                         spatialDone = true;
                     }
                 }

@@ -1280,8 +1280,8 @@ namespace RSP
     ReservoirRSP sampleRSPGI(GeneralObjectInfo info , inout uint seed , const uint2 indirectPixel , const uint index , ReservoirRSP res , out bool noHistory)
     {
         noHistory = false;
-        reuseGroup(seed , res , info , index);
 
+        // temporal first ( the new sample + its own history ) , then the spatial ones ( the group , the neighbours of the last frame )
         bool spatialDone = false;
         uint2 spatialCenter = indirectPixel;
         [branch] if(features.ReSTIRGI_temporal)
@@ -1303,13 +1303,18 @@ namespace RSP
                     const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
                     const float motionW = smoothstep(0.0f , ReSTIRGI::MOTION_TOLERANCE , length((uv - currentUV) * dSize));
 
-                    spatialDirection(seed , res , info , prevIndirect , false);
                     res = temporalDirection(seed , res , prevIndirect , info , motionW);
+                    reuseGroup(seed , res , info , index);
+                    spatialDirection(seed , res , info , prevIndirect , false);
                     spatialDone = true;
                 }
             }
         }
-        if(!spatialDone) spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0);
+        if(!spatialDone)
+        {
+            reuseGroup(seed , res , info , index);
+            spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0);
+        }
         noHistory = !spatialDone && features.ReSTIRGI_temporal != 0;
         return res;
     }

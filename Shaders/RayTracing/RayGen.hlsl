@@ -176,95 +176,61 @@ float3 AddSunDisc(float3 skyColor , float3 rayDir){
     return skyColor + disc * coverage;
 }
 
-// shadow calc
-float calculateShadows(float3 position , float3 direction , float maxDistance){
-    RayDesc ray;
-    ray.Origin = position;
-    ray.Direction = direction;
-    ray.TMax = maxDistance;
-    ray.TMin = 0.001f;
+// shadow calc : inline RayQuery , the alpha test of shadow_any_hit is done here ( checkTransHit ) , no hit shaders are called
 
-    ShadowRayPayLoad shadow;
-    shadow.inShadow = true;
-    shadow.depth = maxDistance;
-    TraceRay(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0x01 , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
-    const float data = (shadow.inShadow )? 0.0f  : 1.0f;
-    return data;
-}
-
-// this funcntion also 
-float calculateShadowAtt(float3 position , float3 direction , float maxDistance){
-    RayDesc ray;
-    ray.Origin = position;
-    ray.Direction = direction;
-    ray.TMax = maxDistance;
-    ray.TMin = 0.001f;
-
-    ShadowRayPayLoad shadow;
-    shadow.inShadow = true;
-    shadow.depth = maxDistance;
-    // no ACCEPT_FIRST_HIT : the depth has to be the one of the NEAREST blocker ( the first accepted hit can be a farther one ) , as in calculateSunShadow
-    TraceRay(TLAS, RAY_FLAG_NONE , 0x01 , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
-    float data = 1.0f;
-    if(!shadow.inShadow) return data;
-    // VISIBILITY of the lamp along this ray : r = depth / distance to the lamp . a blocker at the pixel ( r -> 0 ) gives 0 ( the full shadow ) , a blocker at the lamp
-    // ( r -> 1 ) gives 1 ( no shadow ) . it was 1 - r : the contact shadow was the brightest one and the far one the darkest
-    const float r = saturate(shadow.depth / max(maxDistance , 1e-20f));
-    return r;
-}
-
-// the shadow of the sun with a fade : how much of the sun reaches the pixel along this ray . 1 - nothing covers it , 0 - covered at once . the shadow gets weaker
-// with the distance from the pixel to what covers it ( the nearest hit along the ray to the sun , it is the depth that shadowHit.hlsl writes ) : it is fully gone at
-// fadeDistance ( smoothstep , features.sunShadowFade , in meters ) . fadeDistance 0 - no fade , the same as calculateShadows
-float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance){
-    RayDesc ray;
-    ray.Origin = position;
-    ray.Direction = direction;
-    ray.TMax = maxDistance;
-    ray.TMin = 0.001f;
-
-    ShadowRayPayLoad shadow;
-    shadow.inShadow = true;
-    shadow.depth = maxDistance;
-
-    if(fadeDistance <= 0.0f){
-        TraceRay(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
-        return shadow.inShadow ? 0.0f : 1.0f;
-    }
-
-    // no ACCEPT_FIRST_HIT : the closest hit shader runs for the NEAREST accepted hit ( the lamp bodies are ignored by the any hit ) , and its depth is what is needed
-    TraceRay(TLAS, RAY_FLAG_NONE , 0x01 , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
-    if(!shadow.inShadow) return 1.0f;
-    return smoothstep(0.0f , fadeDistance , shadow.depth);
-}
-
-// the same shadow and rawShadow : 1 - nothing stands on the way to the sun at all , 0 - something does ( the fade does not count in it ) . the light of the sun uses both ( see sunAffect )
-float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance , out float rawShadow){
-    RayDesc ray;
-    ray.Origin = position;
-    ray.Direction = direction;
-    ray.TMax = maxDistance;
-    ray.TMin = 0.001f;
-
-    ShadowRayPayLoad shadow;
-    shadow.inShadow = true;
-    shadow.depth = maxDistance;
-
-    if(fadeDistance <= 0.0f){
-        TraceRay(TLAS, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH , 0xFF , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
-        rawShadow = shadow.inShadow ? 0.0f : 1.0f;
-        return rawShadow;
-    }
-
-    TraceRay(TLAS, RAY_FLAG_NONE , 0x01 , RT_SHADOW_HIT , 0 , RT_SHADOW_MISS , ray, shadow);
-    if(!shadow.inShadow)
+// true : something stands on the way . the first accepted hit ends the search
+bool shadowQueryAny(const RayDesc ray , const uint mask)
+{
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+    query.TraceRayInline(TLAS , RAY_FLAG_NONE , mask , ray);
+    while(query.Proceed())
     {
-        rawShadow = 1.0f;
-        return 1.0f;
+        if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+           checkTransHit(query.CandidateTriangleBarycentrics() , query.CandidatePrimitiveIndex() , query.CandidateInstanceID()))
+            query.CommitNonOpaqueTriangleHit();
     }
+    return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+}
 
-    rawShadow = 0.0f;
-    return smoothstep(0.0f , fadeDistance , shadow.depth);
+// the distance to the NEAREST blocker ( CommittedRayT ) , ray.TMax : nothing on the way
+float shadowQueryNearest(const RayDesc ray , const uint mask)
+{
+    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+    query.TraceRayInline(TLAS , RAY_FLAG_NONE , mask , ray);
+    while(query.Proceed())
+    {
+        if(query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE &&
+           checkTransHit(query.CandidateTriangleBarycentrics() , query.CandidatePrimitiveIndex() , query.CandidateInstanceID()))
+            query.CommitNonOpaqueTriangleHit();   // the committed T shrinks , the farther candidates are skipped by the traversal
+    }
+    return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? query.CommittedRayT() : ray.TMax;
+}
+
+RayDesc shadowRay(const float3 position , const float3 direction , const float maxDistance)
+{
+    RayDesc ray;
+    ray.Origin = position;
+    ray.Direction = direction;
+    ray.TMax = maxDistance;
+    ray.TMin = 0.001f;
+    return ray;
+}
+
+float calculateShadows(float3 position , float3 direction , float maxDistance){
+    return shadowQueryAny(shadowRay(position , direction , maxDistance) , 0x01) ? 0.0f : 1.0f;
+}
+
+// VISIBILITY of the lamp along this ray : r = depth / distance to the lamp . a blocker at the pixel ( r -> 0 ) gives 0 ( the full shadow ) , a blocker at the lamp ( r -> 1 ) gives 1
+float calculateShadowAtt(float3 position , float3 direction , float maxDistance){
+    const float depth = shadowQueryNearest(shadowRay(position , direction , maxDistance) , 0x01);
+    if(depth >= maxDistance) return 1.0f;
+    return saturate(depth / max(maxDistance , 1e-20f));
+}
+
+// the hard shadow of the sun : 1 - nothing covers it , 0 - covered . rawShadow is the same ( sunAffect uses it )
+float calculateSunShadow(float3 position , float3 direction , float maxDistance , out float rawShadow){
+    rawShadow = shadowQueryAny(shadowRay(position , direction , maxDistance) , 0xFF) ? 0.0f : 1.0f;
+    return rawShadow;
 }
 
 float3 sampleCone(const float3 axis , const float cosAlpha , inout uint seed){
@@ -631,7 +597,7 @@ namespace ReSTIRGI{
             float sunAffect = 0.0f;
             if(sunNdotL > 0.0f){
                 float rawShadow;
-                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , features.sunShadowFade , rawShadow);
+                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , rawShadow);
                 sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
             }
             computeLight(data , L , sunDiffuse , sunSpecular);
@@ -936,7 +902,7 @@ namespace Reflection
             {
                 // the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
                 float rawShadow;
-                const float sunShadow = calculateSunShadow(rayOrigin , L , 1000.0f , features.sunShadowFade , rawShadow);
+                const float sunShadow = calculateSunShadow(rayOrigin , L , 1000.0f , rawShadow);
                 const float sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
                 float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
                 computeLight(info , L , sunDiffuse , sunSpecular);
@@ -1204,7 +1170,7 @@ void main()
                 if(sunNdotL > 0.0f){
                     const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
                     float rawShadow;
-                    const float shadow = calculateSunShadow(offsetRay(infoSS.P , infoSS.N , generalBuffer.playerPosition) , dir , 300.0f , features.sunShadowFade , rawShadow);
+                    const float shadow = calculateSunShadow(offsetRay(infoSS.P , infoSS.N , generalBuffer.playerPosition) , dir , 300.0f , rawShadow);
                     sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
                     sunShadow = (sunLuminance * shadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
                 }
@@ -1407,7 +1373,7 @@ void main()
                     const float3 sunOrigin = pos + L * 0.01f;
                     const float3 dir = randomInSunRadius(load.seed , sunBuffer , -sunBuffer.direction);
                     float rawShadow;
-                    float shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , dir , 300.0f , features.sunShadowFade , rawShadow);
+                    float shadow = calculateSunShadow(offsetRay(info.P , info.N , generalBuffer.playerPosition) , dir , 300.0f , rawShadow);
                     sunAffect = rawShadow == 1.0f || skyVisibility > 0.0f;
                     shadow = (sunLuminance * shadow + indirectLum) / max(indirectLum + sunLuminance , 1e-20);
                     sunShadow += shadow;

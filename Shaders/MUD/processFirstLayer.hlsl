@@ -57,7 +57,7 @@ AI::MUD::PixelSignals cachePixel(const uint entry , const int2 pixel)
         if(pixelCheck[q] == COLOR_PIXEL)
         {
             geometry = float4(positionImage[q].xyz , depthImage[q]);
-            s = AI::MUD::readPixelSignals(q);
+            s = AI::MUD::readPixelSignals(q , geometry.xyz , normalImage[q].xyz);   // P is the one of the cache : the reprojection does not read it again
             AI::MUD::pixelFeatures(s , f);
         }
     }

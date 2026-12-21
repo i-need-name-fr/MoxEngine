@@ -838,3 +838,9 @@ or Core at all if only passes use it
 
 Fixed MUD pulling 7ms to work , problem was with reading all the same data for literally nothing , fixed with groupshared memory
 Now MUD works at 60-90 FPS , better than JDU 
+
+
+## PATCH 21.12 
+
+Added **groupshared** reading pixels for Bilateral filtering , since it was pulling 1ms , now its 0.3
+Also fixed RayTracing pulling 5ms -> 3ms now

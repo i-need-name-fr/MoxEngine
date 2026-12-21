@@ -54,6 +54,8 @@ import<<2>> "include/AI/MUD/MUD.smox"
     StorageImage MUDIndirectResult<<PREV , ShaderRead>>
     StorageImage MUDMoments<<CURRENT , ShaderWrite>>
     StorageImage MUDMoments<<PREV , ShaderRead>>
-    StorageImage MUDAccumDiffuse<<ShaderBoth>>
-    StorageImage MUDAccumIndirect<<ShaderBoth>>
+    StorageImage MUDAccumDiffuse<<CURRENT , ShaderBoth>>
+    StorageImage MUDAccumDiffuse<<PREV , ShaderRead>>
+    StorageImage MUDAccumIndirect<<CURRENT , ShaderBoth>>
+    StorageImage MUDAccumIndirect<<PREV , ShaderRead>>
 }

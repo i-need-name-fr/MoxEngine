@@ -77,11 +77,15 @@ namespace MUD
 [[vk::binding(  49  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> momentsResult;
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  50  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> prevMoments;
-// the accumulated signals of this frame . the alpha of diffuse : the count of the history BEFORE this frame , the alpha of indirect : neighbourMask of the pixel
+// the accumulated signals of this frame ( ping pong , pure temporal : the history of the next frame ) . the alpha of diffuse : the count of the history BEFORE this frame , the alpha of indirect : neighbourMask of the pixel
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  51  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> accumDiffuse;
 [[vk::image_format("rgba16f")]]
-[[vk::binding(  52  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> accumIndirect;
+[[vk::binding(  52  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> prevAccumDiffuse;
+[[vk::image_format("rgba16f")]]
+[[vk::binding(  53  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> accumIndirect;
+[[vk::image_format("rgba16f")]]
+[[vk::binding(  54  ,   MOX_MUD_INCLUDED    )]] RWTexture2D<float4> prevAccumIndirect;
 
 // the same slope as coop::LEAKY_SLOPE of CoopVec.hlsl ( the gate of the backward pass is coop::leakyReluGate ) : the activation of the whole net is the leaky relu
 static const float LEAKY_SLOPE = 0.01f;
@@ -288,7 +292,7 @@ float3 readPrevIndirect(const uint2 prevDirectPixel)
 
 // the reads that depend on where the signals are kept : if the history of MUD lives in other images , only these change
 float3 readDiffuse(const uint2 directPixel){return diffuseImage[directPixel].xyz;}
-float3 readPrevDiffuse(const uint2 prevDirectPixel){return prevDiffuseResult[prevDirectPixel].xyz;}   // the denoised diffuse of the last frame
+float3 readPrevDiffuse(const uint2 prevDirectPixel){return prevAccumDiffuse[prevDirectPixel].xyz;}   // the accumulated diffuse of the last frame ( before the kernel )
 // indirect is on the low grid : bilinear , the taps are weighted by the geometry ( upsampleIndirect of IndirectPixels.hlsl , it reads this frame )
 float3 readIndirect(const uint2 directPixel){return upsampleIndirect(directPixel);}
 
@@ -378,7 +382,7 @@ struct History
 
 // 1 : the history is read by 4 taps with bilinear weights ( smoother , ~4 times more reads ) . 0 : by the nearest pixel ( 1 tap )
 #ifndef MOX_MUD_BILINEAR_HISTORY
-#define MOX_MUD_BILINEAR_HISTORY 0
+#define MOX_MUD_BILINEAR_HISTORY 1
 #endif
 #if MOX_MUD_BILINEAR_HISTORY
 static const uint HISTORY_TAPS = 4;
@@ -386,7 +390,8 @@ static const uint HISTORY_TAPS = 4;
 static const uint HISTORY_TAPS = 1;
 #endif
 
-History reprojectHistory(const uint2 directPixel)
+// P and N : the position and the normal of directPixel in this frame ( the caller already has them , e.g. from the cache )
+History reprojectHistory(const uint2 directPixel , const float3 P , const float3 N)
 {
     History history;
     history.diffuse = float3(0.0f , 0.0f , 0.0f);
@@ -399,8 +404,6 @@ History reprojectHistory(const uint2 directPixel)
     const float2 prevUV = (float2(directPixel) + 0.5f) / float2(dSize) + motionVector[directPixel];
     if(any(prevUV > float2(1.0f , 1.0f)) || any(prevUV < float2(0.0f , 0.0f))) return history;
 
-    const float3 P = positionImage[directPixel].xyz;
-    const float3 N = normalImage[directPixel].xyz;
     const float planeLimit = max(AI::NKPD::DISOCCLUSION_MIN_DISTANCE , length(P - generalBuffer.playerPosition) * AI::NKPD::DISOCCLUSION_RELATIVE);
 
     const float3 viewDirection = normalize(P - generalBuffer.playerPosition);
@@ -444,7 +447,7 @@ History reprojectHistory(const uint2 directPixel)
 #if MOX_MUD_TRAINING_REQUIRED
         history.indirect += weight * prevIndirectImage[q].xyz;
 #else
-        history.indirect += weight * prevIndirectResult[q].xyz;
+        history.indirect += weight * prevAccumIndirect[q].xyz;
         history.count += weight * prevDiffuseResult[q].a;
 #endif
         weightSum += weight;
@@ -463,6 +466,11 @@ History reprojectHistory(const uint2 directPixel)
 #endif
     history.valid = true;
     return history;
+}
+
+History reprojectHistory(const uint2 directPixel)
+{
+    return reprojectHistory(directPixel , positionImage[directPixel].xyz , normalImage[directPixel].xyz);
 }
 
 float4 nextMoments(const float3 diffuse , const float3 indirect , const History history)
@@ -675,16 +683,21 @@ struct PixelSignals
     float3 prevIndirect;
 };
 
-PixelSignals readPixelSignals(const uint2 q)
+PixelSignals readPixelSignals(const uint2 q , const float3 P , const float3 N)
 {
     PixelSignals s;
     // the SAME history as the accumulation reads ( the same tests ) : the net judges what is really accumulated
-    s.past = reprojectHistory(q);
+    s.past = reprojectHistory(q , P , N);
     s.diffuse = readDiffuse(q);
     s.indirect = readIndirect(q);
     s.prevDiffuse = s.past.valid ? s.past.diffuse : s.diffuse;
     s.prevIndirect = s.past.valid ? s.past.indirect : s.indirect;
     return s;
+}
+
+PixelSignals readPixelSignals(const uint2 q)
+{
+    return readPixelSignals(q , positionImage[q].xyz , normalImage[q].xyz);
 }
 
 // the 11 numbers do not depend on the centre of the window : a neighbour can take them ready

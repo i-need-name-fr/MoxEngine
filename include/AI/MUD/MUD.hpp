@@ -29,15 +29,10 @@ namespace AI
 
         inline static constexpr uint32_t levelCount = MOX_MUD_LEVEL_COUNT;
 
-        // every level is poolFactor times smaller than the last one on every axis ( the pooling over poolFactor x poolFactor pixels ) . the same number is POOL in MUD.hlsl
         inline static constexpr uint32_t poolFactor = 4ul;
 
         inline static constexpr uint32_t slotCount = levelCount * 2ul - 1ul;
 
-        // still have to decide how many inputs there should be , the least amount
-        // but probably diffuse.xyz , indirect.xyz , diff with history , but proably will be smth like 11 or less
-        // diffuse , indirect .xyz both             - 6
-        // lengths as a diff from history           - 8
         Buffer::pNeuralBuffer<8 , 112, "downScale_1"> downScale1; 
         Buffer::pNeuralBuffer<8 , window * window * 8, "downScale_2"> downScale2;
         Buffer::pNeuralBuffer<8 , window * window * 8, "downScale_3"> downScale3; // last downscale buffer
@@ -50,16 +45,11 @@ namespace AI
         Buffer::pDeviceReadableBuffer cascadeBuffer{};      // ::AI::MUD::Cascade [slotCount] : width , height and the offset of every slot in the translationBuffer
         Buffer::pDeviceReadableBuffer translationBuffer{};  // ::AI::MUD::Weights : one linear buffer for the outputs ( z ) of all the slots , between the layers
 
-        // the denoised diffuse of the full resolution ( ping pong ) : the last layer writes it , it is also the history of the next frame . diffuseImage stays the raw signal
-        // the last layer reads the neighbours of diffuseImage , so it can not write there ( the race between the threads )
         std::array<Image::pFrameTarget , 2> diffuseResult{};
-        // the same for the indirect light ( ping pong ) : the history of its temporal accumulation . the count of the history is the same one ( the alpha of diffuseResult )
         std::array<Image::pFrameTarget , 2> indirectResult{};
-        // the moments of the luminance ( ping pong ) : ( mean , mean of the square ) of the raw diffuse and of the raw indirect , the noise feature of the net . the same accumulation as the history
         std::array<Image::pFrameTarget , 2> momentsResult{};
-        // the accumulated signals of THIS frame : the first layer makes them once for every pixel , the last one reads up to 16 of them ( it made every one again before )
-        Image::pFrameTarget accumDiffuse{};
-        Image::pFrameTarget accumIndirect{};
+        std::array<Image::pFrameTarget , 2> accumDiffuse{};
+        std::array<Image::pFrameTarget , 2> accumIndirect{};
 
         using requestTranslate = std::function<void(VkCommandBuffer& , const mox::Source::AI::MUD::TranslateType)>;
         using requestAnnulment = std::function<void(VkCommandBuffer&)>;
@@ -89,7 +79,8 @@ namespace AI
             if(imagesCleared || !cmd) return;
             imagesCleared = true;
 
-            const std::array<Image::FrameTarget* , 6> images = {diffuseResult[0].get() , diffuseResult[1].get() , indirectResult[0].get() , indirectResult[1].get() , momentsResult[0].get() , momentsResult[1].get()};
+            const std::array<Image::FrameTarget* , 10> images = {diffuseResult[0].get() , diffuseResult[1].get() , indirectResult[0].get() , indirectResult[1].get() , momentsResult[0].get() , momentsResult[1].get() ,
+                                                                 accumDiffuse[0].get() , accumDiffuse[1].get() , accumIndirect[0].get() , accumIndirect[1].get()};
 
             const auto transition = [&](const bool fromUndefined , const VkAccessFlags2 access , const VkPipelineStageFlags2 stage) -> void
             {
@@ -181,8 +172,10 @@ namespace AI
             indirectResult[1] = nullptr;
             momentsResult[0] = nullptr;
             momentsResult[1] = nullptr;
-            accumDiffuse = nullptr;
-            accumIndirect = nullptr;
+            accumDiffuse[0] = nullptr;
+            accumDiffuse[1] = nullptr;
+            accumIndirect[0] = nullptr;
+            accumIndirect[1] = nullptr;
 
             SourceCluster::processDelete();
         }
@@ -324,8 +317,10 @@ namespace AI
                     indirectResult[1] = std::make_shared<Image::FrameTarget>(info);
                     momentsResult[0] = std::make_shared<Image::FrameTarget>(info);
                     momentsResult[1] = std::make_shared<Image::FrameTarget>(info);
-                    accumDiffuse = std::make_shared<Image::FrameTarget>(info);
-                    accumIndirect = std::make_shared<Image::FrameTarget>(info);
+                    accumDiffuse[0] = std::make_shared<Image::FrameTarget>(info);
+                    accumDiffuse[1] = std::make_shared<Image::FrameTarget>(info);
+                    accumIndirect[0] = std::make_shared<Image::FrameTarget>(info);
+                    accumIndirect[1] = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {
@@ -389,12 +384,12 @@ namespace AI
                 }
 
                 {
-                    const auto result = _implAddSource(accumDiffuse.get() , "MUDAccumDiffuse");
+                    const auto result = _implAddSource(accumDiffuse , "MUDAccumDiffuse");   // MUDAccumDiffuse_0 , MUDAccumDiffuse_1
                     MOX_CHECK_RESULT(result)
                 }
 
                 {
-                    const auto result = _implAddSource(accumIndirect.get() , "MUDAccumIndirect");
+                    const auto result = _implAddSource(accumIndirect , "MUDAccumIndirect");   // MUDAccumIndirect_0 , MUDAccumIndirect_1
                     MOX_CHECK_RESULT(result)
                 }
 
