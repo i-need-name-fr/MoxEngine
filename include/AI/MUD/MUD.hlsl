@@ -354,7 +354,7 @@ bool reproject(const uint2 directPixel , out uint2 prevDirectPixel)
 #if MOX_MUD_TRAINING_REQUIRED
 static const float MAX_HISTORY_FRAMES = 24.0f / 4.0f;
 #else
-static const float MAX_HISTORY_FRAMES = AI::NKPD::MAX_ACCUM_FRAMES;   // like JDU
+static const float MAX_HISTORY_FRAMES = 32.0f;   // 64 ( like JDU ) washes out a change of the light too slowly
 #endif
 
 // the count of the history that the pixel had BEFORE this frame ( 0 : none ) . inference : the alpha of diffuseResult of the last frame in the reprojected pixel

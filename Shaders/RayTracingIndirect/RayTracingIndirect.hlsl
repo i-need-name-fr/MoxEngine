@@ -1134,8 +1134,6 @@ namespace RSP
     }
 
 
-    // the NEW samples of the 64 pixels of the group : nobody has written them to a buffer yet , only the group can share them .
-    // no border here : a pixel of another group would have to ask its probes again ( the whole askRSP )
     struct SharedSurface
     {
         float3 position;
@@ -1144,8 +1142,10 @@ namespace RSP
     groupshared ReservoirRSP sharedReservoirs[64];   // M = 0 : the sky or outside of the image
     groupshared SharedSurface sharedSurfaces[64];
 
-    void reuseGroup(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , const uint index)
+    // returns how many neighbours of the group were taken
+    uint reuseGroup(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , const uint index)
     {
+        uint found = 0u;
         [loop] for(uint i = 0 ; i < MOX_RSP_GROUP_NEIGHBOURS ; i++)
         {
             uint pick = min(uint(rand(seed) * 63.0f) , 62u);
@@ -1162,10 +1162,13 @@ namespace RSP
             const float w = targetFunctionDirection(neighbour , main);
             if(w <= 0.0f) continue;   // the direction is below the horizon of this pixel
             a.update2(neighbour , w , 1.0f , rand(seed));
+            found++;
         }
+        return found;
     }
 
-    void spatialDirection(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , uint2 prevPixel , const bool noHistory)
+    // groupFound : the neighbours already taken by reuseGroup . readPrev = false : prevPixel is not on the last frame ( !validUV ) , its neighbours are garbage
+    void spatialDirection(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , uint2 prevPixel , const bool noHistory , const uint groupFound , const bool readPrev)
     {
         const uint2 iSize = indirectSize();
 
@@ -1174,9 +1177,9 @@ namespace RSP
 
         const float radius = ReSTIRGI::spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
         const uint count = noHistory ? MOX_RESTIR_SPATIAL_NO_HISTORY : MOX_RESTIR_SPATIAL;
-        uint found = 0u;
+        uint found = groupFound;
 
-        [loop] for(uint32_t i = 0 ; i < count ; i++)
+        [loop] for(uint32_t i = 0 ; i < (readPrev ? count : 0u) ; i++)
         {
             const uint id = uint(rand(seed) * 100.0f);
             float2 offset = PoissonDisk[id] * radius;
@@ -1213,15 +1216,33 @@ namespace RSP
                 start.M = MOX_RESTIR_SPATIAL_M_CAP;
             }
         }
-        else if(noHistory && found == 0u)
+        else if(noHistory && found == 0u && features.useLichen)
         {
+            // one direction per pixel : the Lichen of one place gives about the same answer , the neighbours give other places
             [loop] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
             {
+                GeneralObjectInfo prev = main;   // !readPrev : the pixel itself
+                if(readPrev)
+                {
+                    const uint id = uint(rand(seed) * 100.0f);
+                    float2 offset = PoissonDisk[id] * radius;
+                    const float angle = rand(seed) * 2.0f * PI;
+                    const float2 rot = float2(cos(angle) , sin(angle));
+                    offset = float2(offset.x * rot.x - offset.y * rot.y , offset.x * rot.y + offset.y * rot.x);
+                    const int2 pixel = int2(round(offset)) + int2(prevPixel);
+                    if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
+
+                    const int2 directPixel = prevDirectPixelOf(pixel);
+                    if(pixelCheck[directPixel] != COLOR_PIXEL) continue;   // the sky
+
+                    prev = ReSTIRGI::readPrevBuffer(main , directPixel);
+                    if(!ReSTIRGI::checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
+                }
+
                 float pdf;
                 float3 L;
                 sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , main.N , L , pdf);
-                float3 lichen = 0.0f;
-                if(features.useLichen) lichen = Lichen::askLichen(main.P , main.N , generalBuffer.playerPosition , L);
+                const float3 lichen = Lichen::askLichen(prev.P , prev.N , generalBuffer.playerPosition , L);
                 if(!any(lichen > 0.0f)) continue;
 
                 ReservoirRSP cached = (ReservoirRSP)0;
@@ -1283,6 +1304,7 @@ namespace RSP
 
         // temporal first ( the new sample + its own history ) , then the spatial ones ( the group , the neighbours of the last frame )
         bool spatialDone = false;
+        bool readPrev = features.ReSTIRGI_temporal == 0;   // without the temporal there is no reprojection : the old behaviour
         uint2 spatialCenter = indirectPixel;
         [branch] if(features.ReSTIRGI_temporal)
         {
@@ -1292,6 +1314,7 @@ namespace RSP
             uv.y = 1.0f - uv.y;
             const bool validUV = clipPos.w > 0.0f && (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f);
             if(clipPos.w > 0.0f) spatialCenter = uvToIndirectPixel(clamp(uv , 0.0f , 0.9999f));
+            readPrev = validUV;
             if(validUV)
             {
                 const uint2 prevIndirect = uvToIndirectPixel(uv);
@@ -1304,16 +1327,16 @@ namespace RSP
                     const float motionW = smoothstep(0.0f , ReSTIRGI::MOTION_TOLERANCE , length((uv - currentUV) * dSize));
 
                     res = temporalDirection(seed , res , prevIndirect , info , motionW);
-                    reuseGroup(seed , res , info , index);
-                    spatialDirection(seed , res , info , prevIndirect , false);
+                    const uint groupFound = reuseGroup(seed , res , info , index);
+                    spatialDirection(seed , res , info , prevIndirect , false , groupFound , true);
                     spatialDone = true;
                 }
             }
         }
         if(!spatialDone)
         {
-            reuseGroup(seed , res , info , index);
-            spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0);
+            const uint groupFound = reuseGroup(seed , res , info , index);
+            spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0 , groupFound , readPrev);
         }
         noHistory = !spatialDone && features.ReSTIRGI_temporal != 0;
         return res;

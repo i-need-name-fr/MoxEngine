@@ -18,6 +18,7 @@
 #include "../AI/NKPD/NKPD.hpp"
 #include "../AI/JDU/JDU.hpp"
 #include "../AI/MUD/MUD.hpp"
+#include "../AI/SWAMP/SWAMP.hpp"
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/AtmoScat.hpp"
 

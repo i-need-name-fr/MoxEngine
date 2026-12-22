@@ -844,3 +844,12 @@ Now MUD works at 60-90 FPS , better than JDU
 
 Added **groupshared** reading pixels for Bilateral filtering , since it was pulling 1ms , now its 0.3
 Also fixed RayTracing pulling 5ms -> 3ms now
+
+## PATCH 22.12
+
+Started on building high end denoiser named SWAMP :
+
+**Spatial-temporal Weighted Alpha Mox Predictor** - final denoiser as a end of the evolution that combines everything that i learn so far
+[SVGF , ReBLUR , NKPD , JDU , MUD] : all of these combined in one, same U - net but better realization 
+
+Started making shaders only : added SWAMP as a SourceCluster , therefore its only on building stage

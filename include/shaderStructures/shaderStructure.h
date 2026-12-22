@@ -74,6 +74,7 @@ static const float PI = 3.14159265f;
 #define MOX_CLOUD_DIVISOR_RESOLUTION 1ul
 #define MOX_JDU_TRAINING_REQUIRED 0 // 0 if its off , and 1 if its on
 #define MOX_MUD_TRAINING_REQUIRED 0
+#define MOX_SWAMP_TRAINING_REQUIRED 0
 
 // the raw indirect goes into the pool of JDU and indirectImage is the full resolution teacher ( NKPD ) : JDU is trained or MUD is trained ( they are never trained together )
 #if MOX_JDU_TRAINING_REQUIRED || MOX_MUD_TRAINING_REQUIRED
@@ -1304,6 +1305,7 @@ namespace ms
 #define MOX_NRC_RESOLUTION_DIVISOR 16ul
 
 #define MOX_MUD_LEVEL_COUNT 3u
+#define MOX_SWAMP_LEVEL_COUNT 3u
 
 namespace AI
 {
@@ -1416,6 +1418,120 @@ namespace AI
     #ifdef __cplusplus
             uint32_t lossCount;   // how many samples are in the sum
             float lossReport;     // the mean loss of the LAST full window ( training.hlsl )
+            uint32_t lossStep;    // the step of Adam when lossReport was made
+    #else
+            uint lossCount;
+            float lossReport;
+            uint lossStep;
+    #endif
+        };
+    }
+
+    namespace SWAMP
+    {
+        // z of the 8 neurons of one pixel of a slot ( 8 halves ) , the training : + dz ( 8 halves ) . the same as MUD::Weights
+        struct Weights
+        {
+            float data1;
+            float data2;
+            float data3;
+            float data4;
+
+        #if MOX_SWAMP_TRAINING_REQUIRED
+            float data5;
+            float data6;
+            float data7;
+            float data8;
+        #endif
+
+#ifndef __cplusplus
+            static float packHalves(const float a , const float b){return asfloat(f32tof16(a) | (f32tof16(b) << 16));}
+            static float2 unpackHalves(const float word){const uint bits = asuint(word); return float2(f16tof32(bits & 0xFFFFu) , f16tof32(bits >> 16));}
+
+            void storeZ(const float z[8])
+            {
+                data1 = packHalves(z[0] , z[1]);     data2 = packHalves(z[2] , z[3]);     data3 = packHalves(z[4] , z[5]);     data4 = packHalves(z[6] , z[7]);
+            }
+
+            void getZ(out float z[8])
+            {
+                float2 p = unpackHalves(data1); z[0] = p.x;  z[1] = p.y;
+                p = unpackHalves(data2);        z[2] = p.x;  z[3] = p.y;
+                p = unpackHalves(data3);        z[4] = p.x;  z[5] = p.y;
+                p = unpackHalves(data4);        z[6] = p.x;  z[7] = p.y;
+            }
+
+        #if MOX_SWAMP_TRAINING_REQUIRED
+            void storeDZ(const float dz[8])
+            {
+                data5 = packHalves(dz[0] , dz[1]);   data6 = packHalves(dz[2] , dz[3]);  data7 = packHalves(dz[4] , dz[5]);  data8 = packHalves(dz[6] , dz[7]);
+            }
+
+            void getDZ(out float dz[8])
+            {
+                float2 p = unpackHalves(data5);  dz[0] = p.x;  dz[1] = p.y;
+                p = unpackHalves(data6);         dz[2] = p.x;  dz[3] = p.y;
+                p = unpackHalves(data7);         dz[4] = p.x;  dz[5] = p.y;
+                p = unpackHalves(data8);         dz[6] = p.x;  dz[7] = p.y;
+            }
+        #else
+            void storeDZ(const float dz[8]){}
+            void getDZ(out float dz[8]){dz = (float[8])0;}
+        #endif
+#endif
+        };
+
+        struct OutputWeights
+        {
+            float data1;   // diffuse features 0 , 1
+            float data2;   // diffuse features 2 , 3
+            float data3;   // indirect features 0 , 1
+            float data4;   // indirect features 2 , 3
+            float data5;   // alpha diffuse , alpha indirect
+
+#ifndef __cplusplus
+            static float packHalves(const float a , const float b){return asfloat(f32tof16(a) | (f32tof16(b) << 16));}
+            static float2 unpackHalves(const float word){const uint bits = asuint(word); return float2(f16tof32(bits & 0xFFFFu) , f16tof32(bits >> 16));}
+
+            void store(const float4 diffuseFeatures , const float4 indirectFeatures , const float2 alpha)
+            {
+                data1 = packHalves(diffuseFeatures.x , diffuseFeatures.y);     data2 = packHalves(diffuseFeatures.z , diffuseFeatures.w);
+                data3 = packHalves(indirectFeatures.x , indirectFeatures.y);   data4 = packHalves(indirectFeatures.z , indirectFeatures.w);
+                data5 = packHalves(alpha.x , alpha.y);
+            }
+
+            float4 diffuseFeatures(){return float4(unpackHalves(data1) , unpackHalves(data2));}
+            float4 indirectFeatures(){return float4(unpackHalves(data3) , unpackHalves(data4));}
+            float2 alpha(){return unpackHalves(data5);}   // x : diffuse , y : indirect
+#endif
+        };
+
+        struct Cascade
+        {
+            uint32_t width;
+            uint32_t height;
+            uint32_t offset;
+            float padding1;
+        };
+
+        struct GeneralInfo
+        {
+    #ifdef __cplusplus
+            uint32_t width;
+            uint32_t height;
+            uint32_t validCount;
+            uint32_t stepCount;
+    #else
+            uint width;
+            uint height;
+            uint validCount;
+            uint stepCount;
+    #endif
+
+            float loss;           // the sum of the loss of the samples of the current window
+    #ifdef __cplusplus
+            uint32_t lossCount;   // how many samples are in the sum
+            float lossReport;     // the mean loss of the LAST full window
             uint32_t lossStep;    // the step of Adam when lossReport was made
     #else
             uint lossCount;

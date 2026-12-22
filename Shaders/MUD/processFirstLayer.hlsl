@@ -34,8 +34,11 @@ struct
 
 groupshared float16_t cacheValues[CACHE_COUNT * 11];   // layer 0 : the 11 numbers of the pixel ( FEATURE_COUNT ) , the others : h of the 8 neurons
 groupshared float4 cacheGeometry[CACHE_COUNT];         // layer 0 : the position and the depth , depth < 0 : the sky or outside of the screen
+groupshared float3 cacheDiffuse[CACHE_COUNT];          // layer 0 : the raw signals , for the blur of a young history
+groupshared float3 cacheIndirect[CACHE_COUNT];
 
-// the place of the k-th pixel of the border in the 10 x 10
+static const float YOUNG_HISTORY = 4.0f;
+
 int2 borderPixel(const uint k)
 {
     if(k < 10u) return int2(int(k) , 0);
@@ -63,12 +66,13 @@ AI::MUD::PixelSignals cachePixel(const uint entry , const int2 pixel)
     }
 
     cacheGeometry[entry] = geometry;
+    cacheDiffuse[entry] = s.diffuse;
+    cacheIndirect[entry] = s.indirect;
     [unroll]
     for(uint k = 0 ; k < 11 ; k++) cacheValues[entry * 11u + k] = float16_t(f[k]);
     return s;
 }
 
-// the other layers : h of a pixel of the layer that is read . outside of it h is zero
 void cacheNeurons(const uint layer , const uint entry , const int2 pixel)
 {
     float h[8];
@@ -156,6 +160,28 @@ void firstLayer(const uint2 id , const uint centre , const AI::MUD::PixelSignals
         // the last layer reads them , so it does not reproject anything itself
         float3 diffuse = own.diffuse;
         float3 indirect = own.indirect;
+
+        // a young history ( a disocclusion , the edge of the screen ) : the raw signal of 1 sample is blurred over the neighbours of the same surface
+        const float young = saturate(1.0f - own.past.count / YOUNG_HISTORY);
+        [branch] if(young > 0.0f)
+        {
+            float3 blurDiffuse = 0.0f;
+            float3 blurIndirect = 0.0f;
+            float weightSum = 0.0f;
+            [unroll]
+            for(uint i = 0 ; i < 9 ; i++)
+            {
+                if((validMask & (1u << i)) == 0u) continue;
+                const uint entry = uint(int(centre) + (int(i / 3u) - 1) * CACHE_SIZE + int(i % 3u) - 1);
+                const float w = (i == 4u) ? 2.0f : 1.0f;
+                blurDiffuse += w * cacheDiffuse[entry];
+                blurIndirect += w * cacheIndirect[entry];
+                weightSum += w;
+            }
+            diffuse = lerp(diffuse , blurDiffuse / weightSum , young);
+            indirect = lerp(indirect , blurIndirect / weightSum , young);
+        }
+
         float count;
         AI::MUD::accumulateFrom(own.past , diffuse , indirect , count);
         AI::MUD::accumDiffuse[id] = float4(diffuse , own.past.count);
