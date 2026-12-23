@@ -14,6 +14,8 @@
 #include "../../include/AI/NKPD/NKPD.hlsl"
 #define MOX_BLOOM_SOURCE_INCLUDED 5
 #include "../../include/moxSourceCluster/BloomSource.hlsl"
+#define MOX_SWAMP_INCLUDED 6
+#include "../../include/AI/SWAMP/SWAMP.hlsl"
 
 static const float FOG_SKY_DISTANCE = 20000.0f;
 
@@ -139,7 +141,15 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     float3 diffuse = diffuseImage[id.xy].xyz;
-    const float3 indirectSignal = features.NKPDTrain ? upsampleIndirect(id.xy) : indirectFullImage[id.xy].xyz;
+    float3 indirectSignal = features.NKPDTrain ? upsampleIndirect(id.xy) : indirectFullImage[id.xy].xyz;
+#if !MOX_SWAMP_TRAINING_REQUIRED
+    // SWAMP : its results replace the signals . in the training the net writes no result , the signals stay as they are
+    [branch] if(features.SWAMP)
+    {
+        diffuse = AI::SWAMP::diffuseResult[id.xy].xyz;
+        indirectSignal = AI::SWAMP::indirectResult[id.xy].xyz;
+    }
+#endif
 
     const float3 specular = specularImage[id.xy].xyz;
     const float3 albedo = max(albedoImage[id.xy].xyz , 0.02f);

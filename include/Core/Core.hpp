@@ -15,6 +15,7 @@
 #include "../moxSourceCluster/CascadeShadow.hpp"
 #include "../AI/JDU/JDU.hpp"
 #include "../AI/MUD/MUD.hpp"
+#include "../AI/SWAMP/SWAMP.hpp"
 // all the passes
 #include "../GeneralPasses/Passes.hpp"
 #include "../moxObject/EntityForge.hpp"
@@ -51,6 +52,7 @@ namespace mox
             Source::pLichen lichen{};
             Source::AI::pJDU jdu{};
             std::shared_ptr<Source::AI::MUD> mud{};
+            std::shared_ptr<Source::AI::SWAMP> swamp{};
             Source::pBloomSource bloom{};
             Source::pRSP rsp{};
         } sources;
@@ -189,6 +191,9 @@ namespace mox
             rspUpdate = nullptr;
             rspTrace = nullptr;
 
+            SWAMP1layer = nullptr;
+            SWAMPVariance = nullptr;
+
             mudTrain = nullptr;
             mudCopyRaw = nullptr;
 
@@ -211,6 +216,7 @@ namespace mox
             recordFunction = {};
             sources.jdu = nullptr;
             sources.mud = nullptr;
+            sources.swamp = nullptr;
             step("the sky manager");
             skyManager = nullptr;
             step("the entity forge ( the models and the heap )");
@@ -286,7 +292,7 @@ namespace mox
                             graph.createSource(sources.buffers) , graph.createSource(sources.images) ,
                             graph.createSource(sources.textures) , graph.createSource(sources.lights) , graph.createSource(sources.vol) ,
                             graph.createSource(sources.lichen) ,
-                            graph.createSource(sources.jdu) , graph.createSource(sources.mud) , graph.createSource(sources.rsp) ,
+                            graph.createSource(sources.jdu) , graph.createSource(sources.mud) , graph.createSource(sources.rsp) , graph.createSource(sources.swamp) ,
                             graph.createSource(sources.bloom)
                         };
 
@@ -880,6 +886,30 @@ namespace mox
                 }
 
                 {
+                    ComputeNode::CreateInfo info{};
+                    info.NodeName = "SWAMP1layer";
+                    info.condition = [](const GeneralFeatures&f )-> bool {return f.SWAMP;};
+                    info.context = ctx;
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.indirect = nullptr;
+                    info.path_S = "../Shaders/SWAMP/ProcessFirstLayer";
+
+                    SWAMP1layer = std::make_shared<ComputeNode>(info);
+                }
+
+                {
+                    ComputeNode::CreateInfo info{};
+                    info.NodeName = "SWAMPVariancePostProcess";
+                    info.condition = [](const GeneralFeatures&f )-> bool {return f.SWAMP;};
+                    info.context = ctx;
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.indirect = nullptr;
+                    info.path_S = "../Shaders/SWAMP/variancePostProcess";
+
+                    SWAMPVariance = std::make_shared<ComputeNode>(info);
+                }
+
+                {
                     Passes::MUDPass::CreateInfo info{};
                     info.context = ctx;
 #if MOX_MUD_TRAINING_REQUIRED
@@ -1119,6 +1149,7 @@ namespace mox
             featureSettings.NKPD = false;
             featureSettings.NKPDTrain = false;
             featureSettings.MUD = true;
+            featureSettings.SWAMP = false;   // the passes of SWAMP are not made yet
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = true;
             featureSettings.RSPPT = false;
@@ -1804,6 +1835,7 @@ namespace mox
             sources.images->cleanImages(cmd);
             if(sources.jdu) sources.jdu->cleanImages(cmd);   // the pool and the history of JDU : the first frame only
             if(sources.mud) sources.mud->cleanImages(cmd);   // the history of the diffuse of MUD : the first frame only
+            if(sources.swamp) sources.swamp->cleanImages(cmd);   // the histories of SWAMP : the first frame only
 
             if(requiredMode == RasterizationRequired){
                 const auto result = graph.executePath(cmd , RasterizationPath);
@@ -1973,6 +2005,10 @@ namespace mox
         pComputeNode mudTrain{};
         pComputeNode mudCopyRaw{};
         pComputeNode mudApply{};
+
+        pComputeNode SWAMP1layer{};
+        pComputeNode SWAMPVariance{};
+
         Passes::pMUDPass mudp{};
         Passes::pMUDbackstep mudb{};
 

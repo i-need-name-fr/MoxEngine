@@ -993,6 +993,7 @@ struct GeneralFeatures{
     uint32_t MUD;
     uint32_t cloudsRequired;
     float roughnessScale;
+    uint32_t SWAMP;   // PostProcess takes diffuse and indirect from the results of SWAMP
 #else
 
     uint AO;
@@ -1054,6 +1055,7 @@ struct GeneralFeatures{
     uint32_t MUD;
     uint32_t cloudsRequired;
     float roughnessScale;
+    uint32_t SWAMP;   // PostProcess takes diffuse and indirect from the results of SWAMP
 #endif
 };
 

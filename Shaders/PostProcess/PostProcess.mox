@@ -5,6 +5,7 @@ import<<2>> "include/moxSourceCluster/VolSource.smox"
 #include TextureHub<<3>>
 import<<4>> "include/AI/NKPD/NKPD.smox"
 import<<5>> "include/moxSourceCluster/BloomSource.smox"
+import<<6>> "include/AI/SWAMP/SWAMP.smox"
 
 [SceneImages]
 {
@@ -47,6 +48,12 @@ import<<5>> "include/moxSourceCluster/BloomSource.smox"
     UniformBuffer outputOffsetBuffer<<ShaderRead>>
     UniformBuffer outputPtrBuffer<<ShaderRead>>
     StorageBuffer outputWeightBuffer<<ShaderRead>>
+}
+
+[SWAMP]
+{
+    StorageImage SWAMPDiffuseResult<<CURRENT , ShaderRead>>
+    StorageImage SWAMPIndirectResult<<CURRENT , ShaderRead>>
 }
 
 [BloomSource]

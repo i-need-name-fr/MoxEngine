@@ -95,14 +95,12 @@ namespace SWAMP
 [[vk::image_format("rgba16f")]]
 [[vk::binding(  57  ,   MOX_SWAMP_INCLUDED  )]] RWTexture2D<float4> prevIndirectResult;
 
-// the types and the layouts of the cooperative vector ( the same values as in NRC.hlsl )
 static const int F16 = 0;
 static const int LAYOUT_ROW_MAJOR = 0;
 static const int LAYOUT_COLUMN_MAJOR = 1;
 static const int LAYOUT_INFERENCING_OPTIMAL = 2;
 static const int LAYOUT_TRAINING_OPTIMAL = 3;
 
-// the same slope as coop::LEAKY_SLOPE of CoopVec.hlsl
 static const float LEAKY_SLOPE = 0.01f;
 
 // the layout of the net
@@ -112,7 +110,6 @@ static const uint WINDOW = 3;           // the window of the layers after down1
 static const uint OUTPUT_COUNT = 16;    // up3 : 4 features diffuse , 4 features indirect , 2 alpha , 6 free
 static const uint FEATURE_COUNT = 4;    // the features of one signal
 
-// the pooling : every level is POOL times smaller on every axis ( SWAMP.hpp : poolFactor )
 static const uint POOL = 4;
 
 #define MOX_SWAMP_MAX_ACCUMULATED_FRAMES 32u
@@ -124,7 +121,6 @@ uint outputIndex(const uint2 pixel)
     return pixel.y * SWAMPGeneral[0].width + pixel.x;
 }
 
-// the spatial weight between two pixels from their features
 float featureWeight(const float4 a , const float4 b)
 {
     const float4 d = a - b;
@@ -143,6 +139,75 @@ float relativeDifference(const float a , const float b)
     return (a - b) / (a + b + 1e-4f);
 }
 
+void accumulateSlot(const uint slot , const int2 pixel , const float weight , inout float sum[8])
+{
+    const Cascade c = SWAMPCascade[slot];
+    const uint2 p = uint2(clamp(pixel , int2(0 , 0) , int2(int(c.width) - 1 , int(c.height) - 1)));
+    Weights w = SWAMPTranslation[c.offset + p.y * c.width + p.x];
+    float h[8];
+    w.getZ(h);
+    [unroll]
+    for(uint i = 0 ; i < 8 ; i++) sum[i] += weight * (h[i] > 0.0f ? h[i] : LEAKY_SLOPE * h[i]);
+}
+
+static const uint POOL_AREA = POOL * POOL;
+
+void readDownscale(const int2 pixel , const uint layer , out float h[8])
+{
+    float sum[8] = (float[8])0;
+    const Cascade current = SWAMPCascade[layer];
+    const Cascade source = SWAMPCascade[layer - 1u];
+
+    if(any(pixel < int2(0 , 0)) || any(pixel >= int2(int(current.width) , int(current.height))))
+    {
+        h = sum;
+        return;
+    }
+
+    const int2 origin = pixel * int(POOL);
+    float count = 0.0f;
+    [unroll]
+    for(uint i = 0 ; i < POOL_AREA ; i++)
+    {
+        const int2 tap = origin + int2(int(i % POOL) , int(i / POOL));
+        if(any(tap >= int2(int(source.width) , int(source.height)))) continue;
+        accumulateSlot(layer - 1u , tap , 1.0f , sum);
+        count += 1.0f;
+    }
+
+    const float inverse = count > 0.0f ? 1.0f / count : 0.0f;
+    [unroll]
+    for(uint k = 0 ; k < 8 ; k++) sum[k] *= inverse;
+    h = sum;
+}
+
+// UPSCALE : the slot layer - 1 is SMALLER ( POOL x ) . the pixel of the layer reads the 4 pixels of the small one around its centre , bilinear
+void readUpscale(const int2 pixel , const uint layer , out float h[8])
+{
+    float sum[8] = (float[8])0;
+    const Cascade current = SWAMPCascade[layer];
+    const Cascade source = SWAMPCascade[layer - 1u];
+
+    if(any(pixel < int2(0 , 0)) || any(pixel >= int2(int(current.width) , int(current.height))))
+    {
+        h = sum;
+        return;
+    }
+
+    // the centre of the pixel in the grid of the small slot : the centres of the pixels are at i + 0.5
+    const float2 gridPosition = (float2(pixel) + 0.5f) * float2(float(source.width) / float(current.width) , float(source.height) / float(current.height)) - 0.5f;
+    const float2 base = floor(gridPosition);
+    const float2 fraction = gridPosition - base;
+    
+    [unroll]
+    for(uint i = 0 ; i < 4 ; i++)
+    {
+        const int2 offset = int2(int(i & 1u) , int(i >> 1u));
+        const float weight = (offset.x == 0 ? 1.0f - fraction.x : fraction.x) * (offset.y == 0 ? 1.0f - fraction.y : fraction.y);
+        accumulateSlot(layer - 1u , int2(base) + offset , weight , sum);   // clamped : the edge repeats
+    }
+    h = sum;
+}
 }
 }
 
