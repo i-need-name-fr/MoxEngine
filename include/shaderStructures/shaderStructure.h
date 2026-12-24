@@ -79,9 +79,13 @@ static const float PI = 3.14159265f;
 // the raw indirect goes into the pool of JDU and indirectImage is the full resolution teacher ( NKPD ) : JDU is trained or MUD is trained ( they are never trained together )
 #if MOX_JDU_TRAINING_REQUIRED || MOX_MUD_TRAINING_REQUIRED
     #define MOX_INDIRECT_POOL_REQUIRED 1
-    #define MOX_JDU_TRAINING_MOVING_REQUIRED 0 // rename later
 #else
     #define MOX_INDIRECT_POOL_REQUIRED 0
+#endif
+
+// the camera moves by itself : any of the trainings
+#if MOX_JDU_TRAINING_REQUIRED || MOX_MUD_TRAINING_REQUIRED || MOX_SWAMP_TRAINING_REQUIRED
+    #define MOX_JDU_TRAINING_MOVING_REQUIRED 1 // rename later
 #endif
 
 #define MOX_JDU_DEBUG 0
@@ -994,6 +998,7 @@ struct GeneralFeatures{
     uint32_t cloudsRequired;
     float roughnessScale;
     uint32_t SWAMP;   // PostProcess takes diffuse and indirect from the results of SWAMP
+    uint32_t JDU;     // the indirect of the frame is denoised by JDU
 #else
 
     uint AO;
@@ -1056,6 +1061,7 @@ struct GeneralFeatures{
     uint32_t cloudsRequired;
     float roughnessScale;
     uint32_t SWAMP;   // PostProcess takes diffuse and indirect from the results of SWAMP
+    uint32_t JDU;     // the indirect of the frame is denoised by JDU
 #endif
 };
 

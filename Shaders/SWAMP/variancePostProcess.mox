@@ -1,0 +1,34 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/AI/SWAMP/SWAMP.smox"
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage positionImage<<PREV , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<PREV , ShaderRead>>
+    StorageImage diffuseImage<<CURRENT , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage motionVector<<ShaderRead>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[SWAMP]
+{
+    StorageImage SWAMPAccumDiffuse<<CURRENT , ShaderWrite>>
+    StorageImage SWAMPAccumDiffuse<<PREV , ShaderRead>>
+    StorageImage SWAMPAccumIndirect<<CURRENT , ShaderWrite>>
+    StorageImage SWAMPAccumIndirect<<PREV , ShaderRead>>
+    StorageImage SWAMPDiffuseVariance<<CURRENT , ShaderWrite>>
+    StorageImage SWAMPDiffuseVariance<<PREV , ShaderRead>>
+    StorageImage SWAMPIndirectVariance<<CURRENT , ShaderWrite>>
+    StorageImage SWAMPIndirectVariance<<PREV , ShaderRead>>
+}

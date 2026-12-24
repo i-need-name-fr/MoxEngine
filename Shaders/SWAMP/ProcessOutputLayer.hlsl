@@ -17,14 +17,15 @@
     #include "../../include/AI/JDU/JDU.hlsl"
 #endif
 
-// two dispatches of this shader , a barrier between them :
-//   pass 0 : temporal -> the history ( accumDiffuse , accumIndirect ) and the full resolution indirect for the spatial
-//   pass 1 : spatial ( like ReBLUR : a disk of taps , the weights are from the features of the net ) -> diffuseResult , indirectResult
 [[vk::push_constant]]
 struct
 {
     uint32_t pass;
 } push;
+
+#define MOX_SWAMP_DEBUG_NO_ALPHA 1      // 1 : the alpha of the net is ignored , a pure accumulation
+#define MOX_SWAMP_DEBUG_NO_FEATURES 0   // 1 : the spatial weights are only from depth and normal
+#define MOX_SWAMP_DEBUG_HISTORY 0       // 1 : the length of the history : red is no history , green is the full one ( only with training 0 )
 
 static const float DISOCCLUSION_MIN_DISTANCE = 0.1f;
 static const float DISOCCLUSION_RELATIVE = 0.04f;
@@ -41,8 +42,14 @@ bool checkDisocclusion(const uint2 currentPixel , const uint2 prevPixel)
     const float planeDistance = abs(dot(prevPosition.xyz - P , N));
     if(planeDistance > max(DISOCCLUSION_MIN_DISTANCE , viewDistance * DISOCCLUSION_RELATIVE)) return false;
 
+    // the plane alone lets a column in front of a wall through : the points themselves have to be near too ( like pointLimit of MUD )
+    const float footprint = max(2.0f * viewDistance / (abs(generalBuffer.projOnly[1][1]) * float(directSize().y)) , 1e-5f);
+    const float facing = abs(dot(N , (P - generalBuffer.playerPosition) / max(viewDistance , 1e-4f)));
+    if(length(prevPosition.xyz - P) > 2.0f * footprint / max(facing , 0.25f)) return false;
     return dot(N , prevNormalImage[prevPixel].xyz) >= 0.7f;
 }
+
+#include "../../include/AI/SWAMP/SWAMPHistory.hlsl"
 
 // add here please the difference between casual usage of SWAMP and training ( since each requires different reading )
 void readDiffuse(const uint2 pixel , out float3 diffuse)
@@ -59,121 +66,31 @@ void readIndirect(const uint2 pixel , out float3 indirect)
     const uint2 size = directSize();
     indirect = 0.0f;
     [branch] if(any(pixel >= size)) return;
-    // we dont need jitter , since it produce even more noise , thats why we want it to be static
-    // NOTE: if the image is going to be blurred , im going to set true , since jitter provide with more information about the geometry
-    // due to different in size of indirect image
     indirect = upsampleIndirect(pixel , false); 
-}
-
-void reprojectHistory(const uint2 pixel , out uint2 prevPixel , out bool hasHistory)
-{
-    hasHistory = false;
-    prevPixel = 0;
-    const uint2 size = directSize();
-    [branch] if(any(pixel >= size)) return;  
-
-    // the motion vector has the motion of the camera and of the objects ( the same as variancePostProcess.hlsl )
-    const float2 prevUV = (float2(pixel) + 0.5f) / float2(size) + motionVector[pixel];
-    hasHistory = (all(prevUV >= 0.0f) && all(prevUV <= 1.0f));
-    if(hasHistory) prevPixel = min(uint2(prevUV * float2(size)) , size - 1u);
-}
-
-float prevIndirectTaps(const uint2 pixel , const uint2 prevPixel , const bool requiredJitter , out uint2 taps[4] , out float weights[4])
-{
-    const uint2 iSize = indirectSize();
-    const uint2 dSize = directSize();
-
-    const float3 P = positionImage[pixel].xyz;
-    const float3 N = normalImage[pixel].xyz;
-    const float tolerance = max(0.05f , length(P - generalBuffer.playerPosition) * 0.02f);
-
-    const float2 gridPosition = (float2(prevPixel) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f;
-    const float2 base = floor(gridPosition);
-
-    float weightSum = 0.0f;
-    [unroll]
-    for(int i = 0 ; i < 4 ; i++)
-    {
-        const uint2 tap = uint2(clamp(int2(base) + int2(i & 1 , i >> 1) , int2(0 , 0) , int2(iSize) - 1));
-        taps[i] = tap;
-        weights[i] = 0.0f;
-
-        const uint2 tapDirect = prevDirectPixelOf(tap);
-        const float4 tapPosition = prevPositionImage[tapDirect];
-        if(tapPosition.w == 0.0f) continue;   // the sky of the last frame
-
-        const float2 realGrid = requiredJitter ? (float2(tapDirect) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f
-                                               : float2(tap);
-        const float2 tent = saturate(1.0f - abs(realGrid - gridPosition) / 1.5f);
-
-        const float planeDistance = abs(dot(tapPosition.xyz - P , N));
-        const float geometry = exp(-2.0f * planeDistance / tolerance) * pow(saturate(dot(N , prevNormalImage[tapDirect].xyz)) , 16.0f);
-
-        weights[i] = tent.x * tent.y * geometry;
-        weightSum += weights[i];
-    }
-    return weightSum;
-}
-
-float4 upsamplePrevIndirect(const uint2 pixel , const uint2 prevPixel , const bool requiredJitter = true)
-{
-    uint2 taps[4];
-    float weights[4];
-    const float weightSum = prevIndirectTaps(pixel , prevPixel , requiredJitter , taps , weights);
-    if(weightSum < 1e-5f) return 0.0f;
-
-    float4 sum = 0.0f;
-    [unroll]
-    for(int i = 0 ; i < 4 ; i++) sum += AI::SWAMP::prevAccumIndirect[taps[i]] * weights[i];
-    return sum / weightSum;
-}
-
-void readPrevDiffuse(const uint2 pixel , const uint2 prevPixel , const bool hasHistory , out float3 diffuse , out float count)
-{
-    diffuse = 0.0f;
-    count = 0.0f;
-    [branch] if(!hasHistory || !checkDisocclusion(pixel , prevPixel)) return;
-
-    const float4 history = AI::SWAMP::prevAccumDiffuse[prevPixel];
-    diffuse = history.xyz;
-    count = history.a;
-}
-
-void readPrevIndirect(const uint2 pixel , const uint2 prevPixel , const bool hasHistory , out float3 indirect , out float count)
-{
-    indirect = 0.0f;
-    count = 0.0f;
-    [branch] if(!hasHistory) return;
-
-    // the same static weights as readIndirect
-    const float4 history = upsamplePrevIndirect(pixel , prevPixel , false);
-    indirect = history.xyz;
-    count = history.a;
-}
-
-// accumIndirect has the size of the indirect image : only the pixel that the indirect pixel looks at writes it
-void writeIndirectHistory(const uint2 pixel , const float4 value)
-{
-    const uint2 iPixel = directToIndirectPixel(pixel);
-    const uint2 owner = indirectToDirectPixel(iPixel , indirectJitter(iPixel , generalBuffer.frameIndex));
-    if(all(owner == pixel)) AI::SWAMP::accumIndirect[iPixel] = value;
 }
 
 static const float DEPTH_SIGMA = 8.0f;
 static const float NORMAL_POWER = 128.0f;
 
-// the radius of the disk in pixels : SPATIAL_MAX_RADIUS up to SPATIAL_REFERENCE_DISTANCE , further it is 1 / distance ( the same size in the world )
-static const float SPATIAL_MAX_RADIUS = 16.0f;
+// the radius of the disk in pixels , like ReBLUR : by the hit distance ( a near occluder : a sharp shadow , a small radius ) and by the history
+static const float SPATIAL_MAX_RADIUS = 32.0f;
 static const float SPATIAL_MIN_RADIUS = 2.0f;
-static const float SPATIAL_REFERENCE_DISTANCE = 3.0f;
+static const float MAX_HIT_DISTANCE = 50.0f;
+static const float YOUNG_HISTORY = 6.0f;      // a shorter history takes more taps
 
-#define MOX_SWAMP_SPATIAL_TAPS 8
-
-static const float2 SPATIAL_DISK[MOX_SWAMP_SPATIAL_TAPS] =
+float spatialRadius(const uint2 pixel , const float historyCount)
 {
-    float2(-0.613f , 0.617f) , float2( 0.170f , -0.040f) , float2( 0.791f , 0.194f) , float2(-0.299f , -0.791f) ,
-    float2( 0.645f , -0.694f) , float2(-0.817f , -0.271f) , float2( 0.345f , 0.827f) , float2(-0.109f , 0.349f)
-};
+    // one disk for both signals : the nearer of the two hits . the diffuse without an occluder is 10000
+    const float hit = min(min(diffuseDistance[pixel] , indirectDistance[directToIndirectPixel(pixel)]) , MAX_HIT_DISTANCE);
+    const float normalizedHit = hit / max(depthImage[pixel].x , 1e-4f);
+
+    // the longer the history , the smaller the radius , but never 0
+    const float historyFactor = saturate(1.0f - historyCount / float(MOX_SWAMP_MAX_ACCUMULATED_FRAMES));
+    return clamp(normalizedHit * SPATIAL_MAX_RADIUS * lerp(0.25f , 1.0f , historyFactor) , SPATIAL_MIN_RADIUS , SPATIAL_MAX_RADIUS);
+}
+
+#define MOX_SWAMP_SPATIAL_TAPS 16       // a young history . the first points of PoissonDisk ( shaderStructure.h )
+#define MOX_SWAMP_SPATIAL_OLD_TAPS 8    // from YOUNG_HISTORY frames
 
 void temporalPass(const uint2 pixel)
 {
@@ -181,25 +98,33 @@ void temporalPass(const uint2 pixel)
     {
         // the sky : no history , so nothing old stays in the images
         AI::SWAMP::accumDiffuse[pixel] = 0.0f;
-        writeIndirectHistory(pixel , 0.0f);
-        AI::SWAMP::prevIndirectResult[pixel] = 0.0f;
+        AI::SWAMP::accumIndirect[pixel] = 0.0f;
+#if !MOX_SWAMP_TRAINING_REQUIRED
+        diffuseHistoryImage[pixel] = 0.0f;
+#endif
         return;
     }
 
+#if MOX_SWAMP_DEBUG_NO_ALPHA
+    const float2 netAlpha = 0.0f;
+#else
     const float2 netAlpha = AI::SWAMP::SWAMPOutput[AI::SWAMP::outputIndex(pixel)].alpha();
+#endif
 
     float3 diffuse , indirect;
     readDiffuse(pixel , diffuse);
     readIndirect(pixel , indirect);
 
-    uint2 prevPixel;
-    bool hasHistory;
-    reprojectHistory(pixel , prevPixel , hasHistory);
+    float2 prevPosition;
+    const bool hasHistory = reprojectPosition(pixel , prevPosition);
 
-    float3 prevDiffuse , prevIndirect;
-    float countDiffuse , countIndirect;
-    readPrevDiffuse(pixel , prevPixel , hasHistory , prevDiffuse , countDiffuse);
-    readPrevIndirect(pixel , prevPixel , hasHistory , prevIndirect , countIndirect);
+    float4 historyDiffuse , historyIndirect;
+    readHistory(pixel , prevPosition , hasHistory , historyDiffuse , historyIndirect);
+
+    const float3 prevDiffuse = historyDiffuse.xyz;
+    const float3 prevIndirect = historyIndirect.xyz;
+    const float countDiffuse = historyDiffuse.a;
+    const float countIndirect = historyIndirect.a;
 
     // the alpha of the net , but not less than the running average 1 / ( count + 1 ) . without history ( count 0 ) it is 1
     const float alphaDiffuse = max(netAlpha.x , 1.0f / (countDiffuse + 1.0f));
@@ -213,9 +138,12 @@ void temporalPass(const uint2 pixel)
     AI::SWAMP::accumDiffuse[pixel] = float4(diffuse , 1.0f / max(alphaDiffuse , minAlpha));
 
     const float4 indirectAccumulated = float4(indirect , 1.0f / max(alphaIndirect , minAlpha));
-    writeIndirectHistory(pixel , indirectAccumulated);
-    // prevIndirectResult is free ( the result of the last frame is not read ) : the full resolution input of the spatial
-    AI::SWAMP::prevIndirectResult[pixel] = indirectAccumulated;
+    AI::SWAMP::accumIndirect[pixel] = indirectAccumulated;
+
+#if !MOX_SWAMP_TRAINING_REQUIRED
+    // the length of the history for the other passes ( the shadows of the next frame ) , r : diffuse , g : indirect . in training it is written by ReBLUR
+    diffuseHistoryImage[pixel] = float4(1.0f / max(alphaDiffuse , minAlpha) , indirectAccumulated.a , 0.0f , 0.0f);
+#endif
 }
 
 void spatialPass(const uint2 pixel)
@@ -228,7 +156,7 @@ void spatialPass(const uint2 pixel)
     }
 
     const float4 centerDiffuse = AI::SWAMP::accumDiffuse[pixel];
-    const float4 centerIndirect = AI::SWAMP::prevIndirectResult[pixel];
+    const float4 centerIndirect = AI::SWAMP::accumIndirect[pixel];
 
     AI::SWAMP::OutputWeights centerWeights = AI::SWAMP::SWAMPOutput[AI::SWAMP::outputIndex(pixel)];
     const float4 centerFeaturesDiffuse = centerWeights.diffuseFeatures();
@@ -237,8 +165,11 @@ void spatialPass(const uint2 pixel)
     const float centerDepth = depthImage[pixel].x;
     const float3 centerNormal = normalImage[pixel].xyz;
 
-    const float viewDistance = length(positionImage[pixel].xyz - generalBuffer.playerPosition);
-    const float radius = clamp(SPATIAL_MAX_RADIUS * SPATIAL_REFERENCE_DISTANCE / max(viewDistance , SPATIAL_REFERENCE_DISTANCE) , SPATIAL_MIN_RADIUS , SPATIAL_MAX_RADIUS);
+    const float historyCount = min(centerDiffuse.a , centerIndirect.a);
+    const float young = saturate((YOUNG_HISTORY - historyCount) / (YOUNG_HISTORY - 1.0f));
+    // the younger the history , the nearer the radius is to the maximal one , whatever the hit distance says
+    const float radius = lerp(spatialRadius(pixel , historyCount) , SPATIAL_MAX_RADIUS , young);
+    const uint tapCount = young > 0.0f ? MOX_SWAMP_SPATIAL_TAPS : MOX_SWAMP_SPATIAL_OLD_TAPS;
 
     // the disk turns in every pixel and every frame
     uint seed = initSeed(pixel , generalBuffer.frameIndex);
@@ -255,7 +186,8 @@ void spatialPass(const uint2 pixel)
 
     [unroll] for(uint i = 0 ; i < MOX_SWAMP_SPATIAL_TAPS ; i++)
     {
-        const float2 disk = SPATIAL_DISK[i];
+        if(i >= tapCount) break;
+        const float2 disk = PoissonDisk[i];
         const float2 offset = float2(disk.x * rotationCos - disk.y * rotationSin , disk.x * rotationSin + disk.y * rotationCos) * radius;
         const int2 tap = int2(pixel) + int2(round(offset));
 
@@ -269,18 +201,30 @@ void spatialPass(const uint2 pixel)
         const float depthW = exp(-abs(centerDepth - depthImage[tap].x) / max(centerDepth , 1e-4f) * DEPTH_SIGMA);
         const float normalW = pow(saturate(dot(centerNormal , normalImage[tap].xyz)) , NORMAL_POWER);
 
+#if MOX_SWAMP_DEBUG_NO_FEATURES
+        const float diffuseW = depthW * normalW;
+        const float indirectW = depthW * normalW;
+#else
         const float diffuseW = depthW * normalW * exp(-dot(diffuseD , diffuseD));
         const float indirectW = depthW * normalW * exp(-dot(indirectD , indirectD));
+#endif
 
         sumDiffuse += diffuseW * AI::SWAMP::accumDiffuse[tap].xyz;
         weightDiffuse += diffuseW;
 
-        sumIndirect += indirectW * AI::SWAMP::prevIndirectResult[tap].xyz;
+        sumIndirect += indirectW * AI::SWAMP::accumIndirect[tap].xyz;
         weightIndirect += indirectW;
     }
 
     AI::SWAMP::diffuseResult[pixel] = float4(sumDiffuse / weightDiffuse , centerDiffuse.a);
     AI::SWAMP::indirectResult[pixel] = float4(sumIndirect / weightIndirect , centerIndirect.a);
+
+#if MOX_SWAMP_DEBUG_HISTORY
+    // the shorter of the two histories , from 1 frame to MOX_SWAMP_MAX_ACCUMULATED_FRAMES
+    const float historyLength = saturate((min(centerDiffuse.a , centerIndirect.a) - 1.0f) / (float(MOX_SWAMP_MAX_ACCUMULATED_FRAMES) - 1.0f));
+    AI::SWAMP::diffuseResult[pixel] = float4(1.0f - historyLength , historyLength , 0.0f , centerDiffuse.a);
+    AI::SWAMP::indirectResult[pixel] = float4(0.0f , 0.0f , 0.0f , centerIndirect.a);
+#endif
 }
 
 [shader("compute")]

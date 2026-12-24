@@ -192,10 +192,14 @@ namespace mox
             rspTrace = nullptr;
 
             SWAMP1layer = nullptr;
-            SWAMPVariance = nullptr;
+            swampHidden = nullptr;
+            swampOutput = nullptr;
 
             mudTrain = nullptr;
             mudCopyRaw = nullptr;
+            swampCopyRaw = nullptr;
+            swampTrain = nullptr;
+            swampBack = nullptr;
 
             lichenRecycle = nullptr;
             lichenSpawn = nullptr;
@@ -576,7 +580,7 @@ namespace mox
                         info.NodeName = name;
                         info.path_S = path;
                         info.dispatchExtent = indirect ? indirectThreads : diffuseThreads;
-                        info.condition = indirect ? Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.NKPDTrain != 0;})
+                        info.condition = indirect ? Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.NKPDTrain != 0 || (MOX_SWAMP_TRAINING_REQUIRED && f.SWAMP != 0);})
                                                   : Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.ReBLUR != 0;});
                         info.push = indirect ? 1u : 0u;
                         return std::make_shared<Passes::ReBLURNode>(info);
@@ -776,7 +780,7 @@ namespace mox
                     info.NodeName = "JDUPass";
                     info.path_S = "../Shaders/JDU/JDUPass";
                     info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (!f.MUD || MOX_MUD_TRAINING_REQUIRED);};   // the training of MUD : the last layer writes nothing , indirectFullImage comes from JDU
+                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (f.JDU || (MOX_MUD_TRAINING_REQUIRED && f.MUD));};   // the training of MUD : the last layer writes nothing , indirectFullImage comes from JDU
                     jdup = std::make_shared<ComputeNode>(info);
                 }
 
@@ -790,7 +794,7 @@ namespace mox
 #else
                     info.dispatchExtent = ComputeNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
 #endif
-                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (!f.MUD || MOX_MUD_TRAINING_REQUIRED);};
+                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (f.JDU || (MOX_MUD_TRAINING_REQUIRED && f.MUD));};
                     jdur = std::make_shared<ComputeNode>(info);
                 }
 
@@ -897,16 +901,51 @@ namespace mox
                     SWAMP1layer = std::make_shared<ComputeNode>(info);
                 }
 
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.NodeName = "SWAMPVariancePostProcess";
-                    info.condition = [](const GeneralFeatures&f )-> bool {return f.SWAMP;};
-                    info.context = ctx;
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.indirect = nullptr;
-                    info.path_S = "../Shaders/SWAMP/variancePostProcess";
 
-                    SWAMPVariance = std::make_shared<ComputeNode>(info);
+                if(MOX_SWAMP_TRAINING_REQUIRED)
+                {
+                    // the raw signal for the backward pass : before ReBLUR ( the teacher ) cleans it in place
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "SWAMPCopyRaw";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.SWAMP;};
+                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
+                    info.path_S = "../Shaders/SWAMP/copyRaw";
+                    swampCopyRaw = std::make_shared<ComputeNode>(info);
+                }
+
+                if(MOX_SWAMP_TRAINING_REQUIRED)
+                {
+                    // the counters of Adam : one group , BEFORE the backward pass
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "SWAMPTrain";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.SWAMP;};
+                    info.dispatchExtent = VkExtent3D{1u , 1u , 1u};
+                    info.path_S = "../Shaders/SWAMP/training";
+                    swampTrain = std::make_shared<ComputeNode>(info);
+                }
+
+                if(MOX_SWAMP_TRAINING_REQUIRED)
+                {
+                    Passes::SWAMPBackstep::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/SWAMP/backstep";
+                    swampBack = std::make_shared<Passes::SWAMPBackstep>(info);
+                }
+
+                {
+                    Passes::SWAMPPass::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/SWAMP/ProcessHiddenLayer";
+                    swampHidden = std::make_shared<Passes::SWAMPPass>(info);
+                }
+
+                {
+                    Passes::SWAMPOutputPass::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/SWAMP/ProcessOutputLayer";
+                    swampOutput = std::make_shared<Passes::SWAMPOutputPass>(info);
                 }
 
                 {
@@ -940,6 +979,18 @@ namespace mox
                 }
 #endif
                 
+                // the training of SWAMP : ReBLUR ( the teacher ) runs AFTER the forward of SWAMP and the copy of the raw signal
+                const auto orderForSWAMPTraining = [&](std::vector<NodePass*>& order)
+                {
+                    if(!MOX_SWAMP_TRAINING_REQUIRED) return;
+
+                    NodePass* const teacher[] = {reblurt.get() , reblurs.get() , reblurt_indirect.get() , reblurs_indirect.get()};
+                    for(NodePass* pass : teacher) std::erase(order , pass);
+
+                    const auto after = std::find(order.begin() , order.end() , static_cast<NodePass*>(swampCopyRaw.get()));
+                    order.insert(after == order.end() ? after : after + 1 , std::begin(teacher) , std::end(teacher));
+                };
+
                 {
                     std::vector<NodePass*> order = {
                         mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get()
@@ -950,9 +1001,13 @@ namespace mox
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
                         mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
+                        // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
+                        SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
                         volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
+
+                    orderForSWAMPTraining(order);
 
                     for(NodePass* pass : order)
                     {
@@ -972,8 +1027,12 @@ namespace mox
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
                         mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
+                        // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
+                        SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
                         volumentric.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
+
+                    orderForSWAMPTraining(order);
 
                     for(NodePass* pass : order)
                     {
@@ -991,8 +1050,12 @@ namespace mox
                         nkpdApply.get() ,
                         relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
                         mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
+                        // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
+                        SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
                         volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
+
+                    orderForSWAMPTraining(order);
 
                     for(NodePass* pass : order)
                     {
@@ -1148,8 +1211,10 @@ namespace mox
             featureSettings.roughnessScale = 1.0f;
             featureSettings.NKPD = false;
             featureSettings.NKPDTrain = false;
-            featureSettings.MUD = true;
-            featureSettings.SWAMP = false;   // the passes of SWAMP are not made yet
+            // one of the three . the build of a training starts with the net which is trained
+            featureSettings.SWAMP = MOX_SWAMP_TRAINING_REQUIRED;
+            featureSettings.JDU = MOX_JDU_TRAINING_REQUIRED;
+            featureSettings.MUD = !MOX_SWAMP_TRAINING_REQUIRED && !MOX_JDU_TRAINING_REQUIRED;
             featureSettings.bloomRequired = 1u;
             featureSettings.RSP = true;
             featureSettings.RSPPT = false;
@@ -1289,13 +1354,24 @@ namespace mox
             prevReBLUR = general.ReBLUR;
             prevNKPD = features.NKPD;
 
-            // MUD replaces NKPD , ReBLUR and JDU : only ReLAX stays
-            if(features.MUD)
+            // SWAMP replaces MUD too
+            if(features.SWAMP) features.MUD = 0u;
+            if(features.SWAMP || features.MUD) features.JDU = 0u;
+
+            // MUD and SWAMP replace NKPD , ReBLUR and JDU : only ReLAX stays
+            if(features.MUD || features.SWAMP)
             {
                 features.NKPD = 0u;
                 features.NKPDTrain = 0u;
                 features.ReBLUR = 0u;
                 general.ReBLUR = 0u;
+            }
+
+            // the training of SWAMP : ReBLUR is the teacher
+            if(MOX_SWAMP_TRAINING_REQUIRED && features.SWAMP)
+            {
+                features.ReBLUR = 1u;
+                general.ReBLUR = 1u;
             }
 
 #if MOX_INDIRECT_POOL_REQUIRED
@@ -1605,17 +1681,28 @@ namespace mox
             }
 
             {
-                if(gui::Button(info.MUD ? "MUD ON ( NKPD , ReBLUR , JDU off )" : "MUD OFF"))
+                // the denoiser of the frame : one of the three , a second press turns it off
+                const auto denoiser = [&](const char* name , auto& value)
                 {
-                    info.MUD = !info.MUD;
-                }
+                    bool enabled = value != 0u;
+                    if(!gui::Checkbox(name , &enabled)) return;
+
+                    info.JDU = 0u;
+                    info.MUD = 0u;
+                    info.SWAMP = 0u;
+                    value = enabled ? 1u : 0u;
+                };
+
+                denoiser("JDU ( indirect )" , info.JDU);
+                denoiser("MUD ( NKPD , ReBLUR off )" , info.MUD);
+                denoiser("SWAMP ( NKPD , ReBLUR off )" , info.SWAMP);
                 gui::Separator();
                 gui::Spacing();
             }
 
             {
                 // the training is on : NKPD can not be turned on
-                gui::BeginDisabled(info.NKPDTrain != 0u || info.MUD != 0u);
+                gui::BeginDisabled(info.NKPDTrain != 0u || info.MUD != 0u || info.SWAMP != 0u);
                 if(gui::Button(info.NKPD ? "NKPD USE ON" : "NKPD USE OFF"))
                 {
                     info.NKPD = !info.NKPD;
@@ -1623,7 +1710,7 @@ namespace mox
                 gui::EndDisabled();
 
                 // NKPD is on or ReBLUR is off : there is no ground truth to learn from
-                gui::BeginDisabled(info.NKPD != 0u || info.ReBLUR == 0u || info.MUD != 0u);
+                gui::BeginDisabled(info.NKPD != 0u || info.ReBLUR == 0u || info.MUD != 0u || info.SWAMP != 0u);
                 if(gui::Button(info.NKPDTrain ? "NKPD TRAIN ON" : "NKPD TRAIN OFF"))
                 {
                     info.NKPDTrain = !info.NKPDTrain;
@@ -2004,10 +2091,14 @@ namespace mox
 
         pComputeNode mudTrain{};
         pComputeNode mudCopyRaw{};
+        pComputeNode swampCopyRaw{};
+        pComputeNode swampTrain{};
+        Passes::pSWAMPBackstep swampBack{};
         pComputeNode mudApply{};
 
         pComputeNode SWAMP1layer{};
-        pComputeNode SWAMPVariance{};
+        Passes::pSWAMPPass swampHidden{};
+        Passes::pSWAMPOutputPass swampOutput{};
 
         Passes::pMUDPass mudp{};
         Passes::pMUDbackstep mudb{};

@@ -1,0 +1,9 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/AI/SWAMP/SWAMP.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+
+[SWAMP]
+{
+    StorageBuffer SWAMPGeneral<<ShaderBoth>>
+}

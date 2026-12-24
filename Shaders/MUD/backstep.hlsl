@@ -135,64 +135,6 @@ void readSlotGradient(const uint slot , const int2 pixel , out float dz[8])
 
 void process1(uint2 id)
 {
-    /*
-
-    BufPtr weights = BufPtr(AI::MUD::up3PtrBuffer.pWeightBuffer);
-    BufPtr grads = BufPtr(AI::MUD::up3PtrBuffer.pGradBuffer);
-    const int f16 = AI::NKPD::NP_F16;
-
-    float dh[8] = (float[8])0;
-
-    [unroll]
-    for(uint n = 0 ; n < 9 ; n++)
-    {
-        const int2 offset = windowOffset(n);
-        const uint2 p = uint2(int2(id) + offset);   // a negative coordinate is a huge number : it is outside
-
-        Coop72 x;
-        uint mask;
-        Coop32 dz;
-        float lossValue;
-        lastLayer(p , x , mask , dz , lossValue);
-
-        if(n == 4u)   // the centre : the pixel itself
-        {
-            coop::outerProduct(grads.Get().data , 0 , dz , x , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , f16 , 72 * 2);
-            coop::reduceSum(grads.Get().data , int(AI::MUD::up3OffsetBuffer.BIAS_GRAD_OFFSET) , dz);
-            if(lossValue > 0.0f) atomicAddFloat(AI::MUD::MUDGeneral[0].loss , 1u , 0u , lossValue);
-        }
-
-        const Coop72 dInput = coop::matMul<Coop72>(dz , f16 , weights.Get().data , int(AI::MUD::up3OffsetBuffer.TRAINING_W_OFFSET) , f16 , 72 , 32 , AI::NKPD::NP_LAYOUT_TRAINING_OPTIMAL , true , 72 * 2 , 0);
-
-        const uint tap = uint((1 - offset.y) * 3 + (1 - offset.x));
-        if((mask & (1u << tap)) != 0u)
-        {
-            [unroll]
-            for(uint k = 0 ; k < 8 ; k++) dh[k] += float(coop::extractDynamic(dInput , int(tap * 8u + k)));
-        }
-    }
-
-    const uint2 size = directSize();
-    if(any(id >= size) || pixelCheck[id] != COLOR_PIXEL) return;
-
-    // dz5 = dh * gate( z5 ) , it goes to the half of dz of the same struct ( z stays )
-    const AI::MUD::Cascade c = AI::MUD::MUDCascade[4];
-    const uint index = c.offset + id.y * c.width + id.x;
-    AI::MUD::Weights w = AI::MUD::MUDTranslation[index];
-
-    float z[8];
-    w.getZ(z);
-    float dz5[8];
-    [unroll]
-    for(uint i = 0 ; i < 8 ; i++)
-    {
-        const float gate = z[i] > 0.0f ? 1.0f : AI::MUD::LEAKY_SLOPE;
-        dz5[i] = isfinite(dh[i]) ? clamp(dh[i] * gate , -GRADIENT_LIMIT , GRADIENT_LIMIT) : 0.0f;
-    }
-    w.storeDZ(dz5);
-    AI::MUD::MUDTranslation[index] = w;
-    */
-
 
     BufPtr grads = BufPtr(AI::MUD::down1PtrBuffer.pGradBuffer);
     const int f16 = AI::NKPD::NP_F16;

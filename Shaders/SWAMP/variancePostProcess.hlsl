@@ -110,7 +110,6 @@ void processIndirect(const uint2 pixel)
     if(pixelCheck[direct] != COLOR_PIXEL)
     {
         AI::SWAMP::indirectVariance[pixel] = float2(0.0f , 0.0f);
-        AI::SWAMP::accumIndirect[pixel] = float4(0.0f , 0.0f , 0.0f , 0.0f);
         return;
     }
 
@@ -138,7 +137,7 @@ void processIndirect(const uint2 pixel)
                 if(!checkDisocclusion(direct , prevDirectPixelOf(tap))) continue;
 
                 prevMoments += AI::SWAMP::prevIndirectVariance[tap] * weight;
-                prevCount += AI::SWAMP::prevAccumIndirect[tap].a * weight;
+                prevCount += AI::SWAMP::prevAccumIndirect[prevDirectPixelOf(tap)].a * weight;   // the full resolution
                 weightSum += weight;
             }
         }
@@ -160,7 +159,6 @@ void processIndirect(const uint2 pixel)
     accumulateMoments(luminance(indirectImage[pixel].xyz) , prevMoments , prevCount , moments , count);
 
     AI::SWAMP::indirectVariance[pixel] = moments;
-    AI::SWAMP::accumIndirect[pixel] = float4(0.0f , 0.0f , 0.0f , count);
 }
 
 // the dispatch is by the full resolution , the indirect is processed by the pixels that fit into its size

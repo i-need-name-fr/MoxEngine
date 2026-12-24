@@ -1,0 +1,22 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/AI/SWAMP/SWAMP.smox"
+
+[SceneImages]
+{
+    StorageImage diffuseImage<<CURRENT , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderRead>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[SWAMP]
+{
+    StorageImage SWAMPAccumDiffuse<<PREV , ShaderWrite>>
+    StorageImage SWAMPAccumIndirect<<PREV , ShaderWrite>>
+}

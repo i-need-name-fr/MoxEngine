@@ -1,0 +1,70 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/AI/SWAMP/SWAMP.smox"
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage positionImage<<PREV , ShaderRead>>
+    StorageImage depthImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<PREV , ShaderRead>>
+    StorageImage diffuseImage<<CURRENT , ShaderRead>>
+    StorageImage indirectImage<<CURRENT , ShaderRead>>
+    StorageImage albedoImage<<ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage motionVector<<ShaderRead>>
+    StorageImage diffuseDistance<<CURRENT , ShaderRead>>
+    StorageImage indirectDistance<<CURRENT , ShaderRead>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[SWAMP]
+{
+    StorageBuffer SWAMPGeneral<<ShaderBoth>>
+    StorageBuffer SWAMPCascade<<ShaderRead>>
+    StorageBuffer SWAMPTranslation<<ShaderBoth>>
+    StorageBuffer SWAMPOutput<<ShaderRead>>
+    StorageBuffer SWAMPdown1GradBuffer<<ShaderBoth>>
+    StorageBuffer SWAMPdown1WeightBuffer<<ShaderRead>>
+    UniformBuffer SWAMPdown1OffsetBuffer<<ShaderRead>>
+    UniformBuffer SWAMPdown1PtrBuffer<<ShaderRead>>
+    StorageBuffer SWAMPdown2GradBuffer<<ShaderBoth>>
+    StorageBuffer SWAMPdown2WeightBuffer<<ShaderRead>>
+    UniformBuffer SWAMPdown2OffsetBuffer<<ShaderRead>>
+    UniformBuffer SWAMPdown2PtrBuffer<<ShaderRead>>
+    StorageBuffer SWAMPdown3GradBuffer<<ShaderBoth>>
+    StorageBuffer SWAMPdown3WeightBuffer<<ShaderRead>>
+    UniformBuffer SWAMPdown3OffsetBuffer<<ShaderRead>>
+    UniformBuffer SWAMPdown3PtrBuffer<<ShaderRead>>
+    StorageBuffer SWAMPup1GradBuffer<<ShaderBoth>>
+    StorageBuffer SWAMPup1WeightBuffer<<ShaderRead>>
+    UniformBuffer SWAMPup1OffsetBuffer<<ShaderRead>>
+    UniformBuffer SWAMPup1PtrBuffer<<ShaderRead>>
+    StorageBuffer SWAMPup2GradBuffer<<ShaderBoth>>
+    StorageBuffer SWAMPup2WeightBuffer<<ShaderRead>>
+    UniformBuffer SWAMPup2OffsetBuffer<<ShaderRead>>
+    UniformBuffer SWAMPup2PtrBuffer<<ShaderRead>>
+    StorageBuffer SWAMPup3GradBuffer<<ShaderBoth>>
+    StorageBuffer SWAMPup3WeightBuffer<<ShaderRead>>
+    UniformBuffer SWAMPup3OffsetBuffer<<ShaderRead>>
+    UniformBuffer SWAMPup3PtrBuffer<<ShaderRead>>
+    StorageImage SWAMPAccumDiffuse<<CURRENT , ShaderRead>>
+    StorageImage SWAMPAccumDiffuse<<PREV , ShaderRead>>
+    StorageImage SWAMPAccumIndirect<<PREV , ShaderRead>>
+    StorageImage SWAMPAccumIndirect<<CURRENT , ShaderRead>>
+    StorageImage SWAMPDiffuseVariance<<CURRENT , ShaderRead>>
+    StorageImage SWAMPDiffuseVariance<<PREV , ShaderRead>>
+    StorageImage SWAMPIndirectVariance<<CURRENT , ShaderRead>>
+    StorageImage SWAMPIndirectVariance<<PREV , ShaderRead>>
+    StorageImage SWAMPDiffuseResult<<CURRENT , ShaderRead>>
+    StorageImage SWAMPIndirectResult<<CURRENT , ShaderRead>>
+    StorageImage SWAMPIndirectResult<<PREV , ShaderRead>>
+    StorageImage SWAMPDiffuseResult<<PREV , ShaderRead>>
+}

@@ -398,15 +398,13 @@ namespace AI
                 {
                     const auto rgba = _implImageInfo(context , base , VK_FORMAT_R16G16B16A16_SFLOAT);
                     const auto rg = _implImageInfo(context , base , VK_FORMAT_R32G32_SFLOAT);
-                    const auto indirectRgba = _implImageInfo(context , Source::indirectExtent(base) , VK_FORMAT_R16G16B16A16_SFLOAT);
-                    const auto indirectRg = _implImageInfo(context , Source::indirectExtent(base) , VK_FORMAT_R32G32_SFLOAT);
 
                     for(uint32_t i = 0; i < 2; i++)
                     {
                         accumulatedDiffuse[i] = std::make_shared<Image::FrameTarget>(rgba);
-                        accumulatedIndirect[i] = std::make_shared<Image::FrameTarget>(indirectRgba);
+                        accumulatedIndirect[i] = std::make_shared<Image::FrameTarget>(rgba);   // the full resolution : a thin geometry keeps its history
                         diffuseVariancePool[i] = std::make_shared<Image::FrameTarget>(rg);
-                        indirectVariancePool[i] = std::make_shared<Image::FrameTarget>(indirectRg);
+                        indirectVariancePool[i] = std::make_shared<Image::FrameTarget>(rg);
                         diffuseResult[i] = std::make_shared<Image::FrameTarget>(rgba);
                         indirectResult[i] = std::make_shared<Image::FrameTarget>(rgba);
                     }

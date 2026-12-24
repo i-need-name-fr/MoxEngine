@@ -40,3 +40,6 @@ namespace Passes
 #include "JDUapply.hpp"
 #include "MUDPass.hpp"
 #include "MUDBackstep.hpp"
+#include "SWAMPPass.hpp"
+#include "SWAMPOutputPass.hpp"
+#include "SWAMPBackstep.hpp"

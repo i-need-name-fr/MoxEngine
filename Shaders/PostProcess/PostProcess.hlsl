@@ -141,7 +141,8 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     float3 diffuse = diffuseImage[id.xy].xyz;
-    float3 indirectSignal = features.NKPDTrain ? upsampleIndirect(id.xy) : indirectFullImage[id.xy].xyz;
+    // indirectFullImage is written by JDU and by MUD only
+    float3 indirectSignal = (features.NKPDTrain || !(features.JDU || features.MUD)) ? upsampleIndirect(id.xy) : indirectFullImage[id.xy].xyz;
 #if !MOX_SWAMP_TRAINING_REQUIRED
     // SWAMP : its results replace the signals . in the training the net writes no result , the signals stay as they are
     [branch] if(features.SWAMP)

@@ -36,51 +36,6 @@ variancePools
 
 */
 
-float upsampleIndirectVariance(const uint2 directPixel, const bool requiredJitter = true)
-{
-    const uint2 iSize = indirectSize();
-    const uint2 dSize = directSize();
-    if(all(iSize == dSize)) return AI::SWAMP::momentsVariance(AI::SWAMP::indirectVariance[directPixel]);
-
-    const float3 P = positionImage[directPixel].xyz;
-    const float3 N = normalImage[directPixel].xyz;
-    const float tolerance = max(0.05f , length(P - generalBuffer.playerPosition) * 0.02f);
-
-    const float2 gridPosition = (float2(directPixel) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f;
-    const float2 base = floor(gridPosition);
-    const float2 fraction = gridPosition - base;
-
-    float2 sum = 0.0f;   // the moments : they are upsampled , the variance is taken after
-    float weightSum = 0.0f;
-    [unroll]
-    for(int y = 0 ; y < 2 ; y++)
-    {
-        [unroll]
-        for(int x = 0 ; x < 2 ; x++)
-        {
-            const int2 tapSigned = clamp(int2(base) + int2(x , y) , int2(0 , 0) , int2(iSize) - 1);
-            const uint2 tap = uint2(tapSigned);
-            const uint2 tapDirect = indirectToDirectPixel(tap , indirectJitter(tap , generalBuffer.frameIndex));
-            if(pixelCheck[tapDirect] != COLOR_PIXEL) continue;
-
-            // the tap REALLY looked at tapDirect ( the jitter ) , not at the centre of its cell : the weight is by that position ( the tent of 1.5 cells , like JDU )
-            const float2 realGrid = requiredJitter ? (float2(tapDirect) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f
-                                                  : float2(tap);   // static : the centre of the cell , the weights do not flicker
-            const float2 tent = saturate(1.0f - abs(realGrid - gridPosition) / 1.5f);
-            const float bilinear = tent.x * tent.y;
-
-            const float planeDistance = abs(dot(positionImage[tapDirect].xyz - P , N));
-            const float geometry = exp(-2.0f * planeDistance / tolerance) * pow(saturate(dot(N , normalImage[tapDirect].xyz)) , 16.0f);
-            const float weight = bilinear * geometry;
-            sum += AI::SWAMP::indirectVariance[tap] * weight;
-            weightSum += weight;
-        }
-    }
-
-    if(weightSum < 1e-5f) return AI::SWAMP::momentsVariance(AI::SWAMP::indirectVariance[directToIndirectPixel(directPixel)]);
-    return AI::SWAMP::momentsVariance(sum / weightSum);
-}
-
 static const float DISOCCLUSION_MIN_DISTANCE = 0.1f;
 static const float DISOCCLUSION_RELATIVE = 0.04f;
 
@@ -96,32 +51,32 @@ bool checkDisocclusion(const uint2 currentPixel , const uint2 prevPixel)
     const float planeDistance = abs(dot(prevPosition.xyz - P , N));
     if(planeDistance > max(DISOCCLUSION_MIN_DISTANCE , viewDistance * DISOCCLUSION_RELATIVE)) return false;
 
+    // the plane alone lets a column in front of a wall through : the points themselves have to be near too ( like pointLimit of MUD )
+    const float footprint = max(2.0f * viewDistance / (abs(generalBuffer.projOnly[1][1]) * float(directSize().y)) , 1e-5f);
+    const float facing = abs(dot(N , (P - generalBuffer.playerPosition) / max(viewDistance , 1e-4f)));
+    if(length(prevPosition.xyz - P) > 2.0f * footprint / max(facing , 0.25f)) return false;
     return dot(N , prevNormalImage[prevPixel].xyz) >= 0.7f;
 }
 
 // add here please the difference between casual usage of SWAMP and training ( since each requires different reading )
-void readDiffuse(const uint2 pixel , out float variance , out float3 diffuse)
+void readDiffuse(const uint2 pixel , out float3 diffuse)
 {
     const uint2 size = directSize();
-    variance = 0.0f;
     diffuse = 0.0f;
     [branch] if(any(pixel >= size)) return;
     // if the size is valid , we are going to read 
     diffuse = diffuseImage[pixel].xyz;
-    variance = AI::SWAMP::momentsVariance(AI::SWAMP::diffuseVariance[pixel]);
 }
 
-void readIndirect(const uint2 pixel , out float variance , out float3 indirect)
+void readIndirect(const uint2 pixel , out float3 indirect)
 {
     const uint2 size = directSize();
-    variance = 0.0f;
     indirect = 0.0f;
     [branch] if(any(pixel >= size)) return;
     // we dont need jitter , since it produce even more noise , thats why we want it to be static
     // NOTE: if the image is going to be blurred , im going to set true , since jitter provide with more information about the geometry
     // due to different in size of indirect image
     indirect = upsampleIndirect(pixel , false); 
-    variance = upsampleIndirectVariance(pixel , false);
 }
 
 void reprojectHistory(const uint2 pixel , out uint2 prevPixel , out bool hasHistory)
@@ -131,7 +86,7 @@ void reprojectHistory(const uint2 pixel , out uint2 prevPixel , out bool hasHist
     const uint2 size = directSize();
     [branch] if(any(pixel >= size)) return;  
 
-    // the motion vector has the motion of the camera and of the objects ( the same as variancePostProcess.hlsl )
+    // the motion vector has the motion of the camera and of the objects
     const float2 prevUV = (float2(pixel) + 0.5f) / float2(size) + motionVector[pixel];
     hasHistory = (all(prevUV >= 0.0f) && all(prevUV <= 1.0f));
     if(hasHistory) prevPixel = min(uint2(prevUV * float2(size)) , size - 1u);
@@ -150,96 +105,26 @@ float compressHDR(const float x)
 // ---------------------------------------------------------------- the history of the last frame
 // pixel : the pixel of this frame , prevPixel : where it was in the last frame ( reprojectHistory )
 
-// the 4 low resolution taps of the last frame around prevPixel and their weights ( the same weights as upsampleIndirectVariance ) , return : the sum of the weights
-float prevIndirectTaps(const uint2 pixel , const uint2 prevPixel , const bool requiredJitter , out uint2 taps[4] , out float weights[4])
+// count == 0 : outside of the screen or a disocclusion , everything stays zero . one check of the surface for both signals
+void readPrev(const uint2 pixel , const uint2 prevPixel , const bool hasHistory , out float4 diffuse , out float4 indirect , out float2 momentsDiffuse , out float2 momentsIndirect)
 {
-    const uint2 iSize = indirectSize();
-    const uint2 dSize = directSize();
-
-    const float3 P = positionImage[pixel].xyz;
-    const float3 N = normalImage[pixel].xyz;
-    const float tolerance = max(0.05f , length(P - generalBuffer.playerPosition) * 0.02f);
-
-    const float2 gridPosition = (float2(prevPixel) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f;
-    const float2 base = floor(gridPosition);
-
-    float weightSum = 0.0f;
-    [unroll]
-    for(int i = 0 ; i < 4 ; i++)
-    {
-        const uint2 tap = uint2(clamp(int2(base) + int2(i & 1 , i >> 1) , int2(0 , 0) , int2(iSize) - 1));
-        taps[i] = tap;
-        weights[i] = 0.0f;
-
-        const uint2 tapDirect = prevDirectPixelOf(tap);
-        const float4 tapPosition = prevPositionImage[tapDirect];
-        if(tapPosition.w == 0.0f) continue;   // the sky of the last frame
-
-        const float2 realGrid = requiredJitter ? (float2(tapDirect) + 0.5f) / float2(dSize) * float2(iSize) - 0.5f
-                                               : float2(tap);
-        const float2 tent = saturate(1.0f - abs(realGrid - gridPosition) / 1.5f);
-
-        const float planeDistance = abs(dot(tapPosition.xyz - P , N));
-        const float geometry = exp(-2.0f * planeDistance / tolerance) * pow(saturate(dot(N , prevNormalImage[tapDirect].xyz)) , 16.0f);
-
-        weights[i] = tent.x * tent.y * geometry;
-        weightSum += weights[i];
-    }
-    return weightSum;
-}
-
-float upsamplePrevIndirectVariance(const uint2 pixel , const uint2 prevPixel , const bool requiredJitter = true)
-{
-    uint2 taps[4];
-    float weights[4];
-    const float weightSum = prevIndirectTaps(pixel , prevPixel , requiredJitter , taps , weights);
-    if(weightSum < 1e-5f) return 0.0f;
-
-    float2 moments = 0.0f;
-    [unroll]
-    for(int i = 0 ; i < 4 ; i++) moments += AI::SWAMP::prevIndirectVariance[taps[i]] * weights[i];
-    return AI::SWAMP::momentsVariance(moments / weightSum);
-}
-
-// rgb : the accumulated indirect , a : the length of the history . no tap of the same surface : all zeros
-float4 upsamplePrevIndirect(const uint2 pixel , const uint2 prevPixel , const bool requiredJitter = true)
-{
-    uint2 taps[4];
-    float weights[4];
-    const float weightSum = prevIndirectTaps(pixel , prevPixel , requiredJitter , taps , weights);
-    if(weightSum < 1e-5f) return 0.0f;
-
-    float4 sum = 0.0f;
-    [unroll]
-    for(int i = 0 ; i < 4 ; i++) sum += AI::SWAMP::prevAccumIndirect[taps[i]] * weights[i];
-    return sum / weightSum;
-}
-
-void readPrevDiffuse(const uint2 pixel , const uint2 prevPixel , const bool hasHistory , out float variance , out float3 diffuse , out float count)
-{
-    variance = 0.0f;
     diffuse = 0.0f;
-    count = 0.0f;
+    indirect = 0.0f;
+    momentsDiffuse = 0.0f;
+    momentsIndirect = 0.0f;
     [branch] if(!hasHistory || !checkDisocclusion(pixel , prevPixel)) return;
 
-    const float4 history = AI::SWAMP::prevAccumDiffuse[prevPixel];
-    diffuse = history.xyz;
-    count = history.a;
-    variance = AI::SWAMP::momentsVariance(AI::SWAMP::prevDiffuseVariance[prevPixel]);
+    diffuse = AI::SWAMP::prevDiffuseResult[prevPixel];     // rgb the history , a its length
+    indirect = AI::SWAMP::prevIndirectResult[prevPixel];
+    momentsDiffuse = AI::SWAMP::prevDiffuseVariance[prevPixel];
+    momentsIndirect = AI::SWAMP::prevIndirectVariance[prevPixel];
 }
 
-void readPrevIndirect(const uint2 pixel , const uint2 prevPixel , const bool hasHistory , out float variance , out float3 indirect , out float count)
+// the running moments of the luminance : x = mean , y = mean^2 . count = 0 : only this frame
+float2 accumulateMoments(const float lum , const float2 prevMoments , const float prevCount)
 {
-    variance = 0.0f;
-    indirect = 0.0f;
-    count = 0.0f;
-    [branch] if(!hasHistory) return;
-
-    // the same static weights as readIndirect
-    const float4 history = upsamplePrevIndirect(pixel , prevPixel , false);
-    indirect = history.xyz;
-    count = history.a;
-    variance = upsamplePrevIndirectVariance(pixel , prevPixel , false);
+    const float alpha = 1.0f / min(prevCount + 1.0f , float(MOX_SWAMP_MAX_ACCUMULATED_FRAMES));
+    return lerp(prevMoments , float2(lum , lum * lum) , alpha);
 }
 
 // since now we read all the information we needed
@@ -262,29 +147,38 @@ void translateFirstLayer(const uint2 pixel)
     reprojectHistory(pixel , prevPixel , validHistory);
 
     float3 diffuse;
-    float diffuseVariance;
-    readDiffuse(pixel , diffuseVariance , diffuse);
+    readDiffuse(pixel , diffuse);
 
     float3 indirect;
-    float indirectVariance;
-    readIndirect(pixel , indirectVariance , indirect);
+    readIndirect(pixel , indirect);
+
+    float4 historyDiffuse , historyIndirect;
+    float2 prevMomentsDiffuse , prevMomentsIndirect;
+    readPrev(pixel , prevPixel , validHistory , historyDiffuse , historyIndirect , prevMomentsDiffuse , prevMomentsIndirect);
+
+    const float diffuseCount = historyDiffuse.a;
+    const float indirectCount = historyIndirect.a;
+
+    // the moments of this frame are written here : the backward reads them , the next frame too
+    const float2 momentsDiffuse = accumulateMoments(luminance(diffuse) , prevMomentsDiffuse , diffuseCount);
+    const float2 momentsIndirect = accumulateMoments(luminance(indirect) , prevMomentsIndirect , indirectCount);
+    AI::SWAMP::diffuseVariance[pixel] = momentsDiffuse;
+    AI::SWAMP::indirectVariance[pixel] = momentsIndirect;
+
+    const float diffuseVariance = AI::SWAMP::momentsVariance(momentsDiffuse);
+    const float indirectVariance = AI::SWAMP::momentsVariance(momentsIndirect);
 
     float diffDiffuse = 1.0f;
-    float diffuseCount = 0.0f;
-    float indirectCount = 0.0f;
     float diffIndirect = 1.0f;
     float diffVarianceDiffuse = 1.0f;
     float diffVarianceIndirect = 1.0f;
 
     [branch] if(validHistory)
     {
-        float3 prevDiffuse;
-        float prevVarianceDiffuse;
-        readPrevDiffuse(pixel , prevPixel , validHistory , prevVarianceDiffuse , prevDiffuse , diffuseCount);
-
-        float3 prevIndirect;
-        float prevVarianceIndirect;
-        readPrevIndirect(pixel , prevPixel , validHistory , prevVarianceIndirect , prevIndirect , indirectCount);
+        const float3 prevDiffuse = historyDiffuse.xyz;
+        const float prevVarianceDiffuse = AI::SWAMP::momentsVariance(prevMomentsDiffuse);
+        const float3 prevIndirect = historyIndirect.xyz;
+        const float prevVarianceIndirect = AI::SWAMP::momentsVariance(prevMomentsIndirect);
 
         // count == 0 : disocclusion , the diffs stay 1
 
@@ -368,6 +262,8 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         const AI::SWAMP::Cascade cascade = AI::SWAMP::SWAMPCascade[0];
         AI::SWAMP::SWAMPTranslation[cascade.offset + id.y * cascade.width + id.x] = (AI::SWAMP::Weights)0;
+        AI::SWAMP::diffuseVariance[id.xy] = 0.0f;
+        AI::SWAMP::indirectVariance[id.xy] = 0.0f;
         return;
     }
     translateFirstLayer(id.xy);
