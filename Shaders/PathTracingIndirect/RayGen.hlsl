@@ -210,10 +210,6 @@ void sampleSpecularDirection(const float2 Xi , const float3 N , const float3 V ,
     pdf = pdfVNDF(float3(0.0f , 0.0f , 1.0f) , Vlocal , Llocal , roughness);
 }
 
-// indirect GI
-// ReSTIR GI
-
-
 float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const float3 L){
     if(specularMode){
         const float3 F0 = lerp(float3(0.04f , 0.04f , 0.04f) , info.albedo , info.metallic);
@@ -366,7 +362,7 @@ namespace ReSTIRPT
         return r;
     }
 
-    // the reuse is the same as in ReSTIR GI ( Shaders/RayTracingIndirect ) : spatial and temporal accumulation with update2
+    // the reuse : spatial and temporal accumulation with update2
     float shiftJacobian(const float3 Q , const float3 Q_normal , const float3 nP , const float3 P)
     {
         const float3 dirFromQ = Q - nP;
@@ -422,7 +418,7 @@ namespace ReSTIRPT
 
     void processSpatial(inout uint seed , inout ReservoirPT a , GeneralObjectInfo main , const uint2 prevPixel , const bool noHistory)
     {
-        // like in ReSTIR GI : for the diffuse lobe only ( a reflection of a neighbour would blur ours )
+        // for the diffuse lobe only ( a reflection of a neighbour would blur ours )
         if(isSpecularMode(main.roughness , main.metallic)) return;
 
         const uint2 iSize = indirectSize();
@@ -659,6 +655,5 @@ void main()
     indirectImage[indirectPixel] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[indirectPixel] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRPTBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = pt;
-    ReSTIRGIBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = (ReservoirGI)0;
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

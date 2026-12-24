@@ -1,7 +1,5 @@
 export SceneReSTIR
 {
-    StorageBuffer ReSTIRGIBuffer<<CURRENT>>
-    StorageBuffer ReSTIRGIBuffer<<PREV>>
     StorageBuffer ReSTIRPTBuffer<<CURRENT>>
     StorageBuffer ReSTIRPTBuffer<<PREV>>
     StorageBuffer ReSTIRSSBuffer<<CURRENT>>

@@ -46,12 +46,6 @@ import<<10>> "include/moxSourceCluster/Lichen.smox"
     UniformBuffer lightCascadeBuffer<<ShaderRead>>
 }
 
-[SceneReSTIR]
-{
-    StorageBuffer ReSTIRGIBuffer<<CURRENT , ShaderWrite>>
-    StorageBuffer ReSTIRGIBuffer<<PREV , ShaderRead>>
-}
-
 [NRC]
 {
     StorageBuffer hashGridBuffer<<ShaderRead>>

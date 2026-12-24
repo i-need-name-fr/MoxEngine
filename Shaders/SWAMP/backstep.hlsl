@@ -739,7 +739,9 @@ float spatialRadius(const uint2 pixel , const float historyCount)
 }
 
 #define MOX_SWAMP_SPATIAL_TAPS 16       // a young history . the first points of PoissonDisk ( shaderStructure.h )
-#define MOX_SWAMP_SPATIAL_OLD_TAPS 8    // from YOUNG_HISTORY frames
+#define MOX_SWAMP_SPATIAL_OLD_TAPS 4    // from YOUNG_HISTORY frames
+// 4 points around the centre : the first 4 of PoissonDisk are mostly on one side
+static const float2 SPATIAL_OLD_DISK[MOX_SWAMP_SPATIAL_OLD_TAPS] = {float2(0.35f , 0.0f) , float2(0.0f , 0.6f) , float2(-0.8f , 0.0f) , float2(0.0f , -1.0f)};
 
 #include "../../include/AI/SWAMP/SWAMPHistory.hlsl"
 
@@ -829,7 +831,7 @@ void outputGradient(const uint2 pixel , out float dz[16] , out float lossValue)
         tapIndirectD[i] = 0.0f;
 
         if(i >= tapCount) continue;
-        const float2 disk = PoissonDisk[i];
+        const float2 disk = young > 0.0f ? PoissonDisk[i] : SPATIAL_OLD_DISK[min(i , MOX_SWAMP_SPATIAL_OLD_TAPS - 1u)];
         const float2 offset = float2(disk.x * rotationCos - disk.y * rotationSin , disk.x * rotationSin + disk.y * rotationCos) * radius;
         const int2 tap = int2(pixel) + int2(round(offset));
 

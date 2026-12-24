@@ -31,6 +31,7 @@ import<<2>> "include/AI/SWAMP/SWAMP.smox"
     UniformBuffer SWAMPdown1PtrBuffer<<ShaderRead>>
     StorageBuffer SWAMPdown1WeightBuffer<<ShaderRead>>
     StorageImage SWAMPAccumDiffuse<<PREV , ShaderRead>>
+    StorageImage SWAMPAccumIndirect<<CURRENT , ShaderWrite>>
     StorageImage SWAMPAccumIndirect<<PREV , ShaderRead>>
     StorageImage SWAMPDiffuseResult<<PREV , ShaderRead>>
     StorageImage SWAMPIndirectResult<<PREV , ShaderRead>>

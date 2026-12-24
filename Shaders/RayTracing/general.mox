@@ -58,7 +58,6 @@ import<<7>> "include/AI/NRC/NRC.smox"
 
 [SceneReSTIR]
 {
-    StorageBuffer ReSTIRGIBuffer<<PREV , ShaderRead>>
     StorageBuffer ReSTIRSSBuffer<<CURRENT , ShaderWrite>>
     StorageBuffer ReSTIRSSBuffer<<PREV , ShaderRead>>
 }

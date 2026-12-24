@@ -463,10 +463,6 @@ void sampleSpecularDirection(const float2 Xi , const float3 N , const float3 V ,
     pdf = pdfVNDF(float3(0.0f , 0.0f , 1.0f) , Vlocal , Llocal , roughness);
 }
 
-// indirect GI
-// ReSTIR GI
-
-
 float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const float3 L){
     if(specularMode){
         const float3 F0 = lerp(float3(0.04f , 0.04f , 0.04f) , info.albedo , info.metallic);
@@ -475,217 +471,6 @@ float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const f
     return evalDiffuse(info.albedo , info.N , L , info.metallic);
 }
 
-namespace ReSTIRGI{
-
-    static const bool PREVIOUS_BOUNCE_ENABLED = true;
-
-    float3 previousBounce(const GeneralObjectInfo data)
-    {
-        if(!PREVIOUS_BOUNCE_ENABLED) return 0.0f;
-        const float4 clipPos = mul(generalBuffer.prevViewProj , float4(data.P , 1.0f));
-        if(clipPos.w <= 0.0f) return 0.0f;
-
-        float2 prevUV = (clipPos.xy / clipPos.w) * 0.5f + 0.5f;
-        prevUV.y = 1.0f - prevUV.y;
-        if(any(prevUV < 0.0f) || any(prevUV >= 1.0f)) return 0.0f;
-
-        // the reservoirs have the resolution of indirectImage , the G buffer the full one : the pixel of the G buffer is the one that the reservoir was made for ( the jitter of the last frame )
-        const uint2 prevIndirect = uvToIndirectPixel(prevUV);
-        const uint2 prevPixel = prevDirectPixelOf(prevIndirect);
-        const uint2 iSize = indirectSize();
-
-        // the same surface : the normal is about the same and the point is on the plane of the surface of that pixel ( the tolerance grows with the distance : a pixel is wider there )
-        const float4 prevPosition = prevPositionImage[prevPixel];
-        if(prevPosition.w == 0.0f) return 0.0f;
-        const float3 prevNormal = prevNormalImage[prevPixel].xyz;
-        if(dot(prevNormal , data.N) < 0.9f) return 0.0f;
-        const float tolerance = max(0.05f , 0.01f * length(data.P - generalBuffer.playerPosition));
-        if(abs(dot(data.P - prevPosition.xyz , prevNormal)) > tolerance) return 0.0f;
-
-        const ReservoirGI prev = prevReSTIRGIBuffer[bufferIndex(prevIndirect , iSize.x , iSize.y)];
-        if(prev.M == 0u) return 0.0f;
-
-        const float3 L = normalize(prev.samplePos - data.P);
-        const float3 bounce = prev.bounce(float3(1.0f , 1.0f , 1.0f) , data.N , data.metallic , data.P);
-        // NaN is not taken , and a firefly of the last frame is limited ( it would come back through the loop )
-        return sanitizeRadiance(bounce , RC::FEEDBACK_MAX_RADIANCE);
-    }
-
-    float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed, const float roughness , const float xMetallic, const float3 x1Pos){
-        if(!info.didHit){
-            return 0.0f;
-        }
-        uint lightCount , lightIndices[lg::MAX_LIGHT_PER_CELL];
-        uint2 pixel = DispatchRaysIndex().xy;
-
-        findLightIndices(info.worldPos , lightIndices , lightCount);
-
-        GeneralObjectInfo data = (GeneralObjectInfo)0;
-        data.albedo = info.albedo;
-        data.metallic = info.metallic;
-        data.roughness = info.roughness;
-        data.N = info.normal;
-        data.P = info.worldPos;
-        data.V = normalize(x1Pos - info.worldPos);   // every light needs V : with V = 0 the Fresnel is 1 and the diffuse of the sun and of the disk lamps is lost
-        
-        const float3 saveAlbedo = max(info.albedo , 1e-20);
-
-        float3 result = 0.0f ;
-        if(lightCount){
-            const uint id = (uint)(rand(seed) * lightCount);
-            lg::LightSource light = lightBuffer[lightIndices[id]];
-            if(light.type == MOX_AREA_LIGHT_TYPE_DISK)
-            {
-                float3 U , V;
-                diskBasis(light.direction , U , V);
-                const float A = PI * light.sourceRadius * light.sourceRadius;
-                const float pdf_A = 1.0f / max(A , 1e-3f);
-
-                const float x1 = rand(seed);
-                const float x2 = rand(seed);
-                const float r = sqrt(x1) * light.sourceRadius;
-                const float phi = 2.0f * PI * x2;
-                const float3 lightPos = light.position + r * cos(phi) * U + r * sin(phi) * V;
-                float3 L = lightPos - data.P;
-                const float d = length(L);
-                const float epsilon = 1e-3f;
-                L = normalize(L);
-                float3 diffuse, specular;
-                computeLight(data ,L , diffuse , specular );
-                const float NdotL = saturate(dot(data.N , L));  
-                const float DdotL = saturate(dot(-L , light.direction));
-                // the ray is traced only if the light can reach the point at all ( the surface faces the lamp and the lamp faces the surface )
-                float shadow = (NdotL * DdotL > 0.0f) ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , d - epsilon) : 0.0f;
-                float window = calculateLightWindow(light , d);
-                
-                diffuse /= saveAlbedo;
-
-                result = diffuse * light.diffuse * shadow * window * NdotL * DdotL * lightCount / max(pdf_A * d * d , 0.0001f);
-            }
-            else
-            {
-                float3 diffuse, specular;
-
-                const float3 V = normalize(x1Pos - info.worldPos);
-                data.V = V;
-                float3 L = light.position - data.P;
-                L = normalize(L);
-                // the centre of the lamp , not a random point of its sphere ( the indirect light : a big sphere reached through the walls )
-                float3 lightPos = light.position;
-                float3 realL = lightPos - info.worldPos;
-                const float dist = length(realL);
-                realL = normalize(realL);
-                
-                computeLight(data ,realL , diffuse , specular );
-
-                const float NdotL = saturate(dot(data.N , realL));  
-                float shadow = (NdotL > 0.0f) ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , dist) : 0.0f;
-                float window = lightAttenuation(light, dist);
-                diffuse /= saveAlbedo;
-                result = NdotL * light.diffuse * (diffuse) * shadow  * window * lightCount;
-            }
-        }
-
-        const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-        [branch] if(sunBuffer.intensity > 0.0f){
-            float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
-            // now we also have to check if the shadow actually hits it , since if not, there is no point at computing the light , since its also the calcualtion
-            const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-            // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
-            const float sunNdotL = saturate(dot(data.N , L));
-            float sunShadow = 0.0f;
-            float sunAffect = 0.0f;
-            if(sunNdotL > 0.0f){
-                float rawShadow;
-                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , rawShadow);
-                sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
-            }
-            computeLight(data , L , sunDiffuse , sunSpecular);
-            sunDiffuse /= saveAlbedo;
-            result += (sunDiffuse) * sunNdotL * sunBuffer.diffuse  * sunShadow * sunAffect;
-        }
-
-        // the light of the sky : only under the open sky ( skyVisibility > 0 )
-        if(skyVisibility > 0.0f){
-            const float3 skyV = normalize(x1Pos - data.P);
-            const float3 skyF0 = lerp(float3(0.04f , 0.04f , 0.04f) , data.albedo , data.metallic);
-            const float skyNdotV = max(dot(data.N , skyV) , 0.0001f);
-            const float3 skyF = F_fresnel(skyF0 , skyNdotV);
-            const float3 skyKD = (1.0f - skyF) * (1.0f - data.metallic);
-            result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
-        }
-
-        [branch] if(!features.NRC)
-        {
-            result += previousBounce(data);
-        }
-        else
-        {
-            result += AI::NRC::askNRC(data.P , data.N);
-        }
-
-
-        result *= saveAlbedo;
-
-        return result;
-    }
-
-    float3 computeLightAt(HitRayPayLoad info, inout uint seed, const float roughness , const float xMetallic, const float3 x1Pos){
-        if(!info.didHit) return 0.0f;
-        return computeDiffuseLightAt(info , seed , roughness , xMetallic , x1Pos);
-    }
-
-    ReservoirGI generateReservoirGI(GeneralObjectInfo info , const uint2 pixel ,inout uint seed){
-        // the DIFFUSE lobe only : the reflection is a separate ray ( traceRayReflection ) , the two lobes are summed in processPixel
-        ReservoirGI res = (ReservoirGI)0;
-        float3 L ; float pdf;
-        sampleDiffuseDirection(float2(randNoise() , randNoise()) , info.N ,  L , pdf);
-
-        if(pdf <= 0.0f) return res;
-        RayDesc ray;
-        ray.Origin = offsetRay(info.P , info.N , generalBuffer.playerPosition); 
-        ray.Direction = L;
-        ray.TMax = 1000.0f;
-        ray.TMin = 0.0001f;
-
-        HitRayPayLoad load = (HitRayPayLoad)0;
-
-        TraceRay(TLAS , RAY_FLAG_NONE , 0x01 , RT_GI_HIT , 0 , RT_GI_MISS , ray , load);
-
-        if(load.didHit){
-
-            const float3 brdf = computeLightAt(load,  seed, info.roughness , info.metallic , info.P);
-
-            res.radiance = brdf;
-
-            const float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
-            
-            const float  p_hat = luminance(res.radiance * fcos);
-            res.weightSum = p_hat / pdf;
-            res.W = 1.0f / pdf;    
-
-        }else{
-        
-            const float3 F0 = lerp(info.albedo , float3(0.04, 0.04 , 0.04) , (1.0f - info.metallic));
-            const float3 V = normalize(generalBuffer.playerPosition - info.P);
-            const float NdotV = max(dot(info.N , V) , 0.0001f);
-            const float3 F = F_fresnel(F0 , NdotV);
-            const float3 kD = (1.0f - F);
-            res.radiance = sampleIBL(info.N)* kD;
-            const float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
-            const float  p_hat = luminance(res.radiance * fcos);
-            res.weightSum = p_hat / pdf;
-            res.W = 1.0f / pdf;
-        }
-
-        res.sampleNormal = load.normal;
-        res.samplePos = load.worldPos;
-        res.valid = 1u;
-        res.M = 1;
-
-        return res;
-    }
-}
 float gaussianProfile(const float sigma , const float r)
 {
     const float s2 = max(sigma * sigma , 1e-8f);
@@ -864,7 +649,6 @@ namespace Reflection
 
         float3 totalDiffuse = 0.0f;
         float3 totalSpecular = 0.0f;
-        float3 totalIndirect = 0.0f;
 
         // one lamp of the cell of the hit , the weight is lightCount ( the chance of the lamp is 1 / lightCount )
         uint lightCount , lightIndices[lg::MAX_LIGHT_PER_CELL];
@@ -911,25 +695,11 @@ namespace Reflection
             }
         }
 
-        // the indirect light of the hit : one GI ray , the diffuse lobe only ( a metal has no diffuse ) . ( Radiance Cascade and NRC of pe2 are not in this shader yet )
-        if((1.0f - info.metallic) > 0.3f)
-        {
-            [branch] if(features.ReSTIRGI)
-            {
-                const ReservoirGI gi = ReSTIRGI::generateReservoirGI(info , pixel , seed);
-                if(gi.M > 0u)
-                {
-                    totalIndirect = gi.bounce(info.albedo , info.N , info.metallic , info.P);
-                }
-            }
-        }
-
         // NaN / Inf would go through the denoiser into the history and live there
-        if(!all(isfinite(totalIndirect))) totalIndirect = 0.0f;
         if(!all(isfinite(totalDiffuse))) totalDiffuse = 0.0f;
         if(!all(isfinite(totalSpecular))) totalSpecular = 0.0f;
 
-        return totalDiffuse + totalSpecular + totalIndirect;
+        return totalDiffuse + totalSpecular;
     }
 
     // the radiance that the ray brings from direction : the sky if it leaves the scene , the light of the hit if not . hitDistance is for the radius of the filter of ReLAX

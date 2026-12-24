@@ -307,7 +307,7 @@ void processLayer5(const uint2 pixel , const uint2 DTid , uint linearThread)
 
 }
 
-AI::SWAMP::OutputWeights produceWeights(const int slot , bool inRange)
+AI::SWAMP::OutputWeights produceWeights(const int slot , bool inRange , const uint2 pixel)
 {
     AI::SWAMP::OutputWeights result = (AI::SWAMP::OutputWeights)0;
 
@@ -343,7 +343,7 @@ AI::SWAMP::OutputWeights produceWeights(const int slot , bool inRange)
 
         // 0 - 3 : features diffuse , 4 - 7 : features indirect , 8 , 9 : alpha ( sigmoid -> 0 .. 1 ) , 10 - 15 : free
         const float2 alpha = 1.0f / (1.0f + exp(-float2(o[8] , o[9])));
-        result.store(float4(o[0] , o[1] , o[2] , o[3]) , float4(o[4] , o[5] , o[6] , o[7]) , alpha);
+        result.store(float4(o[0] , o[1] , o[2] , o[3]) , float4(o[4] , o[5] , o[6] , o[7]) , alpha , depthImage[pixel] , pixelCheck[pixel] , normalImage[pixel].xyz);
     }
 
     return result;
@@ -375,7 +375,7 @@ void processLayer6(const uint2 pixel , const uint2 threadPixel , uint linearThre
     if(!inWindow) return;
 
     const int centre = int((threadPixel.y + 1) * 10 + threadPixel.x + 1);
-    AI::SWAMP::SWAMPOutput[AI::SWAMP::outputIndex(pixel)] = produceWeights(centre , inWindow);
+    AI::SWAMP::SWAMPOutput[AI::SWAMP::outputIndex(pixel)] = produceWeights(centre , inWindow, pixel);
 }
 
 [shader("compute")]

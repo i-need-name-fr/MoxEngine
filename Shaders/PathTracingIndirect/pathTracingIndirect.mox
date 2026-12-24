@@ -51,7 +51,6 @@ import<<10>> "include/moxSourceCluster/Lichen.smox"
 {
     StorageBuffer ReSTIRPTBuffer<<CURRENT , ShaderWrite>>
     StorageBuffer ReSTIRPTBuffer<<PREV , ShaderRead>>
-    StorageBuffer ReSTIRGIBuffer<<CURRENT , ShaderRead>>
 
 }
 

@@ -20,11 +20,10 @@ namespace Source
         // and these are the biggest buffers of the engine ) . if the CPU has to read them one day , the type is the only thing to change
         using ReservoirBuffer = Buffer::pGeneralBuffer2<Buffer::BufferType::Device , false>;
 
-        std::array<ReservoirBuffer , 2> ReSTIRGIBuffer{};
         std::array<ReservoirBuffer , 2> ReSTIRPTBuffer{};
         std::array<ReservoirBuffer , 2> ReSTIRSSBuffer{};
 
-        // GI and PT : one reservoir per pixel of indirectImage ( the extent of the screen / MOX_INDIRECT_DIVISOR_RESOLUTION ) : the shaders index them with bufferIndex ( pixel , width , height ) , the size from
+        // PT : one reservoir per pixel of indirectImage ( the extent of the screen / MOX_INDIRECT_DIVISOR_RESOLUTION ) : the shaders index them with bufferIndex ( pixel , width , height ) , the size from
         // indirectImage.GetDimensions . the cost at the full 1920 x 1080 : GI 64 B + PT 80 B + SS 80 B per pixel , x2 for the ping pong , about 930 MB ( divided by the divisor squared )
         VkExtent2D extent{};
 
@@ -59,7 +58,6 @@ namespace Source
 
         void processDelete() noexcept override
         {
-            for(auto& buffer : ReSTIRGIBuffer) buffer = nullptr;
             for(auto& buffer : ReSTIRPTBuffer) buffer = nullptr;
             for(auto& buffer : ReSTIRSSBuffer) buffer = nullptr;
             SourceCluster::processDelete();
@@ -81,24 +79,23 @@ namespace Source
         {
             try
             {
-                // GI and PT : the same extent as indirectImage of SceneImages ( at least 1 pixel ) . SS ( the subsurface scattering ) is a part of the DIRECT light : its reservoirs are indexed by the pixel of the
+                // PT : the same extent as indirectImage of SceneImages ( at least 1 pixel ) . SS ( the subsurface scattering ) is a part of the DIRECT light : its reservoirs are indexed by the pixel of the
                 // full resolution ( bufferIndex ( pixel ) of RayGen ) , so they keep the extent of the screen
                 extent = indirectExtent(context->getResolutionExtent());
                 const VkExtent2D fullExtent = {std::max(1u , context->getResolutionExtent().width) , std::max(1u , context->getResolutionExtent().height)};
 
                 for(const auto& id : {0 , 1})
                 {
-                    ReSTIRGIBuffer[id] = _implCreateReservoirs<ReservoirGI>(extent);
                     ReSTIRPTBuffer[id] = _implCreateReservoirs<ReservoirPT>(extent);
                     ReSTIRSSBuffer[id] = _implCreateReservoirs<ReservoirSS>(fullExtent);
                 }
 
                 {
-                    const std::array<Buffer::BufferBase2* , 6> all = {ReSTIRGIBuffer[0].get() , ReSTIRGIBuffer[1].get() , ReSTIRPTBuffer[0].get() , ReSTIRPTBuffer[1].get() , ReSTIRSSBuffer[0].get() , ReSTIRSSBuffer[1].get()};
+                    const std::array<Buffer::BufferBase2* , 4> all = {ReSTIRPTBuffer[0].get() , ReSTIRPTBuffer[1].get() , ReSTIRSSBuffer[0].get() , ReSTIRSSBuffer[1].get()};
 
                     StreamForgeFunctionType function = [&](VkCommandBuffer& cmd) -> void
                     {
-                        std::array<VkBufferMemoryBarrier2 , 6> barriers{};
+                        std::array<VkBufferMemoryBarrier2 , 4> barriers{};
                         for(size_t i = 0 ; i < all.size() ; i++)
                         {
                             // translateBuffer also keeps the state of the buffer : the first barrier of NodePass will start from the transfer write
@@ -121,12 +118,7 @@ namespace Source
                     if(!result.has_value()) return result;
                 }
 
-                // the sources : the pair is added once , the names are ReSTIRGIBuffer_0 , ReSTIRGIBuffer_1 and so on
-                {
-                    const auto result = _implAddSource(moxPingPongBufferBase2{ReSTIRGIBuffer[0].get() , ReSTIRGIBuffer[1].get()} , "ReSTIRGIBuffer");
-                    MOX_CHECK_RESULT(result)
-                }
-
+                // the sources : the pair is added once , the names are ReSTIRPTBuffer_0 , ReSTIRPTBuffer_1 and so on
                 {
                     const auto result = _implAddSource(moxPingPongBufferBase2{ReSTIRPTBuffer[0].get() , ReSTIRPTBuffer[1].get()} , "ReSTIRPTBuffer");
                     MOX_CHECK_RESULT(result)

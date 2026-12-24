@@ -1200,8 +1200,6 @@ namespace mox
             featureSettings.volumentricFog = 0;
             featureSettings.IndirectShare = 0.5f;
             featureSettings.maxDepth = 50.0f;
-            featureSettings.ReSTIRGI = false;
-            featureSettings.ReSTIRGI_temporal = true;
             featureSettings.lightShadowFade = 0.5f;
             featureSettings.skyboxSampleCount = 2u;
             featureSettings.sunShadowFade = 0.0f;
@@ -1750,7 +1748,6 @@ namespace mox
                 if(gui::Button(info.RSP ? "RSP ON" : "RSP OFF"))
                 {
                     info.RSP = !info.RSP;
-                    info.ReSTIRGI = false;
                     info.RSPPT = info.PT ? true : info.RSPPT;
                 }
             }
@@ -1773,23 +1770,6 @@ namespace mox
 
                 if(gui::CollapsingHeader("GI"))
                 {
-                    {
-                        if(gui::Button(info.ReSTIRGI ? "ReSTIR GI : ON" : "ReSTIR GI : OFF")){
-                            info.ReSTIRGI = !info.ReSTIRGI;
-                            info.NRCFull = false;
-                            info.RSP = false;
-                        }
-                    }
-                    gui::Separator();
-
-                    gui::BeginDisabled(!info.ReSTIRGI);
-                    {
-                        if(gui::Button(info.ReSTIRGI_temporal ? "ReSTIR GI temporal: ON" : "ReSTIR GI temporal: OFF")){
-                            info.ReSTIRGI_temporal = !info.ReSTIRGI_temporal;
-                        }
-                    }
-                    gui::EndDisabled();
-                    gui::Separator();
 
                     gui::BeginDisabled(!info.RT);
                     {

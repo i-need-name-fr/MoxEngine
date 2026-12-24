@@ -521,10 +521,6 @@ void sampleSpecularDirection(const float2 Xi , const float3 N , const float3 V ,
     pdf = pdfVNDF(float3(0.0f , 0.0f , 1.0f) , Vlocal , Llocal , roughness);
 }
 
-// indirect GI
-// ReSTIR GI
-
-
 float3 evalFcos(const GeneralObjectInfo info , const bool specularMode , const float3 L){
     if(specularMode){
         const float3 F0 = lerp(float3(0.04f , 0.04f , 0.04f) , info.albedo , info.metallic);

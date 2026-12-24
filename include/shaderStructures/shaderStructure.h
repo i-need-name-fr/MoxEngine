@@ -612,99 +612,6 @@ struct ReservoirRSV
     uint32_t valid;
 };
 
-struct ReservoirGI{
-#ifdef __cplusplus
-    alignas(16) glm::vec3 radiance;
-    alignas(16) glm::vec3 samplePos;
-    alignas(16) glm::vec3 sampleNormal;
-
-    uint32_t M;
-#else
-
-    float3 radiance;
-    float3 samplePos;
-    float3 sampleNormal;
-
-    uint M;
-
-    void update( ReservoirGI can ,float w , uint canM , float randomValue){
-        M += canM;
-        weightSum += w;
-        // same guarded form as ReservoirDI::update - no division by a possibly zero weightSum
-        if(weightSum > 0.0f && randomValue * weightSum < w){
-            samplePos = can.samplePos;
-            sampleNormal = can.sampleNormal;
-            radiance = can.radiance;
-            // the roughness of the sample point travels with the sample : it tells if the sample can be moved to another pixel
-        }
-    }
-
-    void update( ReservoirGI can ,float w , uint canM , float randomValue, float motionW , float LdotL2 ){
-        M += canM;
-        weightSum += w;
-        // same guarded form as ReservoirDI::update - no division by a possibly zero weightSum
-        if(weightSum > 0.0f && randomValue * weightSum < w){
-            samplePos = can.samplePos;
-            sampleNormal = can.sampleNormal;
-
-            const float alpha = max(motionW , 1.0f / float(M));
-            radiance = lerp(radiance , can.radiance * LdotL2 , alpha);
-        }
-    }
-
-    float3 bounce(const float3 albedo , const float3 N , const float metallic , const float3 P)
-    {
-        const float3 L = normalize(samplePos - P);
-        return (dot(N , L) > 0.0f) ? radiance * albedo * (1.0f - metallic) : float3(0.0f , 0.0f , 0.0f);
-    }
-
-    void update2(ReservoirGI a , const float canW , const float quality , const float randomValue)
-    {
-        const float w = canW * (a.valid ? 1.0f : 0.5f);
-        const bool noHistory = (M == 0u);
-
-        const float3 lumK = float3(0.2126f , 0.7152f , 0.0722f);
-        const float lumOld = dot(radiance.xyz , lumK);
-        const float lumNew = dot(a.radiance.xyz , lumK);
-        const float d = saturate(length(radiance.xyz - a.radiance.xyz) / (lumOld + lumNew + 0.01f));
-
-        if(M > 0u && M < MOX_RESTIR_TRUSTED_HISTORY)
-        {
-            const float noise = rsqrt(max(float(M) , 1.0f));                
-            const float t = smoothstep(noise , noise + 0.35f , d);          
-            const float k = lerp(1.0f , 1.0f / float(M) , t);               
-            weightSum *= k;
-            M = max(1u , uint(float(M) * k + 0.5f));
-        }
-
-        const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
-        const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_RSP_MIN_HISTORY) , MOX_RSP_LOSE_BLEND * d * quality));
-
-        float3 candidate = a.radiance;
-        if(M >= MOX_RSP_OUTLIER_MIN_M)
-        {
-            const float maxLum = lumOld * MOX_RSP_OUTLIER_K + MOX_RSP_OUTLIER_ADD;
-            if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
-        }
-        radiance = lerp(radiance , candidate , alpha);
-
-        M = min(M + a.M , MOX_RESTIR_MAX_M);
-        weightSum += w;
-        if(noHistory || (weightSum > 0.0f && weightSum * randomValue < w))
-        {
-            samplePos = a.samplePos;
-            sampleNormal = a.sampleNormal;
-            valid = a.valid;
-        }
-    }
-#endif
-
-    float W;
-    float weightSum;
-    uint32_t valid;
-};
-
-
 struct ReservoirSS
 {
 #ifdef __cplusplus
@@ -953,9 +860,6 @@ struct GeneralFeatures{
     uint32_t RT;
     uint32_t PT;
 
-    uint32_t ReSTIRGI;
-    uint32_t ReSTIRGI_temporal;
-
     uint32_t ReBLUR;
     uint32_t ReLAX;
 
@@ -1012,9 +916,6 @@ struct GeneralFeatures{
     uint RT;
     uint PT;
 
-    uint ReSTIRGI;
-    uint ReSTIRGI_temporal;
-    
     uint32_t ReBLUR;
     uint32_t ReLAX;
 
@@ -1495,22 +1396,56 @@ namespace AI
             float data2;   // diffuse features 2 , 3
             float data3;   // indirect features 0 , 1
             float data4;   // indirect features 2 , 3
+
             float data5;   // alpha diffuse , alpha indirect
+
+            uint32_t depth_skypixel; // first bit defines is it skypixel or not, other 7 is for depth
+            uint32_t normal;
+            
 
 #ifndef __cplusplus
             static float packHalves(const float a , const float b){return asfloat(f32tof16(a) | (f32tof16(b) << 16));}
             static float2 unpackHalves(const float word){const uint bits = asuint(word); return float2(f16tof32(bits & 0xFFFFu) , f16tof32(bits >> 16));}
 
-            void store(const float4 diffuseFeatures , const float4 indirectFeatures , const float2 alpha)
+            void store(const float4 diffuseFeatures , const float4 indirectFeatures , const float2 alpha , const float depth , const float pixelData , const float3 surfaceNormal)
             {
                 data1 = packHalves(diffuseFeatures.x , diffuseFeatures.y);     data2 = packHalves(diffuseFeatures.z , diffuseFeatures.w);
                 data3 = packHalves(indirectFeatures.x , indirectFeatures.y);   data4 = packHalves(indirectFeatures.z , indirectFeatures.w);
                 data5 = packHalves(alpha.x , alpha.y);
+                // the geometry of the pixel : the spatial pass reads it with the features
+                packDepth(depth , pixelData);
+                normal = pack(surfaceNormal);
             }
 
             float4 diffuseFeatures(){return float4(unpackHalves(data1) , unpackHalves(data2));}
             float4 indirectFeatures(){return float4(unpackHalves(data3) , unpackHalves(data4));}
             float2 alpha(){return unpackHalves(data5);}   // x : diffuse , y : indirect
+
+            float3 unpack(uint32_t uv)
+            {
+                const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+                return octahedralDecode(octUV);
+            }
+
+            uint32_t pack(float3 data)
+            {
+                const float2 octUV = saturate(octahedralEncode(data));
+                uint32_t uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+                return uv;
+            }
+
+            void packDepth(const float depth , const float pixelType)
+            {
+                const uint32_t isColor = pixelType == COLOR_PIXEL ? 1u : 0u;
+                depth_skypixel = (asuint(depth) << 1) | isColor;       // знак ушёл, в младшем бите флаг
+            }
+
+            float2 unpackDepth()
+            {
+                const float p = (depth_skypixel & 1u) != 0u ? COLOR_PIXEL : SKYBOX_PIXEL;
+                const float depth = asfloat(depth_skypixel >> 1);      // знак вернулся нулём
+                return float2(p , depth);
+            }
 #endif
         };
 
@@ -2008,6 +1943,212 @@ struct CloudInfo
     float maxDistance;
     float padding;
 };
+
+#define MOX_MOSS_CASCADE_COUNT 6u
+#define MOX_MOSS_BASE_BUILD_SIZE 8u
+#define MOX_MOSS_BASE_TEXEL_SIZE 0.01f
+#define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
+
+namespace MOSS
+{
+
+    // requested shape of the probe
+    struct RequestedShape
+    {
+    #if defined(__cplusplus)
+
+        alignas(16) glm::vec3 position;
+
+    #else
+        float3 position;
+
+        float3 unpack(uint32_t uv)
+        {
+            const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+            return octahedralDecode(octUV);
+        }
+
+        uint32_t pack(float3 data)
+        {
+            const float2 octUV = saturate(octahedralEncode(data));
+            uint32_t uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+            return uv;
+        }
+
+    #endif
+
+        uint32_t normal;
+
+    };
+
+    struct Probe
+    {
+    #if defined(__cplusplus)
+
+        alignas(16) glm::vec3 position;
+
+    #else
+        float3 position;
+
+        float3 unpack(uint32_t uv)
+        {
+            const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+            return octahedralDecode(octUV);
+        }
+
+        uint32_t pack(float3 data)
+        {
+            const float2 octUV = saturate(octahedralEncode(data));
+            uint32_t uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+            return uv;
+        }
+
+    #endif
+
+        uint32_t normal;
+
+        int32_t cascadeIndex;
+        int32_t valid;
+        int32_t lastSeenFrame;
+        float padding1;
+    };
+
+    struct TexelReservoir
+    {
+    #if defined(__cplusplus)
+
+
+
+    #else
+
+        float3 unpack(uint32_t uv)
+        {
+            const float2 octUV = float2(float(uv & 0xFFFFu) , float(uv >> 16)) * (1.0f / 65535.0f);
+            return octahedralDecode(octUV);
+        }
+
+        uint32_t pack(float3 data)
+        {
+            const float2 octUV = saturate(octahedralEncode(data));
+            uint32_t uv = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+            return uv;
+        }
+
+    #endif
+
+        int32_t normal;
+        uint32_t radiance;
+        uint32_t sunShadow;
+        uint32_t sunDirection;
+
+        uint32_t visibleSky;
+        uint32_t skyDirection;
+        uint32_t M; // not sure for now
+        uint32_t valid;
+
+    #ifndef __cplusplus
+
+        // sunShadow : 0 unknown , 1 lit , 2 shadowed . visibleSky : 0 unknown , 1 open , 2 closed ( as in Lichen )
+        bool savedSun() { return sunShadow != 0u; }
+        bool savedSky() { return visibleSky != 0u; }
+        bool sunLit()   { return sunShadow == 1u; }
+        bool skyOpen()  { return visibleSky == 1u; }
+
+        float3 getNormal()       { return unpack(normal); }
+        float3 getSunDirection() { return unpack(sunDirection); }
+        float3 getSkyDirection() { return unpack(skyDirection); }
+
+        // RGB9E5 . dither 0..1 : stochastic rounding for the EMA
+        uint32_t packRadiance(float3 color , float dither)
+        {
+            const float3 c = clamp(color , 0.0f , 65408.0f);
+            const float m = max(c.x , max(c.y , c.z));
+            if(!(m > 0.0f)) return 0u;
+
+            const int e = max(-16 , int(floor(log2(m)))) + 16;
+            const uint3 v = min(uint3(c * exp2(float(24 - e)) + dither) , 511u);
+            return v.x | (v.y << 9) | (v.z << 18) | (uint(e) << 27);
+        }
+
+        float3 unpackRadiance(uint32_t data)
+        {
+            return float3(data & 511u , (data >> 9) & 511u , (data >> 18) & 511u) * exp2(float(data >> 27) - 24.0f);
+        }
+
+        float3 getRadiance() { return unpackRadiance(radiance); }
+
+        void update(TexelReservoir a , const float w , const float temporal , const float randomValue)
+        {
+
+        }
+
+    #endif
+    };
+
+    struct ScreenReservoir
+    {
+        uint32_t direction;
+        uint32_t M;
+        uint32_t radiance;
+        float padding0;
+
+    #ifndef __cplusplus
+
+        float3 getDirection()
+        {
+            const float2 octUV = float2(float(direction & 0xFFFFu) , float(direction >> 16)) * (1.0f / 65535.0f);
+            return octahedralDecode(octUV);
+        }
+
+        void storeDir(float3 dir)
+        {
+            const float2 octUV = saturate(octahedralEncode(dir));
+            direction = uint(octUV.x * 65535.0f + 0.5f) | (uint(octUV.y * 65535.0f + 0.5f) << 16);
+        }
+
+        // RGB9E5
+        float3 getRadiance()
+        {
+            return float3(radiance & 511u , (radiance >> 9) & 511u , (radiance >> 18) & 511u) * exp2(float(radiance >> 27) - 24.0f);
+        }
+
+        void storeRadiance(float3 color , float dither)
+        {
+            const float3 c = clamp(color , 0.0f , 65408.0f);
+            const float m = max(c.x , max(c.y , c.z));
+            if(!(m > 0.0f)) { radiance = 0u; return; }
+
+            const int e = max(-16 , int(floor(log2(m)))) + 16;
+            const uint3 v = min(uint3(c * exp2(float(24 - e)) + dither) , 511u);
+            radiance = v.x | (v.y << 9) | (v.z << 18) | (uint(e) << 27);
+        }
+
+        // TODO : stub , the signature of the update2 of RSP . changes nothing
+        void update2(ScreenReservoir a , const float canW , const float temporal , const float randomValue)
+        {
+
+        }
+
+    #endif
+    };
+
+    struct Cascade 
+    {
+        uint32_t hashOffset;
+        float cellSize;
+        float minDistanceToCamera;
+        float texelBase;
+    };
+
+    struct GeneralInfo
+    {
+        uint32_t width;
+        uint32_t height;
+        uint32_t totalProbeCount;
+        uint32_t requestedCount;
+        uint32_t freeCount;
+    };
+}
 
 #ifdef __cplusplus
     static_assert(sizeof(CloudInfo) == 64);

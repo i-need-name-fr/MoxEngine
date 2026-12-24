@@ -7,6 +7,9 @@ import<<2>> "include/AI/SWAMP/SWAMP.smox"
 [SceneImages]
 {
     StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage depthImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
 }
 
 [SceneBuffers]

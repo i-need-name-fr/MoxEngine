@@ -853,3 +853,35 @@ Started on building high end denoiser named SWAMP :
 [SVGF , ReBLUR , NKPD , JDU , MUD] : all of these combined in one, same U - net but better realization 
 
 Started making shaders only : added SWAMP as a SourceCluster , therefore its only on building stage
+
+
+## PATCH 24.12
+
+Added high end denoiser , as a last evolution of all my denoisers named **SWAMP** - *Spatial-temporal Weighted Affinity Mox Predictor*
+The AI that produces special affinities for each pixel , those are going to be used in Spatial
+
+Comparing to MUD , its faster ,requires less amount of tensor cores , since the input vector is no more 250.... values , its only 24 per pixel , 10 times less
+
+The image is better at adapting , since the biggest value of denoising is on spatial accumulation, which is better comparing to M.U.D , since MUD was more a temporal accumulation
+Both has really good upscalled image with high quality of details comparing to JDU and NKPD
+
+as a result we got these numbers in comparison
+
+| Denoiser | GPU passes | GPU time |
+|---|---|---|
+| **NKPD** | NKPDInference_Diffuse + NKPDInference_Indirect + apply | *not measured yet* | -> NOTE: the values of NKPD for indirect wont be recorded anymore , since the resolution of indirect is lower and NKPD is not designed to upscale
+| **JDU** | JDU passes | *not measured yet* |
+| **MUD** | MUDPass 1.62 + MUDApply 0.03 | **1.65 ms** |
+| **SWAMP** | first layer 0.28 + hidden layers 0.36 + temporal and spatial 0.49 | **1.13 ms** |
+
+> MUD and SWAMP are measured from the same static camera . While the camera moves , the temporal and spatial pass of SWAMP takes 0.6 - 1.0 ms
+
+> Something coming out pretty soon... *MOSS* - **mox Oriented Surface Samples**
+
+## NOTE
+
+SWAMP is in beta stage i would say , since i still dont like the result of spatial , i will think about how to make it better. 
+> HOWEVER , i was thinking how should AI know how exactly should be it denoised ? it doesnt know the geometry, it only predicts , a helping hand
+> the real value should be made by algorithm to make indirect image clean , for example ReSTIR directional of my RSP, however RSP is still pretty noisy
+> i dont think MUD or SWAMP should be able to clean image , same for ReBLUR or any other denoisers. I also saw Cyberpunk having noise while moving at some points. 
+> i dont think its bad or good, its only my theory , we will see after i add **MOSS**

@@ -61,13 +61,6 @@ void readDiffuse(const uint2 pixel , out float3 diffuse)
     diffuse = diffuseImage[pixel].xyz;
 }
 
-void readIndirect(const uint2 pixel , out float3 indirect)
-{
-    const uint2 size = directSize();
-    indirect = 0.0f;
-    [branch] if(any(pixel >= size)) return;
-    indirect = upsampleIndirect(pixel , false); 
-}
 
 static const float DEPTH_SIGMA = 8.0f;
 static const float NORMAL_POWER = 128.0f;
@@ -90,7 +83,9 @@ float spatialRadius(const uint2 pixel , const float historyCount)
 }
 
 #define MOX_SWAMP_SPATIAL_TAPS 16       // a young history . the first points of PoissonDisk ( shaderStructure.h )
-#define MOX_SWAMP_SPATIAL_OLD_TAPS 8    // from YOUNG_HISTORY frames
+#define MOX_SWAMP_SPATIAL_OLD_TAPS 4    // from YOUNG_HISTORY frames
+// 4 points around the centre : the first 4 of PoissonDisk are mostly on one side
+static const float2 SPATIAL_OLD_DISK[MOX_SWAMP_SPATIAL_OLD_TAPS] = {float2(0.35f , 0.0f) , float2(0.0f , 0.6f) , float2(-0.8f , 0.0f) , float2(0.0f , -1.0f)};
 
 void temporalPass(const uint2 pixel)
 {
@@ -111,9 +106,10 @@ void temporalPass(const uint2 pixel)
     const float2 netAlpha = AI::SWAMP::SWAMPOutput[AI::SWAMP::outputIndex(pixel)].alpha();
 #endif
 
-    float3 diffuse , indirect;
+    float3 diffuse;
     readDiffuse(pixel , diffuse);
-    readIndirect(pixel , indirect);
+    // upsampled by the first layer ( ProcessFirstLayer.hlsl )
+    float3 indirect = AI::SWAMP::accumIndirect[pixel].xyz;
 
     float2 prevPosition;
     const bool hasHistory = reprojectPosition(pixel , prevPosition);
@@ -179,7 +175,7 @@ void spatialPass(const uint2 pixel)
     float3 sumDiffuse = centerDiffuse.xyz;
     float weightDiffuse = 1.0f;    // the centre : weight 1
 
-    float3 sumIndirect = centerIndirect.xyz;
+    float3 sumIndirect = centerIndirect.xyz;    
     float weightIndirect = 1.0f;
 
     const int2 size = int2(directSize());
@@ -187,19 +183,25 @@ void spatialPass(const uint2 pixel)
     [unroll] for(uint i = 0 ; i < MOX_SWAMP_SPATIAL_TAPS ; i++)
     {
         if(i >= tapCount) break;
-        const float2 disk = PoissonDisk[i];
+        const float2 disk = young > 0.0f ? PoissonDisk[i] : SPATIAL_OLD_DISK[min(i , MOX_SWAMP_SPATIAL_OLD_TAPS - 1u)];
         const float2 offset = float2(disk.x * rotationCos - disk.y * rotationSin , disk.x * rotationSin + disk.y * rotationCos) * radius;
         const int2 tap = int2(pixel) + int2(round(offset));
 
         if(any(tap < 0) || any(tap >= size) || all(tap == int2(pixel))) continue;
-        if(pixelCheck[tap] != COLOR_PIXEL) continue;
-
         AI::SWAMP::OutputWeights tapWeights = AI::SWAMP::SWAMPOutput[AI::SWAMP::outputIndex(tap)];
+        const float2 pixelData = tapWeights.unpackDepth();
+        const bool isSkybox = pixelData.r != COLOR_PIXEL;
+
+        const float3 normal = tapWeights.unpack(tapWeights.normal);
+        const float nDepth = pixelData.g;
+
+        if(isSkybox) continue;
+
         const float4 diffuseD = centerFeaturesDiffuse - tapWeights.diffuseFeatures();
         const float4 indirectD = centerFeaturesIndirect - tapWeights.indirectFeatures();
 
-        const float depthW = exp(-abs(centerDepth - depthImage[tap].x) / max(centerDepth , 1e-4f) * DEPTH_SIGMA);
-        const float normalW = pow(saturate(dot(centerNormal , normalImage[tap].xyz)) , NORMAL_POWER);
+        const float depthW = exp(-abs(centerDepth - nDepth) / max(centerDepth , 1e-4f) * DEPTH_SIGMA);
+        const float normalW = pow(saturate(dot(centerNormal , normal)) , NORMAL_POWER);
 
 #if MOX_SWAMP_DEBUG_NO_FEATURES
         const float diffuseW = depthW * normalW;

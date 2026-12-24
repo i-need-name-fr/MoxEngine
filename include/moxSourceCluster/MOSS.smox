@@ -1,0 +1,19 @@
+[Parameter(MOSSProbeCount , 5000)]
+
+export MOSS
+{
+    StorageBuffer hashBuffer
+    StorageBuffer cascadeBuffer
+    StorageBuffer indirectBuffer
+
+    StorageBuffer atlasBuffer
+    StorageBuffer probeBuffer
+
+    StorageBuffer generalBuffer
+
+    StorageBuffer freeBuffer
+    StorageBuffer requestBuffer
+
+    StorageBuffer screenBuffer<<CURRENT>>
+    StorageBuffer screenBuffer<<PREV>>
+}

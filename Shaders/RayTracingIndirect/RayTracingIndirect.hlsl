@@ -589,307 +589,7 @@ void computeLight(GeneralObjectInfo info , float3 L , out float3 specular){
     specular = directSpecular * multiScatter;
 }
 
-namespace ReSTIRGI{
-
-    static const bool PREVIOUS_BOUNCE_ENABLED = true;
-
-    float3 previousBounce(const GeneralObjectInfo data)
-    {
-        if(!PREVIOUS_BOUNCE_ENABLED) return 0.0f;
-        const float4 clipPos = mul(generalBuffer.prevViewProj , float4(data.P , 1.0f));
-        if(clipPos.w <= 0.0f) return 0.0f;
-
-        float2 prevUV = (clipPos.xy / clipPos.w) * 0.5f + 0.5f;
-        prevUV.y = 1.0f - prevUV.y;
-        if(any(prevUV < 0.0f) || any(prevUV >= 1.0f)) return 0.0f;
-
-        // the G buffer has the full resolution , the reservoirs have the one of indirectImage
-        const uint2 prevIndirect = uvToIndirectPixel(prevUV);
-        // the pixel of the G buffer that this reservoir was made for ( the jitter of the last frame )
-        const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
-        const uint2 iSize = indirectSize();
-
-        // the same surface : the normal is about the same and the point is on the plane of the surface of that pixel ( the tolerance grows with the distance : a pixel is wider there )
-        const float4 prevPosition = prevPositionImage[prevDirect];
-        if(prevPosition.w == 0.0f) return 0.0f;
-        const float3 prevNormal = prevNormalImage[prevDirect].xyz;
-        if(dot(prevNormal , data.N) < 0.9f) return 0.0f;
-        const float tolerance = max(0.05f , 0.01f * length(data.P - generalBuffer.playerPosition));
-        if(abs(dot(data.P - prevPosition.xyz , prevNormal)) > tolerance) return 0.0f;
-
-        const ReservoirGI prev = prevReSTIRGIBuffer[bufferIndex(prevIndirect , iSize.x , iSize.y)];
-        if(prev.M == 0u) return 0.0f;
-
-        const float3 L = normalize(prev.samplePos - data.P);
-        const float3 bounce = prev.bounce(float3(1.0f , 1.0f , 1.0f) , data.N , data.metallic , data.P);
-        // NaN is not taken , and a firefly of the last frame is limited ( it would come back through the loop )
-        return sanitizeRadiance(bounce , RC::FEEDBACK_MAX_RADIANCE);
-    }
-
-    template<uint FLAGS>
-    HitRayPayLoad readGIHit(RayQuery<FLAGS> rq , const float3 rayOrigin , const float3 rayDirection , const uint callerLUT)
-    {
-        HitRayPayLoad load = (HitRayPayLoad)0;
-        load.LUT_index = callerLUT;
-
-        if(rq.CommittedStatus() != COMMITTED_TRIANGLE_HIT)
-        {
-            load.didHit    = false;
-            load.albedo    = skybox.SampleLevel(txSampler , rayDirection , 0).xyz;
-            load.normal    = -rayDirection;
-            load.worldPos  = rayOrigin + rayDirection * 1000.0f;
-            load.roughness = 1.0f;
-            load.metallic  = 0.0f;
-            load.sameLUT   = false;
-            return load;
-        }
-
-        const InstanceData instance = instanceLayoutBuffer[rq.CommittedInstanceID()];
-        const uint meshID = instance.meshDataIndex;
-        const LUT lut = LUT_Buffer[instance.LUT_index];
-
-        const HitSurface surface = interpolateHit(meshID , rq.CommittedPrimitiveIndex() , rq.CommittedTriangleBarycentrics());
-        const float4x4 model = instanceBuffer[meshBuffer[meshID].instanceIndex];
-
-        const float3 N = normalize(mul(normalMatrix3x3((float3x3)model) , surface.normal));
-        const float3 T = normalize(mul(model , float4(surface.tangent , 0.0f)).xyz);
-        const float3 B = normalize(mul(model , float4(surface.bitangent , 0.0f)).xyz);
-        const float3x3 TBN = float3x3(T , B , N);
-
-        const float3 hitPoint = mul(model , float4(surface.position , 1.0f)).xyz;
-        const float3 V = -rayDirection;
-        const float2 uv = calculateParallaxAtHit(surface.uv , mul(TBN , V) , lut.depthID);
-
-        float3 normal = N;
-        if(lut.normalID != NON_VALID_SLOT)
-        {
-            const uint nID = txVirtualBuffer[lut.normalID];
-            float3 n;
-            n.xy = textureHub[nID].SampleLevel(txSampler , uv , 0).xy * 2.0f - 1.0f;
-            n.z = sqrt(saturate(1.0f - dot(n.xy , n.xy)));
-            n.y = (generalBuffer.normalMapOpenGL != 0u) ? n.y : -n.y;
-            normal = normalize(mul(n , TBN));
-        }
-
-        float3 albedo = lut.color;
-        if(lut.diffuseID != NON_VALID_SLOT)
-        {
-            albedo = textureHub[txVirtualBuffer[lut.diffuseID]].SampleLevel(txSampler , uv , 0).xyz;
-        }
-
-        float metallic = lut.metallic;
-        if(lut.metallicTextureID != NON_VALID_SLOT)
-        {
-            metallic = textureHub[txVirtualBuffer[lut.metallicTextureID]].SampleLevel(txSampler , uv , 0).z;
-        }
-
-        float roughness = lut.roughness;
-        if(lut.roughnessTextureID != NON_VALID_SLOT)
-        {
-            roughness = textureHub[txVirtualBuffer[lut.roughnessTextureID]].SampleLevel(txSampler , uv , 0).y;
-        }
-
-        if(lut.armTextureID != NON_VALID_SLOT)
-        {
-            const float3 arm = textureHub[txVirtualBuffer[lut.armTextureID]].SampleLevel(txSampler , uv , 0).xyz;
-            roughness = arm.y;
-            metallic = arm.z;
-        }
-
-        // the normal looks at the ray ( a back face of a thin wall )
-        if(dot(normal , V) < 0.0f) normal = -normal;
-
-        load.didHit    = true;
-        load.worldPos  = hitPoint;
-        load.normal    = normal;
-        load.albedo    = albedo;
-        load.roughness = saturate(roughness * features.roughnessScale);
-        load.metallic  = metallic;
-        load.sameLUT   = (instance.LUT_index == callerLUT);
-        return load;
-    }
-
-    float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed, const float roughness , const float xMetallic, const float3 x1Pos){
-        if(!info.didHit){
-            return 0.0f;
-        }
-        uint lightCount , lightIndices[lg::MAX_LIGHT_PER_CELL];
-        findLightIndices(info.worldPos , lightIndices , lightCount);
-
-        GeneralObjectInfo data = (GeneralObjectInfo)0;
-        data.albedo = info.albedo;
-        data.metallic = info.metallic;
-        data.roughness = info.roughness;
-        data.N = info.normal;
-        data.P = info.worldPos;
-        data.V = normalize(x1Pos - info.worldPos);   // every light needs V : with V = 0 the Fresnel is 1 and the diffuse of the sun and of the disk lamps is lost
-        
-        const float3 saveAlbedo = max(info.albedo , 1e-20);
-
-        float3 result = 0.0f ;
-        if(lightCount){
-            const uint id = (uint)(rand(seed) * lightCount);
-            lg::LightSource light = lightBuffer[lightIndices[id]];
-            if(light.type == MOX_AREA_LIGHT_TYPE_DISK)
-            {
-                float3 U , V;
-                diskBasis(light.direction , U , V);
-                const float A = PI * light.sourceRadius * light.sourceRadius;
-                const float pdf_A = 1.0f / max(A , 1e-3f);
-
-                const float x1 = rand(seed);
-                const float x2 = rand(seed);
-                const float r = sqrt(x1) * light.sourceRadius;
-                const float phi = 2.0f * PI * x2;
-                const float3 lightPos = light.position + r * cos(phi) * U + r * sin(phi) * V;
-                float3 L = lightPos - data.P;
-                const float d = length(L);
-                const float epsilon = 1e-3f;
-                L = normalize(L);
-                float3 diffuse, specular;
-                computeLight(data ,L , diffuse , specular );
-                const float NdotL = saturate(dot(data.N , L));  
-                const float DdotL = saturate(dot(-L , light.direction));
-                float shadow = (NdotL > 0.0f ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , d - epsilon) : 0.0f);
-                float window = calculateLightWindow(light , d);
-                
-                diffuse /= saveAlbedo;
-
-                result = diffuse * light.diffuse * shadow * window * NdotL * DdotL * lightCount / max(pdf_A * d * d , 0.0001f);
-            }
-            else
-            {
-                float3 diffuse, specular;
-
-                const float3 V = normalize(x1Pos - info.worldPos);
-                data.V = V;
-                float3 L = light.position - data.P;
-                L = normalize(L);
-                // the centre of the lamp , not a random point of its sphere ( the indirect light : a big sphere reached through the walls )
-                float3 lightPos = light.position;
-                float3 realL = lightPos - info.worldPos;
-                const float dist = length(realL);
-                realL = normalize(realL);
-                
-                computeLight(data ,realL , diffuse , specular );
-
-                const float NdotL = saturate(dot(data.N , realL));  
-                float shadow = (NdotL > 0.0f ? calculateShadows(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , dist) : 0.0f);
-                float window = lightAttenuation(light, dist);
-                diffuse /= saveAlbedo;
-                result = NdotL * light.diffuse * (diffuse) * shadow  * window * lightCount;
-            }
-        }
-
-        const float skyVisibility = skyVisibilityAt(data.P , data.N , seed);
-        [branch] if(sunBuffer.intensity > 0.0f){
-            float3 sunDiffuse = 0.0f , sunSpecular = 0.0f;
-            // now we also have to check if the shadow actually hits it , since if not, there is no point at computing the light , since its also the calcualtion
-            const float3 L = randomInSunRadius(seed , sunBuffer , -sunBuffer.direction);
-            // the shadow of the sun is traced if the surface faces the sun . the sun counts if nothing stands on the way to it ( a ray that reaches the sun at an angle , a basement ) or if the point sees the sky ( then the shadow with the fade is applied )
-            float sunShadow = 0.0f;
-            float sunAffect = 0.0f;
-            const float NdotL =  clamp(dot(data.N , L),  0.0f , 1.0f);
-            if(NdotL > 0.0f){
-                float rawShadow;
-                sunShadow = calculateSunShadow(offsetRay(data.P , data.N , generalBuffer.playerPosition) , L , 1000.0f , features.sunShadowFade , rawShadow);
-                sunAffect = (rawShadow == 1.0f || skyVisibility > 0.0f) ? 1.0f : 0.0f;
-            }
-            computeLight(data , L , sunDiffuse , sunSpecular);
-            sunDiffuse /= saveAlbedo;
-            result += (sunDiffuse) * NdotL * sunBuffer.diffuse  * sunShadow * sunAffect;
-        }
-
-        // the light of the sky : only under the open sky ( skyVisibility > 0 )
-        if(skyVisibility > 0.0f){
-            const float3 skyV = normalize(x1Pos - data.P);
-            const float3 skyF0 = lerp(float3(0.04f , 0.04f , 0.04f) , data.albedo , data.metallic);
-            const float skyNdotV = max(dot(data.N , skyV) , 0.0001f);
-            const float3 skyF = F_fresnel(skyF0 , skyNdotV);
-            const float3 skyKD = (1.0f - skyF) * (1.0f - data.metallic);
-            result += sampleIBL(data.N) * skyKD * skyVisibility * info.albedo;
-        }
-
-        [branch] if(features.NRC)
-        {
-            result += AI::NRC::askNRC(data.P , data.N);
-        }
-        else
-        {
-            result += previousBounce(data);
-        }
-
-
-        result *= saveAlbedo;
-
-        return result;
-    }
-
-    float3 computeLightAt(HitRayPayLoad info, inout uint seed, const float roughness , const float xMetallic, const float3 x1Pos){
-        if(!info.didHit) return 0.0f;
-        return computeDiffuseLightAt(info , seed , roughness , xMetallic , x1Pos);
-    }
-
-    ReservoirGI generateReservoirGI(GeneralObjectInfo info , const uint2 indirectPixel , inout uint seed){
-        // the DIFFUSE lobe only : the reflection is a separate ray ( traceRayReflection ) , the two lobes are summed in processPixel
-        ReservoirGI res = (ReservoirGI)0;
-        float3 L ; float pdf;
-        sampleDiffuseDirection(float2(randNoise() , randNoise()) , info.N ,  L , pdf);
-
-        if(pdf <= 0.0f) return res;
-        RayDesc ray;
-        ray.Origin = offsetRay(info.P , info.N , generalBuffer.playerPosition);
-        ray.Direction = L;
-        ray.TMax = 1000.0f;
-        ray.TMin = 0.001f;
-
-        RayQuery<RAY_FLAG_NONE> rq;
-        rq.TraceRayInline(TLAS , RAY_FLAG_NONE , 0x01 , ray);
-        while(rq.Proceed())
-        {
-            // a transparent texel is not a hit
-            if(checkTransHit(rq.CandidateTriangleBarycentrics() , rq.CandidatePrimitiveIndex() , rq.CandidateInstanceID()))
-            {
-                rq.CommitNonOpaqueTriangleHit();
-            }
-        }
-
-        // the hit ( or the sky ) in the same format as the payload of GI_hit / GI_miss
-        const HitRayPayLoad load = readGIHit(rq , ray.Origin , ray.Direction , info.LUT_index);
-
-        if(load.didHit){
-
-            const float3 brdf = computeLightAt(load,  seed, info.roughness , info.metallic , info.P);
-
-            res.radiance = brdf;
-
-            const float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
-            
-            const float  p_hat = luminance(res.radiance * fcos);
-            res.weightSum = p_hat / pdf;
-            res.W = 1.0f / pdf;    
-
-        }else{
-        
-            const float3 F0 = lerp(info.albedo , float3(0.04, 0.04 , 0.04) , (1.0f - info.metallic));
-            const float3 V = normalize(generalBuffer.playerPosition - info.P);
-            const float NdotV = max(dot(info.N , V) , 0.0001f);
-            const float3 F = F_fresnel(F0 , NdotV);
-            const float3 kD = (1.0f - F);
-            res.radiance = sampleIBL(info.N)* kD;
-            const float3 fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
-            const float  p_hat = luminance(res.radiance * fcos);
-            res.weightSum = p_hat / pdf;
-            res.W = 1.0f / pdf;
-        }
-
-        res.sampleNormal = load.normal;
-        res.samplePos = load.worldPos;
-        res.valid = 1u;
-        res.M = 1;
-
-        return res;
-    }
+namespace Reuse{
 
     // prevDirectPixel : a pixel of the G buffer ( the full resolution )
     bool historyMatchesPosition(const float3 P , const uint2 prevDirectPixel){
@@ -908,23 +608,6 @@ namespace ReSTIRGI{
         return a;
     }
 
-    float targetFunction(ReservoirGI a , GeneralObjectInfo info)
-    {
-        float3 fcos = 0.0f;
-        const float3 L = normalize(a.samplePos - info.P);
-        if(isSpecularMode(info.roughness , info.metallic))
-        {
-            const float3 F0 = lerp(0.04 , info.albedo , info.metallic);
-            fcos = evalBRDF(info.N , info.V , L , info.roughness , F0);
-        }
-        else
-        {
-            fcos = evalDiffuse(info.albedo , info.N , L , info.metallic);
-        }
-        return luminance(fcos * a.radiance);
-    } 
-
-
     float spatialRadius(const float viewDist)
     {
 #if MOX_RESTIR_DISTANCE_RADIUS == 1
@@ -932,10 +615,6 @@ namespace ReSTIRGI{
 #else
         return MOX_RESTIR_RADIUS;
 #endif
-    }
-
-    uint randomNumberIn(inout uint seed , const uint totalCount){
-        return uint(rand(seed) * float(totalCount));
     }
 
     bool checkDisocclusion(const GeneralObjectInfo main , const GeneralObjectInfo neighbour , const float4 neighbourPosition)
@@ -953,152 +632,7 @@ namespace ReSTIRGI{
         return abs(dot(main.P - neighbour.P , neighbour.N)) <= tolerance;
     }
 
-    void processSpatial(inout uint32_t seed , inout ReservoirGI a , GeneralObjectInfo main , uint2 prevPixel, const float motionW , const bool noHistory)
-    {
-        const uint2 iSize = indirectSize();
-
-        ReservoirGI start = a;
-
-        start.weightSum  = targetFunction(start , main);
-
-        const float radius = spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
-        const uint count = noHistory ? MOX_RESTIR_SPATIAL_NO_HISTORY : MOX_RESTIR_SPATIAL;
-
-        [loop] for(uint32_t i = 0 ; i < count ; i++)
-        {
-            const uint id = randomNumberIn(seed , 100);
-            float2 offset = PoissonDisk[id] * radius;
-            const float angle = rand(seed) * 2 * PI;
-            const float2 rot = float2(cos(angle), sin(angle));
-            offset = float2(offset.x * rot.x - offset.y * rot.y, offset.x * rot.y + offset.y * rot.x);
-            const int2 delta = int2(round(offset));
-            if(!noHistory && all(delta == 0)) continue;   // the pixel itself is the temporal candidate
-            const int2 pixel = delta + int2(prevPixel);
-
-            if(any(pixel >= int2(iSize)) || any(pixel < 0)) continue;
-
-            ReservoirGI prevGI = prevReSTIRGIBuffer[bufferIndex(pixel , iSize.x , iSize.y)];
-            if(!prevGI.valid) continue;
-            prevGI.M = min(prevGI.M , MOX_RESTIR_SPATIAL_M_CAP);
-            const int2 directPixel = prevDirectPixelOf(pixel);
-
-            if(pixelCheck[directPixel] != COLOR_PIXEL) continue; // if its skybox , we will continue
-
-            GeneralObjectInfo prev = readPrevBuffer(main , directPixel);
-            if(!checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
-
-            float3 Q = prevGI.samplePos;
-            float3 Q_normal = prevGI.sampleNormal;
-
-            float3 dirFromQ = Q - prev.P;
-            float distN = length(dirFromQ);
-            float cosN = abs(dot(normalize(-dirFromQ), Q_normal));
-            float3 dirFromMine = Q - main.P;
-            float distMine = length(dirFromMine);
-            float cosMine = abs(dot(normalize(-dirFromMine),  Q_normal));
-            float jacobian = (cosMine * distN * distN) / max(cosN * distMine * distMine , 1e-20);
-
-            static const float JACOBIAN_MIN = 0.25f;
-            static const float JACOBIAN_MAX = 4.0f;
-            if(!(jacobian >= JACOBIAN_MIN && jacobian <= JACOBIAN_MAX)) continue;
-
-            const float w_p = targetFunction(prevGI , main) * jacobian;
-
-            const float LdotL2 = saturate(dot(normalize(dirFromMine) , normalize(dirFromQ)));
-
-            prevGI.radiance *= LdotL2;
-
-            if(!all(isfinite(prevGI.radiance))) continue;
-
-            start.update2(prevGI , w_p , 1.0f, rand(seed));
-        }
-
-        a = start;
-    }
-
     static const float MOTION_TOLERANCE = 8.0f;
-
-    ReservoirGI temporalReuse_GI( inout uint seed ,ReservoirGI current , uint2 prevIndirectPixel , uint2 prevDirectPixel , GeneralObjectInfo info , const float motionW){
-        ReservoirGI r = (ReservoirGI)0;
-        const uint2 iSize = indirectSize();
-        ReservoirGI prevGI = prevReSTIRGIBuffer[bufferIndex(prevIndirectPixel , iSize.x , iSize.y)];
-
-        const uint M_CAP = 10u;
-        prevGI.M = min(prevGI.M , M_CAP * max(current.M , 1u));
-        const GeneralObjectInfo prev = readPrevBuffer(info , prevDirectPixel);
-        float3 Q = prevGI.samplePos;
-        float3 Q_normal = prevGI.sampleNormal;
-
-        float3 dirFromQ = Q - prev.P;
-        float distN = length(dirFromQ);
-        float cosN = abs(dot(normalize(-dirFromQ), Q_normal));
-        float3 dirFromMine = Q - info.P;
-        float distMine = length(dirFromMine);
-        float cosMine = abs(dot(normalize(-dirFromMine),  Q_normal));
-        float jacobian = (cosMine * distN * distN) / max(cosN * distMine * distMine , 1e-20);
-
-        static const float JACOBIAN_MIN = 0.25f;
-        static const float JACOBIAN_MAX = 4.0f;
-        if(!(jacobian >= JACOBIAN_MIN && jacobian <= JACOBIAN_MAX)) return current;
-
-        const float w_c = targetFunction(current , info);
-        const float w_p = targetFunction(prevGI , info) * jacobian;
-
-        const float LdotL2 = saturate(dot(normalize(dirFromMine) , normalize(dirFromQ)));
-
-        // the first update takes the radiance whole ( noHistory : alpha = 1 ) . the old one : the more the pixel moved , the faster the history is replaced ( quality )
-        r.update2(current , w_c , 1.0f , rand(seed));
-        prevGI.radiance *= LdotL2;
-        r.update2(prevGI , w_p , 0.5f, rand(seed));
-
-        if(!all(isfinite(r.radiance))) return current;
-        return r;
-    }
-
-    uint pickRandomNumber(inout uint seed , uint totalCount){
-        return uint(float(totalCount) * rand(seed));
-    }
-
-
-    ReservoirGI ReSTIR_GI_generation(inout uint seed , GeneralObjectInfo info , const uint2 indirectPixel){
-        ReservoirGI res = (ReservoirGI)0;
-        [branch] if(!features.ReSTIRGI){
-            res.W = 1.0f;
-            res.radiance = 1.0f;
-            return res;
-        }
-
-        res = generateReservoirGI(info , indirectPixel , seed);
-        bool spatialDone = false;
-
-        uint2 spatialCenter = indirectPixel;
-        [branch] if(features.ReSTIRGI_temporal){
-            float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
-            float3 pos = clipPos.xyz / clipPos.w;
-            float2 uv = pos.xy * 0.5f + 0.5f;
-            uv.y = 1.0f - uv.y;
-            const bool validUV = clipPos.w > 0.0f && (uv.x >= 0.0f && uv.x < 1.0f && uv.y >= 0.0f && uv.y < 1.0f);
-            // no history : the neighbours are still searched where the surface was , outside of the screen the nearest edge
-            if(clipPos.w > 0.0f) spatialCenter = uvToIndirectPixel(clamp(uv , 0.0f , 0.9999f));
-            if(validUV){
-                const uint2 prevIndirect = uvToIndirectPixel(uv);
-                // the reservoir of prevIndirect was made for this pixel of the G buffer ( the jitter of the last frame ) : its position and normal are the ones the jacobian needs
-                const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
-                if(historyMatchesPosition(info.P , prevDirect)){
-                    // the motion on the screen : from the pixel of the G buffer that this indirect pixel looks at to the point where the same surface was in the last frame 
-                    const uint2 directPixel = indirectToDirectPixel(indirectPixel , indirectJitter(indirectPixel , generalBuffer.frameIndex));
-                    const float2 dSize = float2(directSize());
-                    const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
-                    const float motionW = smoothstep(0.0f , MOTION_TOLERANCE , length((uv - currentUV) * dSize));
-                    processSpatial(seed , res , info , prevIndirect , motionW , false);
-                    res = temporalReuse_GI(seed , res , prevIndirect , prevDirect , info , motionW);
-                    spatialDone = true;
-                }
-            }
-        }
-        if(!spatialDone) processSpatial(seed , res , info , spatialCenter , 1.0f , features.ReSTIRGI_temporal != 0);
-        return res;
-    }
 }
 
 namespace RSP
@@ -1157,7 +691,7 @@ namespace RSP
             GeneralObjectInfo surface = main;
             surface.P = sharedSurfaces[pick].position;
             surface.N = sharedSurfaces[pick].normal;
-            if(!ReSTIRGI::checkDisocclusion(main , surface , float4(surface.P , 1.0f))) continue;
+            if(!Reuse::checkDisocclusion(main , surface , float4(surface.P , 1.0f))) continue;
 
             const float w = targetFunctionDirection(neighbour , main);
             if(w <= 0.0f) continue;   // the direction is below the horizon of this pixel
@@ -1175,7 +709,7 @@ namespace RSP
         ReservoirRSP start = a;
         if(start.M > 0u) start.weightSum = targetFunctionDirection(start , main);
 
-        const float radius = ReSTIRGI::spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
+        const float radius = Reuse::spatialRadius(length(main.P - generalBuffer.playerPosition)) * (noHistory ? MOX_RESTIR_NO_HISTORY_RADIUS : 1.0f);
         const uint count = noHistory ? MOX_RESTIR_SPATIAL_NO_HISTORY : MOX_RESTIR_SPATIAL;
         uint found = groupFound;
 
@@ -1198,8 +732,8 @@ namespace RSP
             const int2 directPixel = prevDirectPixelOf(pixel);
             if(pixelCheck[directPixel] != COLOR_PIXEL) continue;   // the sky
 
-            const GeneralObjectInfo prev = ReSTIRGI::readPrevBuffer(main , directPixel);
-            if(!ReSTIRGI::checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
+            const GeneralObjectInfo prev = Reuse::readPrevBuffer(main , directPixel);
+            if(!Reuse::checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
 
             const float w = targetFunctionDirection(neighbour , main);
             if(w <= 0.0f) continue;   // the direction is below the horizon of this pixel
@@ -1235,8 +769,8 @@ namespace RSP
                     const int2 directPixel = prevDirectPixelOf(pixel);
                     if(pixelCheck[directPixel] != COLOR_PIXEL) continue;   // the sky
 
-                    prev = ReSTIRGI::readPrevBuffer(main , directPixel);
-                    if(!ReSTIRGI::checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
+                    prev = Reuse::readPrevBuffer(main , directPixel);
+                    if(!Reuse::checkDisocclusion(main , prev , prevPositionImage[directPixel])) continue;
                 }
 
                 float pdf;
@@ -1304,9 +838,8 @@ namespace RSP
 
         // temporal first ( the new sample + its own history ) , then the spatial ones ( the group , the neighbours of the last frame )
         bool spatialDone = false;
-        bool readPrev = features.ReSTIRGI_temporal == 0;   // without the temporal there is no reprojection : the old behaviour
+        bool readPrev = false;
         uint2 spatialCenter = indirectPixel;
-        [branch] if(features.ReSTIRGI_temporal)
         {
             const float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.P , 1.0f));
             const float3 pos = clipPos.xyz / clipPos.w;
@@ -1319,12 +852,12 @@ namespace RSP
             {
                 const uint2 prevIndirect = uvToIndirectPixel(uv);
                 const uint2 prevDirect = prevDirectPixelOf(prevIndirect);
-                if(ReSTIRGI::historyMatchesPosition(info.P , prevDirect))
+                if(Reuse::historyMatchesPosition(info.P , prevDirect))
                 {
                     const uint2 directPixel = indirectToDirectPixel(indirectPixel , indirectJitter(indirectPixel , generalBuffer.frameIndex));
                     const float2 dSize = float2(directSize());
                     const float2 currentUV = (float2(directPixel) + 0.5f) / dSize;
-                    const float motionW = smoothstep(0.0f , ReSTIRGI::MOTION_TOLERANCE , length((uv - currentUV) * dSize));
+                    const float motionW = smoothstep(0.0f , Reuse::MOTION_TOLERANCE , length((uv - currentUV) * dSize));
 
                     res = temporalDirection(seed , res , prevIndirect , info , motionW);
                     const uint groupFound = reuseGroup(seed , res , info , index);
@@ -1336,9 +869,9 @@ namespace RSP
         if(!spatialDone)
         {
             const uint groupFound = reuseGroup(seed , res , info , index);
-            spatialDirection(seed , res , info , spatialCenter , features.ReSTIRGI_temporal != 0 , groupFound , readPrev);
+            spatialDirection(seed , res , info , spatialCenter , true , groupFound , readPrev);
         }
-        noHistory = !spatialDone && features.ReSTIRGI_temporal != 0;
+        noHistory = !spatialDone;
         return res;
     }
 }
@@ -1360,7 +893,6 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
     GeneralObjectInfo info = (GeneralObjectInfo)0;
     float3 totalIndirect = 0.0f;
     float dHit = 10000.0f;
-    ReservoirGI gi = (ReservoirGI)0;
     ReservoirRSP rsp = (ReservoirRSP)0;
 
     // phase 1 : every thread of the group comes to the barrier , the sky and the pixels outside of the image too , they bring an empty reservoir
@@ -1369,7 +901,7 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
     {
         dHit = 0.0f;
         info = infoFromGBuffer(directPixel);
-        [branch] if(features.RSP && !features.ReSTIRGI && !features.NRCFull) rsp = RSP::newSample(info , seed , dHit);
+        [branch] if(features.RSP && !features.NRCFull) rsp = RSP::newSample(info , seed , dHit);
     }
     RSP::sharedReservoirs[index] = rsp;
     RSP::sharedSurfaces[index].position = info.P;
@@ -1382,17 +914,7 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
 
     if(surface)
     {
-        [branch] if(features.ReSTIRGI)
-        {
-            gi = ReSTIRGI::ReSTIR_GI_generation(seed , info , id.xy);
-            if(gi.M > 0)
-            {
-                const float3 L = normalize(gi.samplePos - info.P);
-                dHit = length(gi.samplePos - info.P);
-                totalIndirect = gi.bounce(info.albedo , info.N , info.metallic , info.P);
-            }
-        }
-        else [branch] if(features.NRCFull)
+        [branch] if(features.NRCFull)
         {
             totalIndirect = AI::NRC::askNRC(info.P , info.N) * info.albedo * (1.0f - info.metallic);
             dHit = 10.0f;
@@ -1429,7 +951,6 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
     const float3 albedoSafe = max(info.albedo , 0.02f);
     indirectImage[id.xy] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
-    ReSTIRGIBuffer[bufferIndex(id.xy , width , height)] = gi;
     RSP::RSPImage[bufferIndex(id.xy , width , height)] = rsp;
 
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));

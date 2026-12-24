@@ -151,6 +151,8 @@ void translateFirstLayer(const uint2 pixel)
 
     float3 indirect;
     readIndirect(pixel , indirect);
+    // the upsample is done once : the temporal pass ( ProcessOutputLayer.hlsl ) reads it from here and writes the accumulated one over it
+    AI::SWAMP::accumIndirect[pixel] = float4(indirect , 0.0f);
 
     float4 historyDiffuse , historyIndirect;
     float2 prevMomentsDiffuse , prevMomentsIndirect;
