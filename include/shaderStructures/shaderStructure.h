@@ -903,6 +903,8 @@ struct GeneralFeatures{
     float roughnessScale;
     uint32_t SWAMP;   // PostProcess takes diffuse and indirect from the results of SWAMP
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
+    uint32_t MOSS;
+    uint32_t MOSSPT;
 #else
 
     uint AO;
@@ -963,6 +965,8 @@ struct GeneralFeatures{
     float roughnessScale;
     uint32_t SWAMP;   // PostProcess takes diffuse and indirect from the results of SWAMP
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
+    uint32_t MOSS;
+    uint32_t MOSSPT;
 #endif
 };
 
@@ -1948,6 +1952,7 @@ struct CloudInfo
 #define MOX_MOSS_BASE_BUILD_SIZE 8u
 #define MOX_MOSS_BASE_TEXEL_SIZE 0.01f
 #define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
+#define MOX_MOSS_PROBE_DIVISOR 4u   // 1 pixel of 4x4 asks for a probe
 #define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
 #define MOX_MOSS_SURFACE_EPS 0.001f // the point is moved into the surface before picking a cell
 

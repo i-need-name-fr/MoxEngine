@@ -18,6 +18,4 @@ export MOSS
 
     StorageBuffer screenBuffer<<CURRENT>>
     StorageBuffer screenBuffer<<PREV>>
-
-    StorageImage shapeImage
 }

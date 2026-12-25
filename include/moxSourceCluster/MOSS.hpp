@@ -5,7 +5,6 @@
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 #include "../SourceRegister/SourceRegister.hpp"
 #include "IndirectExtent.hpp"
-#include "../Vulkan/Image/FrameTarget.hpp"
 #include <numeric>
 
 namespace mox
@@ -58,8 +57,6 @@ namespace Source
 
         std::array<Buffer::pDeviceStaticBuffer , 2> screenBuffer{};
 
-        Image::pFrameTarget shapeImage{};                                   // atlas of the texel normals , R32_SINT
-
         ~MOSS() noexcept
         {
             Destroy();
@@ -85,7 +82,6 @@ namespace Source
 
             frustumBuffer = nullptr;
             frameBuffer = nullptr;
-            shapeImage = nullptr;
 
             generalData = {};
         }
@@ -137,13 +133,26 @@ namespace Source
                     info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
                     std::vector<uint32_t> buff( probeCount , 0);
-                    requestBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
                     frustumBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
                     frameBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
 
                     // every tile is free at the start : freeCount = probeCount
                     std::iota(buff.begin() , buff.end() , 0u);
                     freeBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
+                }
+
+                {
+                    // one request at most from every MOX_MOSS_PROBE_DIVISOR x MOX_MOSS_PROBE_DIVISOR pixels
+                    const auto direct = context->getResolutionExtent();
+                    const uint32_t requestCount = ((direct.width + MOX_MOSS_PROBE_DIVISOR - 1) / MOX_MOSS_PROBE_DIVISOR)
+                                                * ((direct.height + MOX_MOSS_PROBE_DIVISOR - 1) / MOX_MOSS_PROBE_DIVISOR);
+
+                    Buffer::DeviceStaticBuffer::CreateInfo info{};
+                    info.context = context;
+                    info.size = sizeof(::MOSS::RequestedShape) * requestCount;
+                    info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+
+                    requestBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info);
                 }
 
                 {
@@ -236,20 +245,6 @@ namespace Source
                 }
 
                 {
-                    Image::FrameTarget::CreateInfo info{};
-                    info.context = context;
-                    info.imageFormat = VK_FORMAT_R32_SINT;
-                    info.imageUsage = VK_IMAGE_USAGE_STORAGE_BIT;
-                    info.extent = extent;
-                    info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-                    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
-                    info.imageType = VK_IMAGE_TYPE_2D;
-                    info.clear.int32[0] = -1;   // every texel is empty
-
-                    shapeImage = std::make_shared<Image::FrameTarget>(info);
-                }
-
-                {
 
                     const auto resolution = Source::indirectExtent(context->getResolutionExtent());
 
@@ -321,11 +316,6 @@ namespace Source
 
             {
                 const auto result = _implAddSource(probeBuffer.get(), "probeBuffer");
-                MOX_CHECK_RESULT(result)
-            }
-
-            {
-                const auto result = _implAddSource(shapeImage.get() , "shapeImage");
                 MOX_CHECK_RESULT(result)
             }
 

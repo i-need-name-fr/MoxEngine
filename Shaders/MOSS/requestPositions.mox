@@ -10,6 +10,7 @@ import<<2>> "include/moxSourceCluster/MOSS.smox"
 {
     StorageImage normalImage<<CURRENT , ShaderRead>>
     StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
 }
 
 [SceneBuffers]
