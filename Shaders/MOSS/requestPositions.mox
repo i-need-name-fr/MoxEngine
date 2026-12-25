@@ -1,0 +1,20 @@
+
+[dispatch: 8 , 8 , 1]
+[stage:compute]
+
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/moxSourceCluster/MOSS.smox"
+
+[SceneImages]
+{
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+}
+
+[MOSS]
+{
+    StorageBuffer requestBuffer<<ShaderWrite>>
+    [options:clean]
+    StorageBuffer generalBuffer<<ShaderBoth>>
+}

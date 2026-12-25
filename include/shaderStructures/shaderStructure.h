@@ -2147,6 +2147,8 @@ namespace MOSS
         uint32_t totalProbeCount;
         uint32_t requestedCount;
         uint32_t freeCount;
+        uint32_t frustumCount;
+        uint32_t probePerRow;
     };
 }
 

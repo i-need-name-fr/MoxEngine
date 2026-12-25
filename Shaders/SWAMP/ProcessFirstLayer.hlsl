@@ -102,10 +102,6 @@ float compressHDR(const float x)
     return log2(1.0f + max(x , 0.0f)) * (1.0f / 16.0f);
 }
 
-// ---------------------------------------------------------------- the history of the last frame
-// pixel : the pixel of this frame , prevPixel : where it was in the last frame ( reprojectHistory )
-
-// count == 0 : outside of the screen or a disocclusion , everything stays zero . one check of the surface for both signals
 void readPrev(const uint2 pixel , const uint2 prevPixel , const bool hasHistory , out float4 diffuse , out float4 indirect , out float2 momentsDiffuse , out float2 momentsIndirect)
 {
     diffuse = 0.0f;

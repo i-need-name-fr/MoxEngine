@@ -13,6 +13,8 @@ export MOSS
 
     StorageBuffer freeBuffer
     StorageBuffer requestBuffer
+    StorageBuffer frustumBuffer    
+    StorageBuffer frameBuffer
 
     StorageBuffer screenBuffer<<CURRENT>>
     StorageBuffer screenBuffer<<PREV>>

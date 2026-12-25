@@ -5,6 +5,7 @@
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 #include "../SourceRegister/SourceRegister.hpp"
 #include "IndirectExtent.hpp"
+#include <numeric>
 
 namespace mox
 {
@@ -50,6 +51,9 @@ namespace Source
         Buffer::pDeviceStaticBuffer generalBuffer{};                        // done
         Buffer::pDeviceStaticBuffer requestBuffer{};                        // done
         Buffer::pDeviceStaticBuffer freeBuffer{};                           // done
+        Buffer::pDeviceStaticBuffer frustumBuffer{};
+        Buffer::pDeviceStaticBuffer frameBuffer{};
+
 
         std::array<Buffer::pDeviceStaticBuffer , 2> screenBuffer{};
 
@@ -75,6 +79,9 @@ namespace Source
 
             screenBuffer[0] = nullptr;
             screenBuffer[1] = nullptr;
+
+            frustumBuffer = nullptr;
+            frameBuffer = nullptr;
 
             generalData = {};
         }
@@ -126,8 +133,13 @@ namespace Source
                     info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
                     std::vector<uint32_t> buff( probeCount , 0);
-                    freeBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
                     requestBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
+                    frustumBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
+                    frameBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
+
+                    // every tile is free at the start : freeCount = probeCount
+                    std::iota(buff.begin() , buff.end() , 0u);
+                    freeBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(buff));
                 }
 
                 {
@@ -143,7 +155,7 @@ namespace Source
                     data.requestedCount = 0;
                     data.height = extent.height;
                     data.width = extent.width;
-
+                    data.probePerRow = probeCountPerRow;
                     generalData = data;
 
                     generalBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , &data);
@@ -274,6 +286,16 @@ namespace Source
 
             {
                 const auto result = _implAddSource(atlasBuffer.get() , "atlasBuffer");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(frustumBuffer.get() , "frustumBuffer");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(frameBuffer.get() , "frameBuffer");
                 MOX_CHECK_RESULT(result)
             }
 
