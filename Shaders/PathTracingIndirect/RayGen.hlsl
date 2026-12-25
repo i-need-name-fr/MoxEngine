@@ -25,6 +25,9 @@
 #include "../../include/moxSourceCluster/RSP.hlsl"
 #define MOX_LICHEN_INCLUDED 10
 #include "../../include/moxSourceCluster/Lichen.hlsl"
+#define MOX_MOSS_INCLUDED 11
+#include "../../include/moxSourceCluster/MOSS.hlsl"
+#include "../../include/moxSourceCluster/MOSSScreen.hlsl"
 
 
 #define RT_SHADOW_MISS 0
@@ -577,6 +580,8 @@ void main()
     float3 totalIndirect = 0.0f;
     float dHit = 10000.0f;
     ReservoirPT pt = (ReservoirPT)0;
+    MOSS::ScreenReservoir moss = (MOSS::ScreenReservoir)0;
+    const bool useMOSS = features.MOSS || features.MOSSPT;
 
     // not a pixel of a surface ( the sky ) : there is no indirect result to calculate
     if(pixelCheck[directPixel] == COLOR_PIXEL)
@@ -584,7 +589,15 @@ void main()
         dHit = 0.0f;
         info = infoFromGBuffer(directPixel);
 
-        [branch] if(features.PT)
+        [branch] if(useMOSS)
+        {
+            moss = MOSS::newSample(seed , info.P , info.N);
+            const MOSS::ScreenHistory history = MOSS::temporalStage(seed , moss , info.P , info.N , indirectPixel);
+            MOSS::spatialReuse(seed , moss , info.P , info.N , history);
+            totalIndirect = MOSS::resolve(moss) * info.albedo * (1.0f - info.metallic);
+            dHit = 10.0f;
+        }
+        else [branch] if(features.PT)
         {
             pt = ReSTIRPT::generateCandidate(info , seed);
             bool spatialDone = false;
@@ -655,5 +668,6 @@ void main()
     indirectImage[indirectPixel] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[indirectPixel] = min(max(dHit , 2.0f) , 10000.0f);
     ReSTIRPTBuffer[bufferIndex(indirectPixel , iSize.x , iSize.y)] = pt;
+    [branch] if(useMOSS) MOSS::screenBuffer[MOSS::screenIndex(indirectPixel)] = moss;
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

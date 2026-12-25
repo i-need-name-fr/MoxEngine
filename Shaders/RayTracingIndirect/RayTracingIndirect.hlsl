@@ -20,6 +20,8 @@
 #include "../../include/moxSourceCluster/RSP.hlsl"
 #define MOX_LICHEN_INCLUDED 10
 #include "../../include/moxSourceCluster/Lichen.hlsl"
+#define MOX_MOSS_INCLUDED 11
+#include "../../include/moxSourceCluster/MOSS.hlsl"
 
 struct HitRayPayLoad{
     bool   didHit ;
@@ -589,6 +591,15 @@ void computeLight(GeneralObjectInfo info , float3 L , out float3 specular){
     specular = directSpecular * multiScatter;
 }
 
+struct SharedSurface
+{
+    float3 position;
+    float3 normal;
+};
+
+groupshared SharedSurface sharedSurfaces[64];
+
+
 namespace Reuse{
 
     // prevDirectPixel : a pixel of the G buffer ( the full resolution )
@@ -667,14 +678,7 @@ namespace RSP
         return luminance(fcos * a.radiance.xyz);
     }
 
-
-    struct SharedSurface
-    {
-        float3 position;
-        float3 normal;
-    };
     groupshared ReservoirRSP sharedReservoirs[64];   // M = 0 : the sky or outside of the image
-    groupshared SharedSurface sharedSurfaces[64];
 
     // returns how many neighbours of the group were taken
     uint reuseGroup(inout uint seed , inout ReservoirRSP a , GeneralObjectInfo main , const uint index)
@@ -876,6 +880,31 @@ namespace RSP
     }
 }
 
+#include "../../include/moxSourceCluster/MOSSScreen.hlsl"
+
+groupshared MOSS::ScreenReservoir sharedMOSS[64];   // M = 0 : the sky , outside of the image , nothing in the cache
+
+namespace MOSS
+{
+    // the new samples of the group , before the neighbours of the last frame
+    void reuseGroup(inout uint32_t seed , inout ScreenReservoir a , const float3 P , const float3 N , const uint index)
+    {
+        if(a.M > 0u) a.weightSum = targetOf(a);
+
+        [loop] for(uint i = 0 ; i < MOX_RSP_GROUP_NEIGHBOURS ; i++)
+        {
+            uint pick = min(uint(rand(seed) * 63.0f) , 62u);
+            if(pick >= index) pick++;
+
+            const ScreenReservoir neighbour = sharedMOSS[pick];
+            if(neighbour.M == 0u) continue;
+            if(!sameSurface(P , N , float4(sharedSurfaces[pick].position , 1.0f) , sharedSurfaces[pick].normal)) continue;
+
+            a.update2(neighbour , targetOf(neighbour) , 1.0f , rand(seed));
+        }
+    }
+}
+
 
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
@@ -894,6 +923,8 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
     float3 totalIndirect = 0.0f;
     float dHit = 10000.0f;
     ReservoirRSP rsp = (ReservoirRSP)0;
+    MOSS::ScreenReservoir moss = (MOSS::ScreenReservoir)0;
+    const bool useMOSS = (features.MOSS || features.MOSSPT) && !features.RSP && !features.NRCFull;
 
     // phase 1 : every thread of the group comes to the barrier , the sky and the pixels outside of the image too , they bring an empty reservoir
     const bool surface = inside && pixelCheck[directPixel] == COLOR_PIXEL;
@@ -902,10 +933,12 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
         dHit = 0.0f;
         info = infoFromGBuffer(directPixel);
         [branch] if(features.RSP && !features.NRCFull) rsp = RSP::newSample(info , seed , dHit);
+        [branch] if(useMOSS) moss = MOSS::newSample(seed , info.P , info.N);
     }
+    sharedMOSS[index] = moss;
     RSP::sharedReservoirs[index] = rsp;
-    RSP::sharedSurfaces[index].position = info.P;
-    RSP::sharedSurfaces[index].normal = info.N;
+    sharedSurfaces[index].position = info.P;
+    sharedSurfaces[index].normal = info.N;
 
     GroupMemoryBarrierWithGroupSync();
 
@@ -946,12 +979,21 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
                 if(found > 0u) totalIndirect = sum / float(found) * info.albedo * (1.0f - info.metallic);
             }
         }   
+        else [branch] if(useMOSS)
+        {
+            const MOSS::ScreenHistory history = MOSS::temporalStage(seed , moss , info.P , info.N , id.xy);
+            MOSS::reuseGroup(seed , moss , info.P , info.N , index);
+            MOSS::spatialReuse(seed , moss , info.P , info.N , history);
+            totalIndirect = MOSS::resolve(moss) * info.albedo * (1.0f - info.metallic);
+            dHit = 10.0f;
+        }
     }
 
     const float3 albedoSafe = max(info.albedo , 0.02f);
     indirectImage[id.xy] = float4(totalIndirect / albedoSafe , 1.0f);
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
     RSP::RSPImage[bufferIndex(id.xy , width , height)] = rsp;
+    [branch] if(useMOSS) MOSS::screenBuffer[MOSS::screenIndex(id.xy)] = moss;
 
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

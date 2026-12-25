@@ -21,6 +21,7 @@
 #include "../AI/SWAMP/SWAMP.hpp"
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/AtmoScat.hpp"
+#include "../moxSourceCluster/MOSS.hpp"
 
 namespace mox
 {

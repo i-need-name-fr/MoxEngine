@@ -11,5 +11,4 @@ void main()
     MOSS::indirectBuffer[0] = 1;
     MOSS::indirectBuffer[1] = MOSS::generalBuffer[0].frustumCount;
     MOSS::indirectBuffer[2] = 1;
-    MOSS::generalBuffer[0].frustumCount = 0;   // for the next frame
 }

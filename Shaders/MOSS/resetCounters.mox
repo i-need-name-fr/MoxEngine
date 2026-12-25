@@ -2,6 +2,7 @@
 [stage:compute]
 
 import<<0>> "include/moxSourceCluster/MOSS.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
 
 [MOSS]
 {

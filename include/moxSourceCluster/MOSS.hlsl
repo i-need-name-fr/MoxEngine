@@ -90,7 +90,16 @@ int32_t getHashIndex(const float3 P , const float3 N)
 
 int32_t getProbeIndex(const float3 P , const float3 N)
 {
-    return hashBuffer[getHashIndex(P , N)];
+    const int32_t cascadeIndex = getCascadeIndex(P);
+    const int32_t probeIndex = hashBuffer[getHashIndex(P , N , cascadeIndex)];
+    if(probeIndex < 0) return NON_VALID_SLOT;
+
+    // the grid wraps every MOX_MOSS_HASH_GRID_SIZE cells : the probe of the slot can be of another place
+    const float cellSize = cascadeBuffer[cascadeIndex].cellSize;
+    const float3 probeCell = floor((probeBuffer[probeIndex].position - N * MOX_MOSS_SURFACE_EPS) / cellSize);
+    if(any(probeCell != floor((P - N * MOX_MOSS_SURFACE_EPS) / cellSize))) return NON_VALID_SLOT;
+
+    return probeIndex;
 }
 
 uint2 getTexel(const float3 P , const float3 N)
@@ -169,7 +178,141 @@ void writeGeometry(const float3 P , const float3 N)
     uint previous;
     InterlockedCompareExchange(atlasBuffer[atlasIndex].valid , 0u , 1u , previous);
     if(previous != 0u) return;
-    atlasBuffer[atlasIndex].normal = pack(N);    
+    atlasBuffer[atlasIndex].normal = pack(N);
+}
+
+// false : no probe , or the texel has no geometry yet . the side of the surface is already in the hash key
+bool findGeometry(const float3 P , const float3 N , out int32_t index)
+{
+    bool valid;
+    index = getAtlasPixel(P , N , valid);
+    if(!valid) return false;
+    return atlasBuffer[index].valid != 0u;
+}
+
+bool trustedAt(const float3 P , const float3 N)
+{
+    int32_t index;
+    if(!findGeometry(P , N , index)) return false;
+
+    TexelReservoir res = atlasBuffer[index];
+    return res.savedSky() && res.savedSun();
+}
+
+// false : there is no cache , trace the ray ( and save it )
+bool readSun(inout uint32_t seed , const float3 P , const float3 N , const float3 sunDirection , out float shadow)
+{
+    shadow = 1.0f;
+
+    int32_t index;
+    if(!findGeometry(P , N , index)) return false;
+
+    TexelReservoir res = atlasBuffer[index];
+    if(!res.savedSun()) return false;
+    if(dot(res.getSunDirection() , sunDirection) < 0.99f) return false;
+
+    shadow = res.sunLit() ? 1.0f : 0.0f;
+    return true;
+}
+
+// false : there is no cache , trace the ray ( and save it ) . direction is valid only when visible
+bool readSky(inout uint32_t seed , const float3 P , const float3 N , out bool visible , out float3 direction)
+{
+    visible = false;
+    direction = 0.0f;
+
+    int32_t index;
+    if(!findGeometry(P , N , index)) return false;
+
+    TexelReservoir res = atlasBuffer[index];
+    if(!res.savedSky()) return false;
+
+    visible = res.skyOpen();
+    if(visible) direction = res.getSkyDirection();
+    return true;
+}
+
+// M and moment2 share the uints with the sun / sky states . the state is written by any thread , the float only by the owner of the texel :
+// both go through a compare exchange , so one does not erase the other
+void storeSunState(const int32_t index , const uint32_t state)
+{
+    const uint32_t old = atlasBuffer[index].sunShadow;
+    uint32_t original;
+    InterlockedCompareExchange(atlasBuffer[index].sunShadow , old , (old & ~3u) | state , original);
+}
+
+void storeSkyState(const int32_t index , const uint32_t state)
+{
+    const uint32_t old = atlasBuffer[index].visibleSky;
+    uint32_t original;
+    InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (old & ~3u) | state , original);
+}
+
+void storeHistory(const int32_t index , const float M , const float moment2)
+{
+    [allow_uav_condition]
+    for(uint32_t i = 0 ; i < 4u ; i++)
+    {
+        const uint32_t old = atlasBuffer[index].sunShadow;
+        uint32_t original;
+        InterlockedCompareExchange(atlasBuffer[index].sunShadow , old , (asuint(M) & ~3u) | (old & 3u) , original);
+        if(original == old) break;
+    }
+
+    [allow_uav_condition]
+    for(uint32_t i = 0 ; i < 4u ; i++)
+    {
+        const uint32_t old = atlasBuffer[index].visibleSky;
+        uint32_t original;
+        InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (asuint(moment2) & ~3u) | (old & 3u) , original);
+        if(original == old) break;
+    }
+}
+
+void saveSun(const float3 P , const float3 N , const float3 sunDirection , const float shadow)
+{
+    int32_t index;
+    if(!findGeometry(P , N , index)) return;
+
+    atlasBuffer[index].sunDirection = pack(sunDirection);
+    storeSunState(index , shadow == 1.0f ? 1u : 2u);
+}
+
+void saveSky(const float3 P , const float3 N , const float3 direction , const bool visible)
+{
+    int32_t index;
+    if(!findGeometry(P , N , index)) return;
+
+    TexelReservoir res = atlasBuffer[index];
+    if(visible)
+    {
+        atlasBuffer[index].skyDirection = pack(direction);
+        storeSkyState(index , 1u);
+    }
+    // a blocked ray closes the texel only if nothing is open , or it went along the open direction
+    else if(!res.skyOpen() || dot(res.getSkyDirection() , direction) > 0.99f)
+    {
+        storeSkyState(index , 2u);
+    }
+}
+
+float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
+{
+    const uint32_t axis = getFace(N) / 2u;
+    const uint32_t u = (axis + 1u) % 3u;
+    const uint32_t v = (axis + 2u) % 3u;
+    
+    const uint32_t cascadeIndex = getCascadeIndex(P);
+    const float texelSize = cascadeBuffer[cascadeIndex].texelBase;
+    float3 query = P;
+    query[u] += (rand(seed) - 0.5f) * texelSize;
+    query[v] += (rand(seed) - 0.5f) * texelSize;
+
+    bool valid;
+    const int32_t index = getAtlasPixel(query , N , valid);
+    [branch] if (!valid || index == NON_VALID_SLOT) return 0.0f;
+
+    return atlasBuffer[index].getRadiance();
 }
 
 #endif

@@ -1,0 +1,60 @@
+
+[dispatch: 64 , 1 , 1]
+[stage:compute]
+
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/moxSourceCluster/MOSS.smox"
+import<<3>> "include/moxSourceCluster/AtmoScat.smox"
+import<<4>> "include/moxObject/VertexHeap.smox"
+#include TextureHub<<5>>
+import<<6>> "include/moxSourceCluster/LightHub.smox"
+import<<7>> "include/moxSourceCluster/SceneReSTIR.smox"
+import<<8>> "include/AI/NRC/NRC.smox"
+
+[SceneImages]
+{
+    Texture MultiScatterRoughness<<ShaderRead>>
+}
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
+    UniformBuffer sunBuffer<<ShaderRead>>
+}
+
+[MOSS]
+{
+    StorageBuffer atlasBuffer<<ShaderBoth>>
+    StorageBuffer probeBuffer<<ShaderRead>>
+    StorageBuffer hashBuffer<<ShaderRead>>
+    StorageBuffer cascadeBuffer<<ShaderRead>>
+    StorageBuffer generalBuffer<<ShaderRead>>
+    StorageBuffer frustumBuffer<<ShaderRead>>
+}
+
+[AtmoScat]
+{
+    Texture skybox<<ShaderRead>>
+    Texture IBL<<ShaderRead>>
+}
+
+[LightHub]
+{
+    StorageBuffer lightBuffer<<ShaderRead>>
+    StorageBuffer lightCellBuffer<<ShaderRead>>
+    UniformBuffer lightCascadeBuffer<<ShaderRead>>
+}
+
+[NRC]
+{
+    StorageBuffer hashGridBuffer<<ShaderRead>>
+    StorageBuffer HashGridInfos<<ShaderRead>>
+    UniformBuffer inputOffsetBuffer<<ShaderRead>>
+    UniformBuffer inputPtrBuffer<<ShaderRead>>
+    StorageBuffer inputWeightBuffer<<ShaderRead>>
+    UniformBuffer outputOffsetBuffer<<ShaderRead>>
+    UniformBuffer outputPtrBuffer<<ShaderRead>>
+    StorageBuffer outputWeightBuffer<<ShaderRead>>
+}

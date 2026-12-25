@@ -64,7 +64,7 @@ bool inFrustum(const float3 P , const float r)
 
 // ALL THE PROBES THAT ARE HERE ARE NOT IN HASH GRID 
 
-#define MOX_MOSS_MAX_AGE 500u
+#define MOX_MOSS_MAX_AGE 100u
 
 [shader("compute")]
 [numthreads(128, 1 , 1)]
@@ -116,7 +116,6 @@ void main(uint3 id : SV_DispatchThreadID)
         [branch] if(any(atlasSize <= atlasPixel)) continue;
         MOSS::TexelReservoir r = (MOSS::TexelReservoir)0;
 
-        r.M = 0;
         r.normal = -1;
         r.valid = 0;
 

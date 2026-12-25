@@ -10,6 +10,7 @@ import<<7>> "include/AI/NRC/NRC.smox"
 import<<8>> "include/AI/JDU/JDU.smox"
 import<<9>> "include/moxSourceCluster/RSP.smox"
 import<<10>> "include/moxSourceCluster/Lichen.smox"
+import<<11>> "include/moxSourceCluster/MOSS.smox"
 
 [SceneBuffers]
 {
@@ -78,4 +79,15 @@ import<<10>> "include/moxSourceCluster/Lichen.smox"
     StorageBuffer generalBuffer<<ShaderRead>>
     StorageBuffer hashBuffer<<ShaderRead>>
     StorageBuffer atlasBuffer<<ShaderRead>>
+}
+
+[MOSS]
+{
+    StorageBuffer generalBuffer<<ShaderRead>>
+    StorageBuffer hashBuffer<<ShaderRead>>
+    StorageBuffer cascadeBuffer<<ShaderRead>>
+    StorageBuffer atlasBuffer<<ShaderRead>>
+    StorageBuffer probeBuffer<<ShaderRead>>
+    StorageBuffer screenBuffer<<CURRENT , ShaderWrite>>
+    StorageBuffer screenBuffer<<PREV , ShaderRead>>
 }

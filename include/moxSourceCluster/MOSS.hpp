@@ -57,6 +57,11 @@ namespace Source
 
         std::array<Buffer::pDeviceStaticBuffer , 2> screenBuffer{};
 
+        ::MOSS::GeneralInfo getInfo() const noexcept
+        {
+            return generalData;
+        }
+
         ~MOSS() noexcept
         {
             Destroy();
@@ -198,7 +203,6 @@ namespace Source
                     info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
                     ::MOSS::TexelReservoir data{};
-                    data.M = 0;
                     data.normal = -1;
                     data.valid = 0;
 

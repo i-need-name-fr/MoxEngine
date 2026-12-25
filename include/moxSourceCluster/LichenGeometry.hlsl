@@ -2,6 +2,7 @@
 // sky visibility and sun shadow through the Lichen cache , the same for every ray pass
 // include after Lichen.hlsl and the calculateSunShadow of the pass
 
+#if defined(MOX_LICHEN_INCLUDED) && defined(MOX_SHADER_STRUCTURES) && defined(MOX_SCENE_BUFFERS_INCLUDED)
 float calculateSunShadow(float3 position , float3 direction , float maxDistance , float fadeDistance , out float rawShadow);
 float skyVisibilityAt(const float3 P , const float3 N , inout uint seed , out float3 dir);
 
@@ -44,3 +45,4 @@ float lichenSunShadow(const float3 P , const float3 N , const float3 origin , co
     if(enabled) Lichen::saveSun(P , N , sunBuffer.direction , shadow);
     return shadow;
 }
+#endif

@@ -8,5 +8,5 @@ import<<1>> "include/moxSourceCluster/MOSS.smox"
 [MOSS]
 {
     StorageBuffer indirectBuffer<<ShaderBoth>>
-    StorageBuffer generalBuffer<<ShaderBoth>>
+    StorageBuffer generalBuffer<<ShaderRead>>
 }

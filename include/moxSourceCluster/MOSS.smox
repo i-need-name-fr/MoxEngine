@@ -1,4 +1,4 @@
-[Parameter(MOSSProbeCount , 5000)]
+[Parameter(MOSSProbeCount , 400)]
 
 export MOSS
 {

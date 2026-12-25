@@ -1,0 +1,28 @@
+[stage:compute]
+[dispatch: 8 , 8 , 1]
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/SceneImages.smox"
+import<<2>> "include/moxSourceCluster/MOSS.smox"
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+    UniformBuffer features<<ShaderRead>>
+}
+
+[SceneImages]
+{
+    StorageImage positionImage<<CURRENT , ShaderRead>>
+    StorageImage normalImage<<CURRENT , ShaderRead>>
+    StorageImage pixelCheck<<ShaderRead>>
+    StorageImage HDRImage<<CURRENT , ShaderWrite>>
+}
+
+[MOSS]
+{
+    StorageBuffer hashBuffer<<ShaderRead>>
+    StorageBuffer cascadeBuffer<<ShaderRead>>
+    StorageBuffer atlasBuffer<<ShaderRead>>
+    StorageBuffer probeBuffer<<ShaderRead>>
+    StorageBuffer generalBuffer<<ShaderRead>>
+}

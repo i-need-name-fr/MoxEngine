@@ -7,15 +7,15 @@ For example :
 2. PE1 (personalEngine)
 
 # BY THE NUMBERS
-About **55 500 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **64 800 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 106 | ~31 400 |
-| HLSL | 118 | ~22 200 |
-| MDL ( *.mox* + *.smox* ) | 67 | ~1 900 |
+| C++ ( header only engine ) | 114 | ~36 100 |
+| HLSL | 138 | ~26 300 |
+| MDL ( *.mox* + *.smox* ) | 84 | ~2 500 |
 
-49 passes in the render graph , 16 source clusters , 96 shader files , 4 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* ) , 115 commits
+62 passes in the render graph , 19 source clusters , 111 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 138 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -885,3 +885,17 @@ SWAMP is in beta stage i would say , since i still dont like the result of spati
 > the real value should be made by algorithm to make indirect image clean , for example ReSTIR directional of my RSP, however RSP is still pretty noisy
 > i dont think MUD or SWAMP should be able to clean image , same for ReBLUR or any other denoisers. I also saw Cyberpunk having noise while moving at some points. 
 > i dont think its bad or good, its only my theory , we will see after i add **MOSS**
+
+
+## PATCH 26.12
+
+Added DEMO for new and last evolution of my Lichen + RSP named : **MOSS** - *Mox Oriented Surface Samples*
+
+> RSP and lichen has both same problem. Lichen has a huge noise and big build size for far pixels
+> i thought why cant i make a cascade caching system like SHaRC but with probes ? Why probes ? Pretty simple
+> those can be used for spatial which is great.
+> However its not the only power of MOSS: its faster , there no real time values for now , since its DEMO.
+> However i must say that dispatch difference with RSP and MOSS right now is 0.3-0.4ms of MOSS to 0.7ms from RSP
+> MOSS still has problems with perfect allocation and history storage. MOSS require nearly 300mb for it to work
+> MOSS atlas is read differently from DDGI idea. each texel is now not a direction but a geometry! based on how far from the P is from probe position
+> Cascade system works perfectly as i expected , however allocation is raw for now ,therefore i dont want to show it just yet

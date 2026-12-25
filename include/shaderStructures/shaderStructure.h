@@ -17,6 +17,11 @@
 
 #endif
 
+#ifndef __cplusplus
+
+float luminance(float3 color) { return dot(color, float3(0.2126, 0.7152, 0.0722)); }
+
+#endif
 
 struct Vertex{
 #ifdef __cplusplus
@@ -905,6 +910,7 @@ struct GeneralFeatures{
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
     uint32_t MOSS;
     uint32_t MOSSPT;
+    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history
 #else
 
     uint AO;
@@ -967,6 +973,7 @@ struct GeneralFeatures{
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
     uint32_t MOSS;
     uint32_t MOSSPT;
+    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history
 #endif
 };
 
@@ -1950,7 +1957,7 @@ struct CloudInfo
 
 #define MOX_MOSS_CASCADE_COUNT 6u
 #define MOX_MOSS_BASE_BUILD_SIZE 8u
-#define MOX_MOSS_BASE_TEXEL_SIZE 0.01f
+#define MOX_MOSS_BASE_TEXEL_SIZE 0.05f
 #define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
 #define MOX_MOSS_PROBE_DIVISOR 4u   // 1 pixel of 4x4 asks for a probe
 #define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
@@ -2020,6 +2027,8 @@ namespace MOSS
         float padding1;
     };
 
+    #define MOX_MOSS_MAX_VARIANCE_DIFFERENCE 0.2f
+
     struct TexelReservoir
     {
     #if defined(__cplusplus)
@@ -2050,16 +2059,29 @@ namespace MOSS
 
         uint32_t visibleSky;
         uint32_t skyDirection;
-        uint32_t M; // not sure for now
         uint32_t valid;
+
+        uint32_t seed;
 
     #ifndef __cplusplus
 
-        // sunShadow : 0 unknown , 1 lit , 2 shadowed . visibleSky : 0 unknown , 1 open , 2 closed ( as in Lichen )
-        bool savedSun() { return sunShadow != 0u; }
-        bool savedSky() { return visibleSky != 0u; }
-        bool sunLit()   { return sunShadow == 1u; }
-        bool skyOpen()  { return visibleSky == 1u; }
+        // bits 0..1 of sunShadow / visibleSky : the state . bits 2..31 : a float without its 2 lowest bits
+        // sunShadow  : state 0 unknown , 1 lit , 2 shadowed . float : M
+        // visibleSky : state 0 unknown , 1 open , 2 closed . float : moment2 = E( L^2 ) of the luminance
+        uint32_t packState(float value , uint32_t state) { return (asuint(value) & ~3u) | (state & 3u); }
+
+        uint32_t getSunState() { return sunShadow & 3u; }
+        uint32_t getSkyState() { return visibleSky & 3u; }
+        float getM()           { return asfloat(sunShadow & ~3u); }
+        float getMoment2()     { return asfloat(visibleSky & ~3u); }
+
+        void setM(float value)       { sunShadow = packState(value , getSunState()); }
+        void setMoment2(float value) { visibleSky = packState(value , getSkyState()); }
+
+        bool savedSun() { return getSunState() != 0u; }
+        bool savedSky() { return getSkyState() != 0u; }
+        bool sunLit()   { return getSunState() == 1u; }
+        bool skyOpen()  { return getSkyState() == 1u; }
 
         float3 getNormal()       { return unpack(normal); }
         float3 getSunDirection() { return unpack(sunDirection); }
@@ -2084,9 +2106,62 @@ namespace MOSS
 
         float3 getRadiance() { return unpackRadiance(radiance); }
 
-        void update(TexelReservoir a , const float w , const float temporal , const float randomValue)
+        float calculateVarianceW(const float3 color , out float diff , out float E)
         {
+            const float M = getM();
+            const float alpha = max(1.0f / (M == 0.0f ? 1.0f : M) , 0.01f);
+            const float3 oldR = unpackRadiance(radiance);
+            const float newL = luminance(color);
+            const float oldL = luminance(oldR);
 
+            diff = abs(newL - oldL);
+
+            const float newL2 = newL * newL;
+            E = lerp(oldL , newL , alpha);
+            const float E2 = M == 0.0f ? newL2 : lerp(getMoment2() , newL2 , alpha);
+            setMoment2(E2);
+
+            const float D = max(0.0f , E2 - E * E);
+
+            return D;
+        }
+
+        void update(TexelReservoir a , const float3 N , inout float3 sum , inout float weightSum)
+        {
+            const float w = pow(saturate(dot(N , a.getNormal())) , 8.0f) * a.getM();
+            sum += a.getRadiance() * w;
+            weightSum += w;
+        }
+
+        bool applySpatial(const float3 sum , const float weightSum , const float randomValue)
+        {
+            const float alpha = saturate(1.0f - getM() / 4.0f);
+            if(alpha <= 0.0f || weightSum <= 0.0f) return false;
+
+            radiance = packRadiance(lerp(getRadiance() , sum / weightSum , alpha) , randomValue);
+            return true;
+        }
+
+        void update(float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed) // since for temporal accumulation we are not going to be using TexelReservoir
+        {
+            float diff;
+            float E;
+            const float sigma = sqrt(calculateVarianceW(canRadiance , diff , E));
+            const float z = diff / (sigma + 0.05f * E + 1e-3f);
+            const float z1 = usedTemporalSeed ? 0.25f : 1.5f;
+            const float z2 = usedTemporalSeed ? 1.0f : 4.0f;
+            float W = saturate((z - z1) /(z2 - z1) );
+            float M = getM();
+            M *= 1.0f - W;
+
+            if(usedTemporalSeed && W > MOX_MOSS_MAX_VARIANCE_DIFFERENCE) M = 0.0f;
+            M = min(M + 1.0f , temporal);
+
+            const float3 rad = unpackRadiance(radiance);
+            const float3 result = lerp(rad , canRadiance , saturate(1.0f / M));
+
+            radiance = packRadiance(result , randomValue);
+            setM(M);
         }
 
     #endif
@@ -2097,7 +2172,7 @@ namespace MOSS
         uint32_t direction;
         uint32_t M;
         uint32_t radiance;
-        float padding0;
+        float weightSum;
 
     #ifndef __cplusplus
 
@@ -2153,7 +2228,7 @@ namespace MOSS
         uint32_t height;
         uint32_t totalProbeCount;
         uint32_t requestedCount;
-        uint32_t freeCount;
+        int32_t freeCount;
         uint32_t frustumCount;
         uint32_t probePerRow;
     };
@@ -2223,8 +2298,6 @@ float lightShadowReach(const float distance , const float lightRadius , const fl
     if(outerRadius <= lightRadius) return (distance <= lightRadius) ? 1.0f : 0.0f;
     return 1.0f - smoothstep(lightRadius , outerRadius , distance);
 }
-
-float luminance(float3 color) { return dot(color, float3(0.2126, 0.7152, 0.0722)); }
 
 float3 sanitizeRadiance(const float3 color , const float maxValue){
     const float3 finite = float3(isfinite(color.x) ? color.x : 0.0f , isfinite(color.y) ? color.y : 0.0f , isfinite(color.z) ? color.z : 0.0f);

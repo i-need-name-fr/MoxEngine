@@ -1,0 +1,21 @@
+
+[dispatch: 64 , 1 , 1]
+[stage:compute]
+
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/MOSS.smox"
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[MOSS]
+{
+    StorageBuffer requestBuffer<<ShaderRead>>
+    StorageBuffer generalBuffer<<ShaderBoth>>
+    StorageBuffer hashBuffer<<ShaderBoth>>
+    StorageBuffer cascadeBuffer<<ShaderRead>>
+    StorageBuffer freeBuffer<<ShaderRead>>
+    StorageBuffer probeBuffer<<ShaderWrite>>
+}
