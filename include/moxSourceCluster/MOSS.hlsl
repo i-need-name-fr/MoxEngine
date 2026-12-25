@@ -19,9 +19,75 @@ namespace MOSS
 [[vk::binding(10 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<ScreenReservoir> screenBuffer;
 [[vk::binding(11 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<ScreenReservoir> prevScreenBuffer;
 
-}
+static const float Ranges[MOX_MOSS_CASCADE_COUNT] = {cascadeBuffer[0].minDistanceToCamera
+                                                    ,cascadeBuffer[1].minDistanceToCamera
+                                                    ,cascadeBuffer[2].minDistanceToCamera
+                                                    ,cascadeBuffer[3].minDistanceToCamera
+                                                    ,cascadeBuffer[4].minDistanceToCamera
+                                                    ,cascadeBuffer[5].minDistanceToCamera};
 
 
 // here will be functions required for MOSS 
+#if defined(MOX_SCENE_BUFFERS_INCLUDED)
+
+int32_t getCascadeIndex(const float3 P)
+{
+    const float dist = length(P - ::generalBuffer.playerPosition);
+
+    [unroll]
+    for(uint32_t i = 0 ; i < MOX_MOSS_CASCADE_COUNT ; i++)
+    {
+        if(dist < Ranges[i])
+        {
+            return i; 
+        }
+    }
+
+    return 5;
+}
+
+int32_t getHashIndex(const float3 P , const int32_t cascadeIndex , out float3 f)
+{
+    const float3 q = P / cascadeBuffer[cascadeIndex].cellSize;
+    const float3 cell = q % float(MOX_MOSS_HASH_GRID_SIZE);
+    int3 base = int3(floor(cell));
+
+    f = frac(q);
+
+    if(base.x < 0) base.x += MOX_MOSS_HASH_GRID_SIZE;
+    if(base.y < 0) base.y += MOX_MOSS_HASH_GRID_SIZE;
+    if(base.z < 0) base.z += MOX_MOSS_HASH_GRID_SIZE;
+
+    const int32_t hashIndex = base.z * MOX_MOSS_HASH_GRID_SIZE * MOX_MOSS_HASH_GRID_SIZE + base.y * MOX_MOSS_HASH_GRID_SIZE + base.x + cascadeBuffer[cascadeIndex].hashOffset;
+    return hashIndex;
+}
+
+int32_t getHashIndex(const float3 P , out float3 f)
+{
+    return getHashIndex(P , getCascadeIndex(P) , f);
+}
+
+// a probe keeps its cascade : the camera can be already at another distance
+int32_t getHashIndex(const float3 P , const int32_t cascadeIndex)
+{
+    float3 f;
+    return getHashIndex(P , cascadeIndex , f);
+}
+
+int32_t getHashIndex(const float3 P)
+{
+    float3 f;
+    return getHashIndex(P , f);
+}
+
+int32_t getProbeIndex(const float3 P)
+{
+    return hashBuffer[getHashIndex(P)];
+}
+
+#endif
+
+
+}
 
 #endif

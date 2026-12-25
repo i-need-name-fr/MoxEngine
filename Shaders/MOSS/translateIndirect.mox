@@ -1,0 +1,12 @@
+
+[dispatch: 1 , 1 , 1]
+[stage:compute]
+
+import<<0>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<1>> "include/moxSourceCluster/MOSS.smox"
+
+[MOSS]
+{
+    StorageBuffer indirectBuffer<<ShaderBoth>>
+    StorageBuffer generalBuffer<<ShaderBoth>>
+}

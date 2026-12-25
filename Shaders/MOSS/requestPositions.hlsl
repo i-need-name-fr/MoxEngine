@@ -18,13 +18,15 @@ void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID)
 
     const uint2 divisor = uint2(MOX_MOSS_PROBE_DIVISOR , MOX_MOSS_PROBE_DIVISOR);
     if(any(DTid.xy % divisor != 0u)) return;
-    const bool undefinedSlot = true; // will be here , MOSSValidAt(P , generalBuffer.playerPosition)
+    const float3 normal = normalImage[id.xy].xyz;
+    const float3 position = positionImage[id.xy].xyz;
+
+    const bool undefinedSlot = MOSS::getProbeIndex(position) == NON_VALID_SLOT ;
     [branch] if(!undefinedSlot) return;
 
     // we are asking a specific shape for a probe to be provided with
     MOSS::RequestedShape shape = (MOSS::RequestedShape)0;
-    const float3 normal = normalImage[id.xy].xyz;
-    const float3 position = positionImage[id.xy].xyz;
+
 
     shape.normal = shape.pack(normal);
     shape.position = position;
@@ -35,6 +37,4 @@ void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID)
     InterlockedMax(MOSS::indirectBuffer[0] , slot / 64u + 1u);
 
     MOSS::requestBuffer[slot] = shape;
-
-    
 }

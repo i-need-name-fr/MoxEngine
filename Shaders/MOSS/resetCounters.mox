@@ -1,0 +1,14 @@
+[dispatch: 1 , 1 , 1]
+[stage:compute]
+
+import<<0>> "include/moxSourceCluster/MOSS.smox"
+
+[MOSS]
+{
+    StorageBuffer generalBuffer<<ShaderBoth>>
+    StorageBuffer indirectBuffer<<ShaderWrite>>
+    StorageBuffer requestBuffer<<ShaderWrite>>
+    [options:clean]
+    StorageBuffer frustumBuffer<<ShaderWrite>>
+    [options:clean]
+}

@@ -12,9 +12,16 @@ import<<2>> "include/moxSourceCluster/MOSS.smox"
     StorageImage positionImage<<CURRENT , ShaderRead>>
 }
 
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
 [MOSS]
 {
     StorageBuffer requestBuffer<<ShaderWrite>>
-    [options:clean]
     StorageBuffer generalBuffer<<ShaderBoth>>
+    StorageBuffer hashBuffer<<ShaderRead>>
+    StorageBuffer cascadeBuffer<<ShaderRead>>
+    StorageBuffer indirectBuffer<<ShaderBoth>>
 }

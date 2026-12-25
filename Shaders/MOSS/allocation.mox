@@ -1,0 +1,25 @@
+
+[dispatch: 128 , 1 , 1]
+[stage:compute]
+
+import<<0>> "include/moxSourceCluster/SceneImages.smox"
+import<<1>> "include/moxSourceCluster/SceneBuffers.smox"
+import<<2>> "include/moxSourceCluster/MOSS.smox"
+
+[SceneBuffers]
+{
+    UniformBuffer generalBuffer<<ShaderRead>>
+}
+
+[MOSS]
+{
+    StorageBuffer probeBuffer<<ShaderBoth>>
+    StorageBuffer cascadeBuffer<<ShaderRead>>
+    StorageBuffer atlasBuffer<<ShaderWrite>>
+    StorageBuffer hashBuffer<<ShaderBoth>>
+    StorageBuffer generalBuffer<<ShaderBoth>>
+    StorageBuffer freeBuffer<<ShaderBoth>>
+    StorageBuffer frustumBuffer<<ShaderWrite>>
+}
+
+// we wont be adding here barriers for scene images , since the reading for positionImage and normalImage are already been set in prev pass

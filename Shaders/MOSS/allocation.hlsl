@@ -75,14 +75,28 @@ void main(uint3 id : SV_DispatchThreadID)
     const MOSS::Probe probe = MOSS::probeBuffer[id.x];
     if(probe.valid == 0) return;                                   // already free
 
+    const MOSS::Cascade cas = MOSS::cascadeBuffer[probe.cascadeIndex];
+    if(inFrustum(probe.position , cas.cellSize))
+    {
+        uint32_t slot;
+        InterlockedAdd(MOSS::generalBuffer[0].frustumCount , 1 , slot);
+        MOSS::frustumBuffer[slot] = id.x;
+        MOSS::probeBuffer[id.x].lastSeenFrame = int(generalBuffer.frameIndex);
+        return;
+    }
+
     const uint age = generalBuffer.frameIndex - uint(probe.lastSeenFrame);
     if(age < MOX_MOSS_MAX_AGE) return;                             // still alive
 
     MOSS::probeBuffer[id.x].valid = 0;                             // so it is not freed twice
-    // TODO : write -1 into the hash slot of this probe
+    // the slot is cleared only if it still belongs to this probe
+    const int32_t hashSlot = MOSS::getHashIndex(probe.position , probe.cascadeIndex);
+    int previous;
+    InterlockedCompareExchange(MOSS::hashBuffer[hashSlot] , int(id.x) , -1 , previous);
 
     uint slot;
     InterlockedAdd(MOSS::generalBuffer[0].freeCount , 1u , slot);
+
     MOSS::freeBuffer[slot] = id.x;
 
     // now we clean the atlas
