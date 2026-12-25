@@ -5,6 +5,7 @@
 #include "../Vulkan/ShaderPipe2/ShaderPipe2.hpp"
 #include "../SourceRegister/SourceRegister.hpp"
 #include "IndirectExtent.hpp"
+#include "../Vulkan/Image/FrameTarget.hpp"
 #include <numeric>
 
 namespace mox
@@ -57,6 +58,8 @@ namespace Source
 
         std::array<Buffer::pDeviceStaticBuffer , 2> screenBuffer{};
 
+        Image::pFrameTarget shapeImage{};                                   // atlas of the texel normals , R32_SINT
+
         ~MOSS() noexcept
         {
             Destroy();
@@ -82,6 +85,7 @@ namespace Source
 
             frustumBuffer = nullptr;
             frameBuffer = nullptr;
+            shapeImage = nullptr;
 
             generalData = {};
         }
@@ -160,7 +164,7 @@ namespace Source
 
                     generalBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , &data);
                 }
-
+                
                 {
                     Buffer::DeviceStaticBuffer::CreateInfo info{};
                     info.context = context;
@@ -199,10 +203,11 @@ namespace Source
                     std::array<float , MOX_MOSS_CASCADE_COUNT> distances = {10.0f , 25.0f , 50.0f , 75.0f , 100.0f , 200.0f};
 
                     constexpr uint32_t hashCellsPerCascade = MOX_MOSS_HASH_GRID_SIZE * MOX_MOSS_HASH_GRID_SIZE * MOX_MOSS_HASH_GRID_SIZE;
+                    constexpr uint32_t hashSlotsPerCascade = hashCellsPerCascade * MOX_MOSS_FACE_COUNT;
 
                     for(auto&& [id , cas] : cascades | std::views::enumerate)
                     {
-                        cas.hashOffset = static_cast<uint32_t>(id) * hashCellsPerCascade;
+                        cas.hashOffset = static_cast<uint32_t>(id) * hashSlotsPerCascade;
                         cas.texelBase = MOX_MOSS_BASE_TEXEL_SIZE * float(1 << id);
                         cas.cellSize = cas.texelBase * float(MOX_MOSS_BASE_BUILD_SIZE);
                         cas.minDistanceToCamera = distances[id];
@@ -218,8 +223,8 @@ namespace Source
                     }
 
                     {
-                        // probe index per cell , -1 is an empty cell
-                        std::vector<int32_t> grid(hashCellsPerCascade * MOX_MOSS_CASCADE_COUNT , -1);
+                        // probe index per cell and face , -1 is an empty slot
+                        std::vector<int32_t> grid(hashSlotsPerCascade * MOX_MOSS_CASCADE_COUNT , -1);
 
                         Buffer::DeviceStaticBuffer::CreateInfo info{};
                         info.context = context;
@@ -228,6 +233,20 @@ namespace Source
 
                         hashGridBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , grid.data());
                     }
+                }
+
+                {
+                    Image::FrameTarget::CreateInfo info{};
+                    info.context = context;
+                    info.imageFormat = VK_FORMAT_R32_SINT;
+                    info.imageUsage = VK_IMAGE_USAGE_STORAGE_BIT;
+                    info.extent = extent;
+                    info.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+                    info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+                    info.imageType = VK_IMAGE_TYPE_2D;
+                    info.clear.int32[0] = -1;   // every texel is empty
+
+                    shapeImage = std::make_shared<Image::FrameTarget>(info);
                 }
 
                 {
@@ -249,10 +268,6 @@ namespace Source
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , "failed to create MOSS source cluster");
             }
-
-            // add all addSource here please
-
-            // im also probably will add a dispatch for allocation , but i will think about it 
 
             {
                 const auto result = _implAddSource(generalBuffer.get() , "generalBuffer");
@@ -306,6 +321,11 @@ namespace Source
 
             {
                 const auto result = _implAddSource(probeBuffer.get(), "probeBuffer");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddSource(shapeImage.get() , "shapeImage");
                 MOX_CHECK_RESULT(result)
             }
 

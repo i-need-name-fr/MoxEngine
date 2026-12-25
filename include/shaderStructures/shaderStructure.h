@@ -1948,6 +1948,8 @@ struct CloudInfo
 #define MOX_MOSS_BASE_BUILD_SIZE 8u
 #define MOX_MOSS_BASE_TEXEL_SIZE 0.01f
 #define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
+#define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
+#define MOX_MOSS_SURFACE_EPS 0.001f // the point is moved into the surface before picking a cell
 
 namespace MOSS
 {

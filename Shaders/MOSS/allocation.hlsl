@@ -90,7 +90,8 @@ void main(uint3 id : SV_DispatchThreadID)
 
     MOSS::probeBuffer[id.x].valid = 0;                             // so it is not freed twice
     // the slot is cleared only if it still belongs to this probe
-    const int32_t hashSlot = MOSS::getHashIndex(probe.position , probe.cascadeIndex);
+    MOSS::Probe old = probe;
+    const int32_t hashSlot = MOSS::getHashIndex(probe.position , old.unpack(old.normal) , probe.cascadeIndex);
     int previous;
     InterlockedCompareExchange(MOSS::hashBuffer[hashSlot] , int(id.x) , -1 , previous);
 

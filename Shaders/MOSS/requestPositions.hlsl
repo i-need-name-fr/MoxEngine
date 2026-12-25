@@ -21,7 +21,7 @@ void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID)
     const float3 normal = normalImage[id.xy].xyz;
     const float3 position = positionImage[id.xy].xyz;
 
-    const bool undefinedSlot = MOSS::getProbeIndex(position) == NON_VALID_SLOT ;
+    const bool undefinedSlot = MOSS::getProbeIndex(position , normal) == NON_VALID_SLOT ;
     [branch] if(!undefinedSlot) return;
 
     // we are asking a specific shape for a probe to be provided with
