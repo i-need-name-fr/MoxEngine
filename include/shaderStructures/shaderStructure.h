@@ -910,7 +910,7 @@ struct GeneralFeatures{
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
     uint32_t MOSS;
     uint32_t MOSSPT;
-    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history
+    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history , 4 what is valid
 #else
 
     uint AO;
@@ -973,7 +973,7 @@ struct GeneralFeatures{
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
     uint32_t MOSS;
     uint32_t MOSSPT;
-    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history
+    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history , 4 what is valid
 #endif
 };
 
@@ -1960,6 +1960,8 @@ struct CloudInfo
 #define MOX_MOSS_BASE_TEXEL_SIZE 0.05f
 #define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
 #define MOX_MOSS_PROBE_DIVISOR 4u   // 1 pixel of 4x4 asks for a probe
+#define MOX_MOSS_HASH_SLOTS_PER_PROBE 4u // size of the hash table : totalProbeCount * this
+#define MOX_MOSS_HASH_SEARCH 4u     // slots looked through from the slot of the key
 #define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
 #define MOX_MOSS_SURFACE_EPS 0.001f // the point is moved into the surface before picking a cell
 
@@ -2205,10 +2207,47 @@ namespace MOSS
             radiance = v.x | (v.y << 9) | (v.z << 18) | (uint(e) << 27);
         }
 
-        // TODO : stub , the signature of the update2 of RSP . changes nothing
-        void update2(ScreenReservoir a , const float canW , const float temporal , const float randomValue)
+        // the same scheme as ReservoirRSP::update2
+        void update2(ScreenReservoir a , const float canW , const float quality , const float randomValue)
         {
+            if(a.M == 0u) return;
 
+            const float w = canW;
+            const bool noHistory = (M == 0u);
+
+            float3 current = getRadiance();
+            const float3 incoming = a.getRadiance();
+            const float lumOld = luminance(current);
+            const float lumNew = luminance(incoming);
+            const float d = saturate(length(current - incoming) / (lumOld + lumNew + 0.01f));
+
+            if(M > 0u && M < MOX_RESTIR_TRUSTED_HISTORY)
+            {
+                const float noise = rsqrt(max(float(M) , 1.0f));
+                const float t = smoothstep(noise , noise + 0.35f , d);
+                const float k = lerp(1.0f , 1.0f / float(M) , t);
+                weightSum *= k;
+                M = max(1u , uint(float(M) * k + 0.5f));
+            }
+
+            const float base = saturate(float(a.M) / float(max(M + a.M , 1u)));
+            const float alpha = noHistory ? 1.0f : min(1.0f , max(max(base * quality , MOX_RSP_MIN_HISTORY) , MOX_RSP_LOSE_BLEND * d * quality));
+
+            float3 candidate = incoming;
+            if(M >= MOX_RSP_OUTLIER_MIN_M)
+            {
+                const float maxLum = lumOld * MOX_RSP_OUTLIER_K + MOX_RSP_OUTLIER_ADD;
+                if(lumNew > maxLum) candidate *= maxLum / max(lumNew , 1e-4f);
+            }
+            current = noHistory ? candidate : lerp(current , candidate , alpha);
+            storeRadiance(current , frac(randomValue + 0.618034f));
+
+            M = min(M + a.M , MOX_RESTIR_MAX_M);
+            weightSum += w;
+            if(noHistory || (weightSum > 0.0f && weightSum * randomValue < w))
+            {
+                direction = a.direction;
+            }
         }
 
     #endif

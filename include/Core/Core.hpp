@@ -1930,10 +1930,10 @@ namespace mox
                 info.resetLichen = 1u;
             }
             gui::Spacing();
-            const char* mossViewNames[] = {"MOSS VIEW OFF" , "MOSS VIEW PROBES" , "MOSS VIEW RADIANCE" , "MOSS VIEW HISTORY"};
-            if(gui::Button(mossViewNames[info.viewMOSS % 4u]))
+            const char* mossViewNames[] = {"MOSS VIEW OFF" , "MOSS VIEW PROBES" , "MOSS VIEW RADIANCE" , "MOSS VIEW HISTORY" , "MOSS VIEW VALID"};
+            if(gui::Button(mossViewNames[info.viewMOSS % 5u]))
             {
-                info.viewMOSS = (info.viewMOSS + 1u) % 4u;
+                info.viewMOSS = (info.viewMOSS + 1u) % 5u;
             }
         }
 

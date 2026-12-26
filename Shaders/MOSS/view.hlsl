@@ -11,6 +11,13 @@
 // features.viewMOSS 3 : M of the texel . red : short , yellow , green : long ( MOSS_VIEW_MAX_M ) . grey : no geometry
 // dark red : the cell has no probe ( black in the history mode , there red is a short history )
 
+// features.viewMOSS 4 : what is missing
+//   dark red : no probe , the pool has free slots      orange : no probe , the pool is EMPTY
+//   magenta  : no probe , all the hash slots of the key are taken by other probes
+//   yellow   : the probe is there , the texel has no geometry
+//   blue     : geometry , never updated ( M = 0 )      cyan : updated , but the radiance is black
+//   green    : everything is valid
+
 #define MOSS_VIEW_MAX_M 32.0f   // the temporal cap of updateAtlas
 
 [shader("compute")]
@@ -26,6 +33,33 @@ void main(uint3 id : SV_DispatchThreadID)
     const float3 N = normalImage[id.xy].xyz;
 
     const int32_t probeIndex = MOSS::getProbeIndex(P , N);
+
+    if(features.viewMOSS == 4u)
+    {
+        float3 state = float3(0.0f , 0.6f , 0.0f);
+        if(probeIndex < 0)
+        {
+            const uint32_t freeCount = MOSS::generalBuffer[0].freeCount;
+            const bool poolEmpty = freeCount == 0u || freeCount > MOSS::generalBuffer[0].totalProbeCount;
+            state = poolEmpty ? float3(1.0f , 0.35f , 0.0f) : float3(0.25f , 0.0f , 0.0f);
+            if(MOSS::isHashFull(P , N)) state = float3(0.8f , 0.0f , 0.8f);
+        }
+        else
+        {
+            bool inAtlas;
+            const int32_t texelIndex = MOSS::getAtlasPixel(P , N , inAtlas);
+            if(!inAtlas || MOSS::atlasBuffer[texelIndex].valid == 0u) state = float3(0.8f , 0.8f , 0.0f);
+            else
+            {
+                MOSS::TexelReservoir texel = MOSS::atlasBuffer[texelIndex];
+                if(texel.getM() == 0.0f) state = float3(0.0f , 0.0f , 0.8f);
+                else if(all(texel.getRadiance() == 0.0f)) state = float3(0.0f , 0.6f , 0.8f);
+            }
+        }
+        HDRImage[id.xy] = float4(state , 1.0f);
+        return;
+    }
+
     if(probeIndex < 0)
     {
         HDRImage[id.xy] = features.viewMOSS == 3u ? float4(0.0f , 0.0f , 0.0f , 1.0f) : float4(0.15f , 0.0f , 0.0f , 1.0f);
@@ -38,8 +72,9 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(features.viewMOSS == 2u)
     {
+        // with or without geometry : the same value that askMOSS reads
         float3 radiance = 0.0f;
-        if(hasGeometry)
+        if(valid)
         {
             MOSS::TexelReservoir texel = MOSS::atlasBuffer[index];
             radiance = texel.getRadiance();

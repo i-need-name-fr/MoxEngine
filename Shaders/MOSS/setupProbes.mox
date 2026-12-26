@@ -17,5 +17,5 @@ import<<1>> "include/moxSourceCluster/MOSS.smox"
     StorageBuffer hashBuffer<<ShaderBoth>>
     StorageBuffer cascadeBuffer<<ShaderRead>>
     StorageBuffer freeBuffer<<ShaderRead>>
-    StorageBuffer probeBuffer<<ShaderWrite>>
+    StorageBuffer probeBuffer<<ShaderBoth>>
 }

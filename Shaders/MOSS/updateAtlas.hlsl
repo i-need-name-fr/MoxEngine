@@ -1164,9 +1164,13 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
             {
                 const MOSS::Probe probe = MOSS::probeBuffer[probeSlot];
                 const float cellSize = MOSS::cascadeBuffer[probe.cascadeIndex].cellSize;
+
+                // if(a.valid == 0u) a.normal = probe.normal;
+                // a.valid = 1;
+
                 const float3 N = a.getNormal();
                 const float3 P = MOSS::getTexelPosition(thread , probe.position , a.unpack(probe.normal) , cellSize);
-
+                const float3 origin =  P + N * (cellSize);
                 const bool usedTemporalSeed = a.seed != 0u && (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 4u == 0u;
 
                 const float randomValue = rand(seed);
@@ -1175,12 +1179,13 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
 
                 [branch] if(features.MOSSPT)
                 {
-                    radiance = GITraceRayPT(P , N , traceSeed).radiance;
+                    radiance = GITraceRayPT(origin , N , traceSeed).radiance;
                 }
                 else
                 {
-                    radiance = GITraceRay(P , N , traceSeed).radiance;
+                    radiance = GITraceRay(origin , N , traceSeed).radiance;
                 }
+
 
                 a.update(radiance , 32.0f , randomValue , usedTemporalSeed);
                 a.seed = startSeed;

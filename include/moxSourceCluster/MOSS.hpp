@@ -113,8 +113,6 @@ namespace Source
 
                 const uint32_t probeCount = probeCountPerRow * probeCountPerRow;
                 VkExtent2D extent{};
-                // extent is based on probeCount * buildSize
-                // build size is defined before the MOSS , therefore its a constexpr
 
                 extent.width = probeCountPerRow * MOX_MOSS_BASE_BUILD_SIZE;
                 extent.height = probeCountPerRow * MOX_MOSS_BASE_BUILD_SIZE;
@@ -147,7 +145,6 @@ namespace Source
                 }
 
                 {
-                    // one request at most from every MOX_MOSS_PROBE_DIVISOR x MOX_MOSS_PROBE_DIVISOR pixels
                     const auto direct = context->getResolutionExtent();
                     const uint32_t requestCount = ((direct.width + MOX_MOSS_PROBE_DIVISOR - 1) / MOX_MOSS_PROBE_DIVISOR)
                                                 * ((direct.height + MOX_MOSS_PROBE_DIVISOR - 1) / MOX_MOSS_PROBE_DIVISOR);
@@ -236,8 +233,8 @@ namespace Source
                     }
 
                     {
-                        // probe index per cell and face , -1 is an empty slot
-                        std::vector<int32_t> grid(hashSlotsPerCascade * MOX_MOSS_CASCADE_COUNT , -1);
+                        // flat hash table : the key is cell + face + cascade , the value is the probe index , -1 is an empty slot
+                        std::vector<int32_t> grid(probeCount * MOX_MOSS_HASH_SLOTS_PER_PROBE , -1);
 
                         Buffer::DeviceStaticBuffer::CreateInfo info{};
                         info.context = context;

@@ -6,11 +6,11 @@
 namespace MOSS
 {
 
-[[vk::binding(0 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<int32_t> hashBuffer;            // probe index per cell , -1 : empty
+[[vk::binding(0 , MOX_MOSS_INCLUDED)]] globallycoherent RWStructuredBuffer<int32_t> hashBuffer;            // probe index per cell , -1 : empty
 [[vk::binding(1 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<Cascade> cascadeBuffer;     // MOX_MOSS_CASCADE_COUNT
 [[vk::binding(2 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<uint32_t> indirectBuffer;       // x , y , z
 [[vk::binding(3 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<TexelReservoir> atlasBuffer; // build^2 texels per probe
-[[vk::binding(4 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<Probe> probeBuffer;
+[[vk::binding(4 , MOX_MOSS_INCLUDED)]] globallycoherent RWStructuredBuffer<Probe> probeBuffer;
 [[vk::binding(5 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<GeneralInfo> generalBuffer;
 [[vk::binding(6 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<uint32_t> freeBuffer;
 [[vk::binding(7 , MOX_MOSS_INCLUDED)]] RWStructuredBuffer<RequestedShape> requestBuffer;
@@ -54,20 +54,26 @@ uint32_t getFace(const float3 N)
     return axis * 2u + (N[axis] < 0.0f ? 1u : 0u);
 }
 
+uint32_t pcg(uint32_t v)
+{
+    v = v * 747796405u + 2891336453u;
+    v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (v >> 22u) ^ v;
+}
+
+uint32_t hashKey(const int3 cell , const uint32_t face , const uint32_t cascade)
+{
+    return pcg(uint32_t(cell.x) + pcg(uint32_t(cell.y) + pcg(uint32_t(cell.z) + pcg(cascade * 6u + face))));
+}
+
 int32_t getHashIndex(const float3 P , const float3 N , const int32_t cascadeIndex , out float3 f)
 {
     const float3 q = (P - N * MOX_MOSS_SURFACE_EPS) / cascadeBuffer[cascadeIndex].cellSize;
-    const float3 cell = q % float(MOX_MOSS_HASH_GRID_SIZE);
-    int3 base = int3(floor(cell));
-
+    const int3 cell = int3(floor(q));
     f = frac(q);
-
-    if(base.x < 0) base.x += MOX_MOSS_HASH_GRID_SIZE;
-    if(base.y < 0) base.y += MOX_MOSS_HASH_GRID_SIZE;
-    if(base.z < 0) base.z += MOX_MOSS_HASH_GRID_SIZE;
-
-    const int32_t cellIndex = base.z * MOX_MOSS_HASH_GRID_SIZE * MOX_MOSS_HASH_GRID_SIZE + base.y * MOX_MOSS_HASH_GRID_SIZE + base.x;
-    return cellIndex * MOX_MOSS_FACE_COUNT + getFace(N) + cascadeBuffer[cascadeIndex].hashOffset;
+    uint capacity , stride;
+    hashBuffer.GetDimensions(capacity , stride);
+    return int32_t(hashKey(cell , getFace(N) , cascadeIndex) % capacity);
 }
 
 int32_t getHashIndex(const float3 P , const float3 N , out float3 f)
@@ -75,31 +81,68 @@ int32_t getHashIndex(const float3 P , const float3 N , out float3 f)
     return getHashIndex(P , N , getCascadeIndex(P) , f);
 }
 
-// a probe keeps its cascade : the camera can be already at another distance
-int32_t getHashIndex(const float3 P , const float3 N , const int32_t cascadeIndex)
+int3 getCell(const float3 P , const float3 N , const int32_t cascadeIndex)
 {
-    float3 f;
-    return getHashIndex(P , N , cascadeIndex , f);
+    return int3(floor((P - N * MOX_MOSS_SURFACE_EPS) / cascadeBuffer[cascadeIndex].cellSize));
 }
 
-int32_t getHashIndex(const float3 P , const float3 N)
+uint32_t getHashSlot(const uint32_t h , const uint32_t i)
 {
-    float3 f;
-    return getHashIndex(P , N , f);
+    uint capacity , stride;
+    hashBuffer.GetDimensions(capacity , stride);
+    return (h + i) % capacity;
+}
+
+bool sameKey(const int32_t probeIndex , const int3 cell , const uint32_t face , const int32_t cascadeIndex)
+{
+    Probe probe = probeBuffer[probeIndex];
+    if(probe.cascadeIndex != cascadeIndex) return false;
+
+    const float3 N = probe.unpack(probe.normal);
+    if(getFace(N) != face) return false;
+
+    return all(getCell(probe.position , N , cascadeIndex) == cell);
+}
+
+int32_t findProbe(const int3 cell , const uint32_t face , const int32_t cascadeIndex)
+{
+    const uint32_t h = hashKey(cell , face , cascadeIndex);
+
+    for(uint32_t i = 0 ; i < MOX_MOSS_HASH_SEARCH ; i++)
+    {
+        const int32_t probeIndex = hashBuffer[getHashSlot(h , i)];
+        if(probeIndex >= 0 && sameKey(probeIndex , cell , face , cascadeIndex)) return probeIndex;
+    }
+    return NON_VALID_SLOT;
 }
 
 int32_t getProbeIndex(const float3 P , const float3 N)
 {
     const int32_t cascadeIndex = getCascadeIndex(P);
-    const int32_t probeIndex = hashBuffer[getHashIndex(P , N , cascadeIndex)];
-    if(probeIndex < 0) return NON_VALID_SLOT;
+    return findProbe(getCell(P , N , cascadeIndex) , getFace(N) , cascadeIndex);
+}
 
-    // the grid wraps every MOX_MOSS_HASH_GRID_SIZE cells : the probe of the slot can be of another place
-    const float cellSize = cascadeBuffer[cascadeIndex].cellSize;
-    const float3 probeCell = floor((probeBuffer[probeIndex].position - N * MOX_MOSS_SURFACE_EPS) / cellSize);
-    if(any(probeCell != floor((P - N * MOX_MOSS_SURFACE_EPS) / cellSize))) return NON_VALID_SLOT;
+bool isHashFull(const float3 P , const float3 N)
+{
+    const int32_t cascadeIndex = getCascadeIndex(P);
+    const uint32_t h = hashKey(getCell(P , N , cascadeIndex) , getFace(N) , cascadeIndex);
 
-    return probeIndex;
+    for(uint32_t i = 0 ; i < MOX_MOSS_HASH_SEARCH ; i++)
+    {
+        if(hashBuffer[getHashSlot(h , i)] == NON_VALID_SLOT) return false;
+    }
+    return true;
+}
+
+void removeProbe(const int32_t probeIndex , const float3 P , const float3 N , const int32_t cascadeIndex)
+{
+    const uint32_t h = hashKey(getCell(P , N , cascadeIndex) , getFace(N) , cascadeIndex);
+
+    for(uint32_t i = 0 ; i < MOX_MOSS_HASH_SEARCH ; i++)
+    {
+        int previous;
+        InterlockedCompareExchange(hashBuffer[getHashSlot(h , i)] , probeIndex , NON_VALID_SLOT , previous);
+    }
 }
 
 uint2 getTexel(const float3 P , const float3 N)
@@ -232,8 +275,6 @@ bool readSky(inout uint32_t seed , const float3 P , const float3 N , out bool vi
     return true;
 }
 
-// M and moment2 share the uints with the sun / sky states . the state is written by any thread , the float only by the owner of the texel :
-// both go through a compare exchange , so one does not erase the other
 void storeSunState(const int32_t index , const uint32_t state)
 {
     const uint32_t old = atlasBuffer[index].sunShadow;
@@ -250,7 +291,6 @@ void storeSkyState(const int32_t index , const uint32_t state)
 
 void storeHistory(const int32_t index , const float M , const float moment2)
 {
-    [allow_uav_condition]
     for(uint32_t i = 0 ; i < 4u ; i++)
     {
         const uint32_t old = atlasBuffer[index].sunShadow;
@@ -259,7 +299,6 @@ void storeHistory(const int32_t index , const float M , const float moment2)
         if(original == old) break;
     }
 
-    [allow_uav_condition]
     for(uint32_t i = 0 ; i < 4u ; i++)
     {
         const uint32_t old = atlasBuffer[index].visibleSky;
