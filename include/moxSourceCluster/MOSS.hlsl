@@ -27,7 +27,6 @@ static const float Ranges[MOX_MOSS_CASCADE_COUNT] = {cascadeBuffer[0].minDistanc
                                                     ,cascadeBuffer[5].minDistanceToCamera};
 
 
-// here will be functions required for MOSS 
 #if defined(MOX_SCENE_BUFFERS_INCLUDED)
 
 int32_t getCascadeIndex(const float3 P)
@@ -46,7 +45,6 @@ int32_t getCascadeIndex(const float3 P)
     return 5;
 }
 
-// which of the 6 sides the surface looks at
 uint32_t getFace(const float3 N)
 {
     const float3 a = abs(N);
@@ -192,6 +190,20 @@ int32_t getAtlasPixel( const float3 P , const float3 N , out bool valid)
     return atlasPixel.y *generalBuffer[0].width + atlasPixel.x ;
 }
 
+int32_t getAtlasPixel( int32_t probeIndex,  int2 texel , out bool valid)
+{
+    valid = false;
+    const int32_t T = generalBuffer[0].probePerRow;
+    const int2 probePixel = int2(probeIndex % T , probeIndex / T) * MOX_MOSS_BASE_BUILD_SIZE;
+
+    const int2 atlasPixel = texel + probePixel;
+
+    if(any(atlasPixel >= int2(generalBuffer[0].width , generalBuffer[0].height))) return -1;
+
+    valid = true;
+    return atlasPixel.y *generalBuffer[0].width + atlasPixel.x ;
+}
+
 bool validTexelAt(const float3 P , const float3 N)
 {
     bool valid;
@@ -289,7 +301,7 @@ void storeSkyState(const int32_t index , const uint32_t state)
     InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (old & ~3u) | state , original);
 }
 
-void storeHistory(const int32_t index , const float M , const float moment2)
+void storeHistory(const int32_t index , const float M , const float seedLum)
 {
     for(uint32_t i = 0 ; i < 4u ; i++)
     {
@@ -303,7 +315,7 @@ void storeHistory(const int32_t index , const float M , const float moment2)
     {
         const uint32_t old = atlasBuffer[index].visibleSky;
         uint32_t original;
-        InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (asuint(moment2) & ~3u) | (old & 3u) , original);
+        InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (asuint(seedLum) & ~3u) | (old & 3u) , original);
         if(original == old) break;
     }
 }
@@ -335,23 +347,114 @@ void saveSky(const float3 P , const float3 N , const float3 direction , const bo
     }
 }
 
+#define MOX_MOSS_NORMAL_MIN_W 1e-3f
+#define MOX_MOSS_NORMAL_W_REQUIRED 1
+#define MOX_MOSS_SPATIAL_W_REQUIRED 1
+
+#if (MOX_MOSS_SPATIAL_W_REQUIRED + MOX_MOSS_NORMAL_W_REQUIRED) < 1
+    #error "at least one of the weights for askMOSS should be used"
+#endif
+
+// the 4 texels around the point of one probe . f : the place of the point inside the cell , 0 .. 1
+float3 bilinearMOSS(const float2 f , const int32_t probeIndex , const float3 N)
+{
+    const float2 local = f * float(MOX_MOSS_BASE_BUILD_SIZE) - 0.5f;   // in texels , from the center
+    const int2 base = int2(floor(local));
+    const float2 t = local - float2(base);
+
+    float3 result = 0.0f;
+    float weight = 0.0f;
+
+    [unroll] for(int32_t y = 0 ; y < 2 ; y++)
+    {
+        [unroll] for(int32_t x = 0 ; x < 2 ; x++)
+        {
+            const int2 texel = base + int2(x , y);
+            if(any(texel < 0) || any(texel >= int(MOX_MOSS_BASE_BUILD_SIZE))) continue;   // the texels of another probe in the atlas
+
+            bool valid;
+            const int32_t atlasPixel = getAtlasPixel(probeIndex , texel , valid);
+            if(!valid) continue;
+
+            TexelReservoir a = atlasBuffer[atlasPixel];
+            if(!a.valid || a.getM() == 0.0f) continue;
+
+            #if MOX_MOSS_SPATIAL_W_REQUIRED
+                const float2 bw = lerp(1.0f - t , t , float2(x , y));
+                const float spatialW = bw.x * bw.y;   // bilinear
+            #else
+                const float spatialW = 1.0f;
+            #endif
+
+            #if MOX_MOSS_NORMAL_W_REQUIRED
+                const float nW = max(saturate(dot(a.getNormal() , N)) , MOX_MOSS_NORMAL_MIN_W);
+            #else
+                const float nW = 1.0f;
+            #endif
+
+            const float w = spatialW * nW;
+            result += a.getRadiance() * w;
+            weight += w;
+        }
+    }
+
+    return weight > 0.0f ? result / weight : float3(0.0f , 0.0f , 0.0f);
+}
+
 float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
 {
     const uint32_t axis = getFace(N) / 2u;
     const uint32_t u = (axis + 1u) % 3u;
     const uint32_t v = (axis + 2u) % 3u;
-    
-    const uint32_t cascadeIndex = getCascadeIndex(P);
-    const float texelSize = cascadeBuffer[cascadeIndex].texelBase;
+
+    // a random offset of up to half a texel along the surface : the borders of texels and probes are smeared
+    const float texelSize = cascadeBuffer[getCascadeIndex(P)].texelBase;
     float3 query = P;
     query[u] += (rand(seed) - 0.5f) * texelSize;
     query[v] += (rand(seed) - 0.5f) * texelSize;
 
+#if MOX_MOSS_BILINEAR_READ
+    const int32_t probeIndex = getProbeIndex(query , N);
+
+    if(probeIndex == NON_VALID_SLOT)
+    {
+        // const uint32_t axes[3] = {u , v , axis};
+        // const float cellSize = cascadeBuffer[getCascadeIndex(P)].cellSize;
+
+        // [unroll]
+        // for(uint32_t D = 0 ; D < 3 ; D++)
+        // {
+        //     [unroll]
+        //     for(int32_t i = -1 ; i < 2 ; i += 2) // 2 since we want it either be -1 or 1 , -1 + 2 = 1 and its the last one
+        //     {
+        //         float3 newOrigin = P;
+        //         newOrigin[axes[D]] += float(i) * cellSize;
+
+        //         const int32_t probe = getProbeIndex(newOrigin , N);
+        //         if(probe == NON_VALID_SLOT) continue;
+
+        //         // the point in the cell of the neighbour , pressed to its edge
+        //         const float3 cellMin = floor((newOrigin - N * MOX_MOSS_SURFACE_EPS) / cellSize) * cellSize;
+        //         const float3 edge = saturate((P - cellMin) / cellSize);
+
+        //         const float3 result = bilinearMOSS(float2(edge[u] , edge[v]) , probe , N);
+        //         if(any(result > 0.0f)) return result;
+        //     }
+        // }
+
+        return 0.0f;
+    }
+
+    float3 f;
+    getHashIndex(query , N , f);
+    return bilinearMOSS(float2(f[u] , f[v]) , probeIndex , N);
+#else
     bool valid;
     const int32_t index = getAtlasPixel(query , N , valid);
     [branch] if (!valid || index == NON_VALID_SLOT) return 0.0f;
 
     return atlasBuffer[index].getRadiance();
+#endif
 }
 
 #endif

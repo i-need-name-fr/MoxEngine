@@ -305,7 +305,7 @@ struct GeneralInfo{
     uint32_t ReLAX;
     uint32_t trainingIndex;   // the shader gets here the number of the frames of the accumulation of the ground truth ( 0 : the ordinary ReBLUR ) , see trainingFrames in Core
     float vignetteStrength;   // 0 : no vignette , 1 : the corners are black ( fills the padding before cullView , the size of the struct is the same )
-    uint32_t toneMapper;      // 0 : ACES , 1 : AgX , 2 : Khronos PBR Neutral
+    uint32_t toneMapper;      
     uint32_t toneMapperPad0;  // the explicit padding : cullView must start at a multiple of 16 in the C++ and in the HLSL version
     uint32_t toneMapperPad1;
     uint32_t toneMapperPad2;
@@ -1963,7 +1963,9 @@ struct CloudInfo
 #define MOX_MOSS_HASH_SLOTS_PER_PROBE 4u // size of the hash table : totalProbeCount * this
 #define MOX_MOSS_HASH_SEARCH 4u     // slots looked through from the slot of the key
 #define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
-#define MOX_MOSS_SURFACE_EPS 0.001f // the point is moved into the surface before picking a cell
+#define MOX_MOSS_DIFF_LOW 0.2f      
+#define MOX_MOSS_DIFF_HIGH 0.8f     
+#define MOX_MOSS_SURFACE_EPS 0.001f 
 
 namespace MOSS
 {
@@ -2029,7 +2031,9 @@ namespace MOSS
         float padding1;
     };
 
-    #define MOX_MOSS_MAX_VARIANCE_DIFFERENCE 0.2f
+
+// how askMOSS reads the atlas : 1 = 4 texels ( bilinear ) , 0 = 1 texel
+#define MOX_MOSS_BILINEAR_READ 0
 
     struct TexelReservoir
     {
@@ -2062,23 +2066,22 @@ namespace MOSS
         uint32_t visibleSky;
         uint32_t skyDirection;
         uint32_t valid;
-
         uint32_t seed;
 
     #ifndef __cplusplus
 
         // bits 0..1 of sunShadow / visibleSky : the state . bits 2..31 : a float without its 2 lowest bits
         // sunShadow  : state 0 unknown , 1 lit , 2 shadowed . float : M
-        // visibleSky : state 0 unknown , 1 open , 2 closed . float : moment2 = E( L^2 ) of the luminance
+        // visibleSky : state 0 unknown , 1 open , 2 closed . float : the luminance of the sample of `seed`
         uint32_t packState(float value , uint32_t state) { return (asuint(value) & ~3u) | (state & 3u); }
 
         uint32_t getSunState() { return sunShadow & 3u; }
         uint32_t getSkyState() { return visibleSky & 3u; }
         float getM()           { return asfloat(sunShadow & ~3u); }
-        float getMoment2()     { return asfloat(visibleSky & ~3u); }
+        float getSeedLum()     { return asfloat(visibleSky & ~3u); }   // the luminance that the ray of `seed` gave
 
         void setM(float value)       { sunShadow = packState(value , getSunState()); }
-        void setMoment2(float value) { visibleSky = packState(value , getSkyState()); }
+        void setSeedLum(float value) { visibleSky = packState(value , getSkyState()); }
 
         bool savedSun() { return getSunState() != 0u; }
         bool savedSky() { return getSkyState() != 0u; }
@@ -2108,26 +2111,6 @@ namespace MOSS
 
         float3 getRadiance() { return unpackRadiance(radiance); }
 
-        float calculateVarianceW(const float3 color , out float diff , out float E)
-        {
-            const float M = getM();
-            const float alpha = max(1.0f / (M == 0.0f ? 1.0f : M) , 0.01f);
-            const float3 oldR = unpackRadiance(radiance);
-            const float newL = luminance(color);
-            const float oldL = luminance(oldR);
-
-            diff = abs(newL - oldL);
-
-            const float newL2 = newL * newL;
-            E = lerp(oldL , newL , alpha);
-            const float E2 = M == 0.0f ? newL2 : lerp(getMoment2() , newL2 , alpha);
-            setMoment2(E2);
-
-            const float D = max(0.0f , E2 - E * E);
-
-            return D;
-        }
-
         void update(TexelReservoir a , const float3 N , inout float3 sum , inout float weightSum)
         {
             const float w = pow(saturate(dot(N , a.getNormal())) , 8.0f) * a.getM();
@@ -2144,26 +2127,31 @@ namespace MOSS
             return true;
         }
 
-        void update(float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed) // since for temporal accumulation we are not going to be using TexelReservoir
+        // usedTemporalSeed : the ray of `seed` was traced again . storeSeed : remember this ray for the next replay
+        void update(uint32_t canSeed , float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed , bool storeSeed)
         {
-            float diff;
-            float E;
-            const float sigma = sqrt(calculateVarianceW(canRadiance , diff , E));
-            const float z = diff / (sigma + 0.05f * E + 1e-3f);
-            const float z1 = usedTemporalSeed ? 0.25f : 1.5f;
-            const float z2 = usedTemporalSeed ? 1.0f : 4.0f;
-            float W = saturate((z - z1) /(z2 - z1) );
+            const float newL = luminance(canRadiance);
             float M = getM();
-            M *= 1.0f - W;
 
-            if(usedTemporalSeed && W > MOX_MOSS_MAX_VARIANCE_DIFFERENCE) M = 0.0f;
+            [branch] if(usedTemporalSeed)
+            {
+                const float oldL = getSeedLum();   // the same ray the last time
+                const float diff = abs(newL - oldL) / max(max(newL , oldL) , 0.05f);
+                const float W = smoothstep(MOX_MOSS_DIFF_LOW , MOX_MOSS_DIFF_HIGH , diff) * 0.8f;   // the part of the history to drop
+                M *= 1.0f - W;
+            }
+
             M = min(M + 1.0f , temporal);
-
-            const float3 rad = unpackRadiance(radiance);
-            const float3 result = lerp(rad , canRadiance , saturate(1.0f / M));
-
+            const float3 result = lerp(unpackRadiance(radiance) , canRadiance , saturate(1.0f / M));
             radiance = packRadiance(result , randomValue);
             setM(M);
+
+            // the ray and its luminance are changed only together
+            if(usedTemporalSeed || storeSeed)
+            {
+                seed = canSeed;
+                setSeedLum(newL);
+            }
         }
 
     #endif

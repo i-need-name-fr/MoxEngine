@@ -197,7 +197,7 @@ namespace mox
         }
 
         static constexpr double LOG_EVERY_SECONDS = 3.0;
-        static constexpr std::size_t TOP = 14;
+        static constexpr std::size_t TOP = 30;
 
         std::function<std::string()> extra{};
 

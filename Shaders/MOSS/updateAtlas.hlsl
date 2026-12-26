@@ -1171,7 +1171,9 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 const float3 N = a.getNormal();
                 const float3 P = MOSS::getTexelPosition(thread , probe.position , a.unpack(probe.normal) , cellSize);
                 const float3 origin =  P + N * (cellSize);
-                const bool usedTemporalSeed = a.seed != 0u && (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 4u == 0u;
+                const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
+                const bool usedTemporalSeed = a.seed != 0u && phase == 0u;
+                const bool storeSeed = a.seed == 0u || phase == 1u;   // a new ray for the next period
 
                 const float randomValue = rand(seed);
                 uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
@@ -1187,13 +1189,12 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 }
 
 
-                a.update(radiance , 32.0f , randomValue , usedTemporalSeed);
-                a.seed = startSeed;
+                a.update(startSeed , radiance , 64.0f , randomValue , usedTemporalSeed , storeSeed);
 
                 const uint32_t atlasIndex = atlasPixel.y * atlasSize.x + atlasPixel.x;
                 MOSS::atlasBuffer[atlasIndex].radiance = a.radiance;
                 MOSS::atlasBuffer[atlasIndex].seed = a.seed;
-                MOSS::storeHistory(atlasIndex , a.getM() , a.getMoment2());
+                MOSS::storeHistory(atlasIndex , a.getM() , a.getSeedLum());
             }
         }
     }

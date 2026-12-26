@@ -6,16 +6,26 @@ For example :
 1. PE2 (personalEngine2)
 2. PE1 (personalEngine)
 
+# NEW : MOSS
+We added **MOSS** - *Mox Oriented Surface Samples* , a new Global Illumination of the engine , a surface cache in *World Space*
+> From now on the main work of the project goes into **MOSS** . It is still a DEMO , but it is the most promising GI i made so far
+
+The details are in the section *MOSS* below , the history of it is in *PATCH 26.12*
+
+<p>
+  <img src="docs/images/moss_result_1.webp" width="80%">
+</p>
+
 # BY THE NUMBERS
-About **64 800 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **65 200 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
 | C++ ( header only engine ) | 114 | ~36 100 |
-| HLSL | 138 | ~26 300 |
+| HLSL | 138 | ~26 600 |
 | MDL ( *.mox* + *.smox* ) | 84 | ~2 500 |
 
-62 passes in the render graph , 19 source clusters , 111 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 138 commits
+62 passes in the render graph , 19 source clusters , 111 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 140 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -43,6 +53,8 @@ This engine by that time contains such features as :
 21. Rasterization path without Ray Tracing ( the base , with *CSM* shadows )
 22. RSV - Reservoir Screen Volume , an alternative of the froxel volumetric render
 23. Bloom
+24. SWAMP - Spatial-temporal Weighted Affinity Mox Predictor , the last evolution of the denoisers , a small U-net predicts the affinity of every pixel
+25. MOSS - Mox Oriented Surface Samples , own idea of Global Illumination , a surface cache of probes in World Space ( *DEMO* )
 
 > One of the main goals was to imitate popular algorimth for Global Illumination
 Personally i like the idea of Reservoirs ( ReSTIR family ) , since they can easily used to perform
@@ -56,6 +68,7 @@ Which is Responsible for denoising a little the output result by making it stabl
 3. ReSTIR PT
 4. Lichen - Lichen Validity Assessment ( own idea , the multibounce and the cache for RSP )
 5. RSP and RSP PT ( Reservoir Screen Probes , own idea , Ray Tracing and Path Tracing )
+6. MOSS and MOSS PT ( Mox Oriented Surface Samples , own idea , Ray Tracing and Path Tracing )
 
 ## Workthough all these features
 
@@ -147,6 +160,82 @@ However *Path tracing* is pretty noisy , thats why there is *Neural Cache Radian
 <p>
   <img src="docs/images/ibl_ivy.webp" width="70%">
 </p>
+
+# MOSS
+> **Mox Oriented Surface Samples** , a surface cache GI in *World Space* . It came from the problems of **RSP** and **Lichen** : RSP lives only on the screen , Lichen is noisy and rough far away
+
+## How it works
+> The space is split into **cascades** of a hash grid ( 6 cascades , the further from the camera , the bigger the cell ) . A probe belongs to a cell , a face of the normal ( +X -X +Y -Y +Z -Z ) and a cascade
+> Every probe has **8 x 8 texels** in the atlas . Unlike *DDGI* a texel is not a direction but a **place on the surface** , so the cache is read by the position of the point
+
+1. *request* , 1 pixel of 4x4 asks for a probe at its surface
+2. *allocation* , the probes which are not visible ( frustum and **Hi-Z** occlusion ) are not updated , and after some time they are freed
+3. *setupProbes* , the new probes are inserted into a flat **hash table** ( atomic insert , several slots per key )
+4. *updateAtlas* , every texel of a visible probe traces a ray ( *Ray Tracing* or *Path Tracing* ) , the next bounce is taken from MOSS itself
+
+## History
+> Every texel accumulates its radiance over time . To see that the light has changed , every **16th** update the same ray is traced again ( the same seed ) and its luminance is compared with the last one
+> The bigger the difference , the more of the history is dropped . The same light gives the same result , so the noise of the other rays does not reset the history
+> A young texel also takes the radiance of its neighbours inside of the probe
+
+## Reading
+> Now 1 texel is read with a random offset of up to half a texel . A bilinear read of 4 texels is behind the macro *MOX_MOSS_BILINEAR_READ*
+
+## Cost
+> About **0.5 ms** of the GPU for the GI passes of MOSS ( RTX 5090 , static camera , 1 texel read ) , about **350 MiB** of memory with 160 000 probes , almost all of it is the atlas
+
+## What is not good yet
+> The allocation is raw , there is noise , and the new probes are visible as spots while the camera moves
+
+## Results
+<p>
+  <img src="docs/images/moss_result_2.webp" width="49%">
+  <img src="docs/images/moss_result_3.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/moss_result_4.webp" width="70%">
+</p>
+
+## Debug views ( **MOSS VIEW** )
+> **Probes** : every color is one probe , the checker shows the texels , the white dot is the position of the probe
+
+<p>
+  <img src="docs/images/moss_probes_1.webp" width="49%">
+  <img src="docs/images/moss_probes_2.webp" width="49%">
+</p>
+
+<p>
+  <img src="docs/images/moss_probes_3.webp" width="70%">
+</p>
+
+> **Radiance** : the raw cache , as it is stored in the atlas
+
+<p>
+  <img src="docs/images/moss_cache_1.webp" width="49%">
+  <img src="docs/images/moss_cache_2.webp" width="49%">
+</p>
+
+> There are also the views of the length of the history and of the validity of the texels
+
+# SWAMP
+> **Spatial-temporal Weighted Affinity Mox Predictor** , the last evolution of the denoisers of the engine ( *SVGF* , *ReBLUR* , *NKPD* , *JDU* , *MUD* combined in one )
+> The net does not paint the image itself , it predicts how the pixels have to be mixed , and the mixing is made by the algorithm
+
+## How it works
+1. *First layer* , **24 values** per pixel : the differences with the history , variance , length of the history , depth , normal , albedo , hit distance and motion . The indirect image is upscaled here
+2. *Hidden layers* , a small **U-net** on *Cooperative Vector* with 3 levels
+3. *Output* , per pixel : **4 features** for the diffuse , **4 features** for the indirect and 2 *alpha*
+4. *Temporal pass* , the history is accumulated , up to 32 frames
+5. *Spatial pass* , a rotating **Poisson disk** ( 16 taps for a young history , 4 for an old one ) , the radius depends on the hit distance and the history , the weights come from the **distance between the features** , depth and normal
+
+> NOTE : for now the *alpha* of the net is turned off ( *MOX_SWAMP_DEBUG_NO_ALPHA* ) , the accumulation is a running average
+
+## Cost
+| Denoiser | GPU time |
+|---|---|
+| **MUD** | 1.65 ms |
+| **SWAMP** | **1.13 ms** ( 0.6 - 1.0 ms for the temporal and spatial pass while the camera moves ) |
 
 # RENDER RESULTS
 > The frames of **PATH TRACING : RSP PT + Lichen** are the **Sponza** scene . The scene of the last section is **San Miguel**
@@ -502,6 +591,7 @@ How Lichen looks in the debug view ( **LICHEN VIEW** ) : every color is one prob
 3. ~~rewrite NKPD to U net format with JDU in pair~~ DONE : **MUD** , one U net for the diffuse and the indirect light
 4. probably add Path guiding for better direction selection , however i still have to learn how to make it good
 > probably i will try to make it as a helping hand for denoiser , to reduce of produced noise , based on direction ( the reason of the noise )
+5. **MOSS** : better allocation , stable history and less noise ( the main work now )
 
    
 > NOTE : the patches below are the history of the project , some things from them are already removed or changed ( SHaRC , HRC , Lichen atlas image )

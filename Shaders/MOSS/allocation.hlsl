@@ -204,7 +204,7 @@ bool needsToBeOccluded(const float4 sphere){
 
 // ALL THE PROBES THAT ARE HERE ARE NOT IN HASH GRID 
 
-#define MOX_MOSS_MAX_AGE 100u
+#define MOX_MOSS_MAX_AGE 500u
 
 [shader("compute")]
 [numthreads(128, 1 , 1)]
