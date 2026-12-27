@@ -120,6 +120,12 @@ int32_t getProbeIndex(const float3 P , const float3 N)
     return findProbe(getCell(P , N , cascadeIndex) , getFace(N) , cascadeIndex);
 }
 
+int32_t getProbeIndex(const float3 P , const float3 N , const int32_t cascadeIndex)
+{
+    return findProbe(getCell(P , N , cascadeIndex) , getFace(N) , cascadeIndex);
+}
+
+
 bool isHashFull(const float3 P , const float3 N)
 {
     const int32_t cascadeIndex = getCascadeIndex(P);
@@ -156,6 +162,20 @@ uint2 getTexel(const float3 P , const float3 N)
     return texel;
 }
 
+uint2 getTexel(const float3 P , const float3 N, const int32_t cascadeIndex)
+{
+    float3 f;
+    getHashIndex(P , N ,cascadeIndex , f);
+
+    const uint32_t axis = getFace(N) / 2u;
+    const uint32_t u = (axis + 1u) % 3u;
+    const uint32_t v = (axis + 2u) % 3u;
+
+    const uint2 texel = min(uint2(float2(f[u] , f[v]) * 8.0f) , 7u);
+    return texel;
+}
+
+
 float3 getTexelPosition(const uint2 texel , const float3 probeP , const float3 probeN , const float cellSize)
 {
     const float2 local = (float2(texel) + 0.5f) / 8.0f;
@@ -182,6 +202,23 @@ int32_t getAtlasPixel( const float3 P , const float3 N , out bool valid)
     const int2 probePixel = int2(probeIndex % T , probeIndex / T) * MOX_MOSS_BASE_BUILD_SIZE;
 
     const int2 texel = getTexel( P , N);
+    const int2 atlasPixel = texel + probePixel;
+
+    if(any(atlasPixel >= int2(generalBuffer[0].width , generalBuffer[0].height))) return -1;
+
+    valid = true;
+    return atlasPixel.y *generalBuffer[0].width + atlasPixel.x ;
+}
+
+int32_t getAtlasPixel( const float3 P , const float3 N , const int32_t cascadeID , out bool valid)
+{
+    valid = false;
+    const int32_t probeIndex = getProbeIndex(P , N , cascadeID);
+    if(probeIndex == NON_VALID_SLOT) return -1;
+    const int32_t T = generalBuffer[0].probePerRow;
+    const int2 probePixel = int2(probeIndex % T , probeIndex / T) * MOX_MOSS_BASE_BUILD_SIZE;
+
+    const int2 texel = getTexel( P , N, cascadeID);
     const int2 atlasPixel = texel + probePixel;
 
     if(any(atlasPixel >= int2(generalBuffer[0].width , generalBuffer[0].height))) return -1;
@@ -401,6 +438,9 @@ float3 bilinearMOSS(const float2 f , const int32_t probeIndex , const float3 N)
     return weight > 0.0f ? result / weight : float3(0.0f , 0.0f , 0.0f);
 }
 
+#define MOX_MOSS_CASCADE_SEARCH 2u
+#define MOX_MOSS_TRUSTED_HISTORY 6.0f
+
 float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
 {
     const uint32_t axis = getFace(N) / 2u;
@@ -408,7 +448,9 @@ float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
     const uint32_t v = (axis + 2u) % 3u;
 
     // a random offset of up to half a texel along the surface : the borders of texels and probes are smeared
-    const float texelSize = cascadeBuffer[getCascadeIndex(P)].texelBase;
+    const int32_t cascadeID = getCascadeIndex(P);
+    const MOSS::Cascade cas = cascadeBuffer[cascadeID];
+    const float texelSize = cas.texelBase;
     float3 query = P;
     query[u] += (rand(seed) - 0.5f) * texelSize;
     query[v] += (rand(seed) - 0.5f) * texelSize;
@@ -449,13 +491,52 @@ float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
     getHashIndex(query , N , f);
     return bilinearMOSS(float2(f[u] , f[v]) , probeIndex , N);
 #else
-    bool valid;
-    const int32_t index = getAtlasPixel(query , N , valid);
-    [branch] if (!valid || index == NON_VALID_SLOT) return 0.0f;
 
-    return atlasBuffer[index].getRadiance();
+    float3 result = 0.0f;    
+    bool founded = false;
+    float3 firstResult = 0.0f;
+
+    [unroll]
+    for(int32_t slot = 0 ; slot <= MOX_MOSS_CASCADE_SEARCH ; slot++ )
+    {
+        [branch] if(slot == 0)
+        {
+            bool valid;
+            const int32_t index = getAtlasPixel(query , N , valid);
+            [branch] if (!valid || index == NON_VALID_SLOT) continue;
+            const MOSS::TexelReservoir a = atlasBuffer[index];
+            firstResult = a.getRadiance();
+            [branch] if(a.getM() >= MOX_MOSS_TRUSTED_HISTORY) 
+            {
+                result = firstResult;
+                founded = true;
+                break;
+            }
+        }
+        [unroll]
+        for(int32_t direction = -1 ; direction < 2 ; direction +=2 )
+        {
+            const int32_t cascadeOffset = direction * slot;
+            const int32_t localCascadeID = clamp(cascadeID + cascadeOffset , 0 , MOX_MOSS_CASCADE_COUNT - 1);
+
+            [branch] if(localCascadeID == cascadeID) continue;
+            bool valid;
+            const int32_t index = getAtlasPixel(query , N ,localCascadeID ,  valid);
+            [branch] if (!valid || index == NON_VALID_SLOT) continue;
+            const MOSS::TexelReservoir a = atlasBuffer[index];
+            [branch] if(a.getM() < MOX_MOSS_TRUSTED_HISTORY || !a.valid) continue;
+            result = a.getRadiance();
+            founded = true;
+            break;
+        }
+
+        [branch] if(founded) break;
+    }
+
+    return founded ? result : firstResult;
 #endif
 }
+
 
 #endif
 
