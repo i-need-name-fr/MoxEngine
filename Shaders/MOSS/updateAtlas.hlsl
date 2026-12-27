@@ -1188,7 +1188,6 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 const float3 origin =  P + N * (cellSize);
                 const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
                 usedTemporalSeed = a.seed != 0u && phase == 0u;
-                const bool storeSeed = a.seed == 0u || phase == 1u;   // a new ray for the next period
 
                 const float randomValue = rand(seed);
                 uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
@@ -1202,7 +1201,7 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 {
                     radiance = GITraceRay(origin , N , traceSeed).radiance;
                 }
-                oldL = a.getSeedLum();
+                oldL = luminance(a.unpackRadiance(a.baseRadiance));
             }
         }
 
@@ -1237,7 +1236,9 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 MOSS::atlasBuffer[atlasIndex].baseRadiance = a.baseRadiance;
                 MOSS::atlasBuffer[atlasIndex].accumulatedRadiance = a.accumulatedRadiance;
                 MOSS::atlasBuffer[atlasIndex].seed = a.seed;
-                MOSS::storeHistory(atlasIndex , a.getM() , a.getSeedLum());
+                MOSS::atlasBuffer[atlasIndex].visibleSky = a.visibleSky;
+
+                MOSS::storeHistory(atlasIndex , a.getM());
             }
         }
     }

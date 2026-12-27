@@ -258,7 +258,8 @@ void main(uint3 id : SV_DispatchThreadID)
 
         r.normal = -1;
         r.valid = 0;
-
+        r.setNoAccumulationStatus(0);
+        r.setSettedBase(0);
         MOSS::atlasBuffer[atlasPixel.y * MOSS::generalBuffer[0].width + atlasPixel.x] = r;
     }   
      

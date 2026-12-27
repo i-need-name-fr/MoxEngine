@@ -20,6 +20,8 @@
 
 #define MOSS_VIEW_MAX_M 32.0f   // the temporal cap of updateAtlas
 
+#define MOX_MOSS_CASCADE_BLEND 0
+
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -53,7 +55,7 @@ void main(uint3 id : SV_DispatchThreadID)
             {
                 MOSS::TexelReservoir texel = MOSS::atlasBuffer[texelIndex];
                 if(texel.getM() == 0.0f) state = float3(0.0f , 0.0f , 0.8f);
-                else if(all(texel.getRadiance() == 0.0f)) state = float3(0.0f , 0.6f , 0.8f);
+                else if(all(texel.getTexelRadiance() == 0.0f)) state = float3(0.0f , 0.6f , 0.8f);
             }
         }
         HDRImage[id.xy] = float4(state , 1.0f);
@@ -74,11 +76,15 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         // with or without geometry : the same value that askMOSS reads
         float3 radiance = 0.0f;
+        #if MOX_MOSS_CASCADE_BLEND == 0
         if(valid)
         {
             MOSS::TexelReservoir texel = MOSS::atlasBuffer[index];
-            radiance = texel.getRadiance();
+            radiance = texel.getTexelRadiance();
         }
+        #else
+            // radiance = MOSS::askMOSS(initSeed(id.xy , generalBuffer.frameIndex) , positionImage[id.xy].xyz , normalImage[id.xy].xyz);
+        #endif  
         HDRImage[id.xy] = float4(radiance , 1.0f);
         return;
     }
