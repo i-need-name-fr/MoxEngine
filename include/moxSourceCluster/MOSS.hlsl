@@ -393,7 +393,7 @@ float3 bilinearMOSS(const float2 f , const int32_t probeIndex , const float3 N)
             #endif
 
             const float w = spatialW * nW;
-            result += a.getRadiance() * w;
+            result += a.getTexelRadiance() * w;
             weight += w;
         }
     }
@@ -453,7 +453,7 @@ float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
     const int32_t index = getAtlasPixel(query , N , valid);
     [branch] if (!valid || index == NON_VALID_SLOT) return 0.0f;
 
-    return atlasBuffer[index].getRadiance();
+    return atlasBuffer[index].getTexelRadiance();
 #endif
 }
 

@@ -1142,37 +1142,52 @@ GIHit GITraceRayPT(const float3 P , const float3 N , inout uint seed)
 
 groupshared MOSS::TexelReservoir sharedTexels[64]; // will be used for spatial accumulation
 
+struct LumDiff__
+{
+    uint32_t newL;
+    uint32_t oldL;
+};
+
+groupshared LumDiff__ sharedDiff;
+
+#define MOX_MOSS_MIN_RATIO_W 0.001f
+#define MOX_MOSS_MAX_RATIO_W 4.0f
+
 static const uint2 atlasSize = uint2(MOSS::generalBuffer[0].width , MOSS::generalBuffer[0].height); // for reading it once
 static const int32_t probeCountPerRow = MOSS::generalBuffer[0].probePerRow;
 
 MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , uint32_t probeSlot , bool outOfRange)
 {
     MOSS::TexelReservoir a = (MOSS::TexelReservoir)0;
+
+    if(all(thread == 0u)) { sharedDiff.newL = 0; sharedDiff.oldL = 0; }
+    GroupMemoryBarrierWithGroupSync(); 
+
     a.valid = 0;
     [branch] if(!outOfRange)
     {
         const uint2 probePixel = uint2(probeSlot % probeCountPerRow , probeSlot  / probeCountPerRow) * uint(MOX_MOSS_BASE_BUILD_SIZE);
         const uint2 atlasPixel = probePixel + thread;
 
-        [branch] if(all(atlasPixel < atlasSize)) 
+        bool inRange = all(atlasPixel < atlasSize);
+        float3 radiance = 0.0f;
+        float oldL = 0.0f;
+        bool usedTemporalSeed = false;
+        [branch] if(inRange) 
         {
             a = MOSS::atlasBuffer[atlasPixel.y * atlasSize.x + atlasPixel.x ];
             // here we will be also doing tracing 
-            float3 radiance;
 
             [branch] if(a.valid != 0u)
             {
                 const MOSS::Probe probe = MOSS::probeBuffer[probeSlot];
                 const float cellSize = MOSS::cascadeBuffer[probe.cascadeIndex].cellSize;
 
-                // if(a.valid == 0u) a.normal = probe.normal;
-                // a.valid = 1;
-
                 const float3 N = a.getNormal();
                 const float3 P = MOSS::getTexelPosition(thread , probe.position , a.unpack(probe.normal) , cellSize);
                 const float3 origin =  P + N * (cellSize);
                 const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
-                const bool usedTemporalSeed = a.seed != 0u && phase == 0u;
+                usedTemporalSeed = a.seed != 0u && phase == 0u;
                 const bool storeSeed = a.seed == 0u || phase == 1u;   // a new ray for the next period
 
                 const float randomValue = rand(seed);
@@ -1187,12 +1202,40 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 {
                     radiance = GITraceRay(origin , N , traceSeed).radiance;
                 }
+                oldL = a.getSeedLum();
+            }
+        }
 
+        const float lumRadiance = luminance(radiance);
+        GroupMemoryBarrierWithGroupSync();
+        InterlockedAdd(sharedDiff.newL , usedTemporalSeed ? uint(min(lumRadiance , 1000.0f) * 1024.0f) : 0);
+        InterlockedAdd(sharedDiff.oldL , usedTemporalSeed ? uint(min(oldL , 1000.0f) * 1024.0f) : 0);
+        GroupMemoryBarrierWithGroupSync();
 
-                a.update(startSeed , radiance , 64.0f , randomValue , usedTemporalSeed , storeSeed);
+        [branch] if(inRange) 
+        {
+            [branch] if(a.valid != 0u)
+            {
+                const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
+                const bool usedTemporalSeed = a.seed != 0u && phase == 0u;
+
+                const float randomValue = rand(seed);
+
+                uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
+
+                const uint32_t startSeed = traceSeed;   // the trace changes traceSeed
+
+                const float sumOldL = float(sharedDiff.oldL) / 1024.0f;
+                const float sumNewL = float(sharedDiff.newL) / 1024.0f;
+
+                float ratio = sumNewL / max(sumOldL , 1e-3f);
+                ratio = clamp(ratio , MOX_MOSS_MIN_RATIO_W , MOX_MOSS_MAX_RATIO_W);
+
+                a.update(startSeed, ratio , radiance , 64.0f , randomValue , usedTemporalSeed);
 
                 const uint32_t atlasIndex = atlasPixel.y * atlasSize.x + atlasPixel.x;
-                MOSS::atlasBuffer[atlasIndex].radiance = a.radiance;
+                MOSS::atlasBuffer[atlasIndex].baseRadiance = a.baseRadiance;
+                MOSS::atlasBuffer[atlasIndex].accumulatedRadiance = a.accumulatedRadiance;
                 MOSS::atlasBuffer[atlasIndex].seed = a.seed;
                 MOSS::storeHistory(atlasIndex , a.getM() , a.getSeedLum());
             }
@@ -1249,6 +1292,6 @@ void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID , uint 
     if(reservoir.applySpatial(sum , weightSum , rand(seed)))
     {
         const uint2 atlasPixel = uint2(probeSlot % probeCountPerRow , probeSlot / probeCountPerRow) * uint(MOX_MOSS_BASE_BUILD_SIZE) + texel;
-        MOSS::atlasBuffer[atlasPixel.y * atlasSize.x + atlasPixel.x].radiance = reservoir.radiance;
+        MOSS::atlasBuffer[atlasPixel.y * atlasSize.x + atlasPixel.x].accumulatedRadiance = reservoir.accumulatedRadiance;
     }
 }
