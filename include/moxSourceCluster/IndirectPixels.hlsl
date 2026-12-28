@@ -16,7 +16,6 @@ uint2 indirectSize()
     return uint2(width , height);
 }
 
-// the pixel of the G buffer that the indirect pixel looks at : the indirect pixel covers a block of the full resolution , jitter01 ( [0 , 1) ) picks the point of the block
 uint2 indirectToDirectPixel(const uint2 indirectPixel , const float2 jitter01)
 {
     const uint2 dSize = directSize();
@@ -24,7 +23,6 @@ uint2 indirectToDirectPixel(const uint2 indirectPixel , const float2 jitter01)
     return min(uint2((float2(indirectPixel) + jitter01) * scale) , dSize - 1u);
 }
 
-// the indirect pixel whose block contains the direct pixel ( the nearest one : for the values that the direct pass reads from the indirect pass )
 uint2 directToIndirectPixel(const uint2 directPixel)
 {
     const uint2 iSize = indirectSize();
@@ -32,7 +30,6 @@ uint2 directToIndirectPixel(const uint2 directPixel)
     return min(uint2(uv * float2(iSize)) , iSize - 1u);
 }
 
-// the pixel of the indirect resolution / of the G buffer that a point of the screen ( uv ) falls into
 uint2 uvToIndirectPixel(const float2 uv)
 {
     const uint2 iSize = indirectSize();
@@ -45,8 +42,6 @@ uint2 uvToDirectPixel(const float2 uv)
     return min(uint2(uv * float2(dSize)) , dSize - 1u);
 }
 
-// the point of the block of the full resolution that the indirect pixel looks at in the frame : a function of ( the pixel , the frame ) only , so the last frame can be recomputed .
-// the seed is salted : it is not the same stream as the seed that the passes use for the reservoirs
 float2 indirectJitter(const uint2 indirectPixel , const uint frameIndex)
 {
 #if defined(MOX_INDIRECT_JITTER_REQUIRED) || (MOX_JDU_FORCE_JITTER_REQUIRED && !MOX_INDIRECT_POOL_REQUIRED)

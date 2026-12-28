@@ -205,6 +205,7 @@ bool needsToBeOccluded(const float4 sphere){
 // ALL THE PROBES THAT ARE HERE ARE NOT IN HASH GRID 
 
 #define MOX_MOSS_MAX_AGE 500u
+#define MOX_MOSS_NEAR_DISTANCE 6.0f   // probes this close to the player are always updated , behind the camera too
 
 [shader("compute")]
 [numthreads(128, 1 , 1)]
@@ -216,7 +217,10 @@ void main(uint3 id : SV_DispatchThreadID)
     if(probe.valid == 0) return; 
     const MOSS::Cascade cas = MOSS::cascadeBuffer[probe.cascadeIndex];
 
-    const bool visibleProbe = !needsToBeOccluded(float4(probe.position , cas.cellSize )) && inFrustum(probe.position , cas.cellSize);
+    // the position of a probe is a point of its cell , not the centre : the radius of the frustum test is 2 cells
+    const bool nearby = length(probe.position - generalBuffer.playerPosition) <= MOX_MOSS_NEAR_DISTANCE;
+    const bool visibleProbe = nearby
+        || (inFrustum(probe.position , cas.cellSize * 2.0f) && !needsToBeOccluded(float4(probe.position , cas.cellSize)));
 
     if(visibleProbe)
     {

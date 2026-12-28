@@ -721,6 +721,40 @@ HitRayPayLoad readGIHit(RayQuery<FLAGS> rq)
     return load;
 }
 
+#define MOX_MOSS_MIN_POSITION_DIFF 0.01f   // per metre of the distance to the player
+#define MOX_MOSS_SCREEN_CHANCE 0.5f        // 0 : the screen is never read
+#define MOX_MOSS_SCREEN_MAX 50.0f          // against fireflies , the value goes back into the cache
+
+bool validPrevDiffuse(HitRayPayLoad info, out float3 diffuse)
+{
+    diffuse = 0.0f;
+    const float4 clipPos = mul(generalBuffer.prevViewProj , float4(info.worldPos , 1.0f));
+    if(clipPos.w <= 0.0f) return false;
+
+    float2 uv = (clipPos.xy / clipPos.w) * 0.5f + 0.5f;
+    uv.y = 1.0f - uv.y;
+
+    if(any(uv >= 1.0f) || any(uv < 0.0f)) return false;
+
+    const uint2 pixel = uvToDirectPixel(uv);
+
+    const float4 prevP = prevPositionImage[pixel];
+    if(prevP.w == 0.0f) return false;   // the sky
+    const float dist = length(info.worldPos - generalBuffer.playerPosition);
+    if(length(prevP.xyz - info.worldPos) >= MOX_MOSS_MIN_POSITION_DIFF * max(dist , 1.0f)) return false;
+
+    const float3 prevDiffuse = prevDiffuseImage[pixel].xyz;
+    if(any(!isfinite(prevDiffuse))) return false;
+    diffuse = min(prevDiffuse , MOX_MOSS_SCREEN_MAX) * info.albedo;   // the image is divided by the albedo
+    return true;
+}
+
+bool screenRadiance(const HitRayPayLoad hit , inout uint seed , const bool canUseScreen , out float3 radiance)
+{
+    radiance = 0.0f;
+    if(!canUseScreen || !hit.didHit || rand(seed) >= MOX_MOSS_SCREEN_CHANCE) return false;
+    return validPrevDiffuse(hit , radiance);
+}
 
 float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x1Pos){
     if(!info.didHit){
@@ -949,7 +983,7 @@ struct GIHit
 };
 
 
-GIHit GITraceRay(const float3 P , const float3 N ,inout uint seed)
+GIHit GITraceRay(const float3 P , const float3 N ,inout uint seed , const bool canUseScreen)
 {
     const float cosA = 1.0f - 2.0f / (float(MOX_RSP_PROBE_BUILD_SIZE) * float(MOX_RSP_PROBE_BUILD_SIZE));
     const float sinA = sqrt(saturate(1.0f - cosA * cosA));
@@ -989,7 +1023,8 @@ GIHit GITraceRay(const float3 P , const float3 N ,inout uint seed)
         return info;
     }
 
-    const float3 radiance = computeDiffuseLightAt(hitData , seed , P);
+    float3 radiance;
+    if(!screenRadiance(hitData , seed , canUseScreen , radiance)) radiance = computeDiffuseLightAt(hitData , seed , P);
     GIHit info;
     info.direction = nextDir;
     info.radiance = radiance;
@@ -1018,7 +1053,7 @@ float3 pathTail(const HitRayPayLoad hit , inout uint seed)
 // needs to output direct , the direct can be earned by first bounce 
 
 
-GIHit GITraceRayPT(const float3 P , const float3 N , inout uint seed)
+GIHit GITraceRayPT(const float3 P , const float3 N , inout uint seed , const bool canUseScreen)
 {
     const float cosA = 1.0f - 2.0f / (float(MOX_RSP_PROBE_BUILD_SIZE) * float(MOX_RSP_PROBE_BUILD_SIZE));
     const float sinA = sqrt(saturate(1.0f - cosA * cosA));
@@ -1063,6 +1098,19 @@ GIHit GITraceRayPT(const float3 P , const float3 N , inout uint seed)
         if(i == 0)
         {
             hitData = hit;
+
+            float3 cached;
+            if(screenRadiance(hit , seed , canUseScreen , cached))   // the first hit is on the screen : no path is needed
+            {
+                GIHit info;
+                info.direction = nextDir;
+                info.radiance = cached;
+                info.distance = length(hit.worldPos - P);
+                info.didhit = true;
+                info.hitPos = hit.worldPos;
+                info.hitNormal = hit.normal;
+                return info;
+            }
         }
 
         if(hit.didHit)
@@ -1152,9 +1200,39 @@ groupshared LumDiff__ sharedDiff;
 
 #define MOX_MOSS_MIN_RATIO_W 0.8f
 #define MOX_MOSS_MAX_RATIO_W 1.25f
+#define MOX_MOSS_CONVERGED_M 64.0f    
+#define MOX_MOSS_CHANCE 0.5f           // the chance to be traced after that ( the replay phases 0 and 1 are always traced )
 
 static const uint2 atlasSize = uint2(MOSS::generalBuffer[0].width , MOSS::generalBuffer[0].height); // for reading it once
 static const int32_t probeCountPerRow = MOSS::generalBuffer[0].probePerRow;
+
+#define MOX_MOSS_INHERIT_M 16.0f     // at most this history is taken from another cascade
+#define MOX_MOSS_INHERIT_MIN_M 6.0f  // and only from a texel that has at least this much
+
+bool inheritHistory(inout MOSS::TexelReservoir a , const float3 P , const float3 N , const int32_t cascadeIndex)
+{
+    static const int32_t offsets[4] = {1 , -1 , 2 , -2};   // the coarser one is asked first
+
+    for(uint32_t i = 0 ; i < 4u ; i++)
+    {
+        const int32_t other = cascadeIndex + offsets[i];
+        if(other < 0 || other >= int32_t(MOX_MOSS_CASCADE_COUNT)) continue;
+
+        bool valid;
+        const int32_t index = MOSS::getAtlasPixel(P , N , other , valid);
+        if(!valid) continue;
+
+        MOSS::TexelReservoir source = MOSS::atlasBuffer[index];
+        if(source.valid == 0u || source.getM() < MOX_MOSS_INHERIT_MIN_M) continue;
+
+        a.accumulatedRadiance = source.accumulatedRadiance;
+        a.setM(min(source.getM() , MOX_MOSS_INHERIT_M));
+        a.setNoAccumulationStatus(1);
+        return true;
+    }
+
+    return false;
+}
 
 MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , uint32_t probeSlot , bool outOfRange)
 {
@@ -1173,6 +1251,8 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
         float3 radiance = 0.0f;
         float oldL = 0.0f;
         bool usedTemporalSeed = false;
+        bool storeSeed = false;
+        bool traceTexel = false;
         float randomValue = 0.0f;
         uint32_t startSeed = 0u;
         [branch] if(inRange)
@@ -1190,20 +1270,39 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 const float3 origin =  P + N * (cellSize);
                 const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
                 usedTemporalSeed = a.seed != 0u && phase == 0u;
+                storeSeed = phase == 1u;   // a new ray for the next replay
 
-                randomValue = rand(seed);
-                uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
-                startSeed = traceSeed;   // the trace changes traceSeed
+                const bool converged = a.getM() >= MOX_MOSS_CONVERGED_M;
 
-                [branch] if(features.MOSSPT)
+                traceTexel = !converged || phase <= 1u || rand(seed) <= MOX_MOSS_CHANCE;
+
+                [branch] if(traceTexel)
                 {
-                    radiance = GITraceRayPT(origin , N , traceSeed).radiance;
+                    randomValue = rand(seed);
+                    uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
+                    startSeed = traceSeed;   // the trace changes traceSeed
+
+                    // a ray that is replayed ( or becomes the base ) must not depend on the camera : the detector would fire
+                    const bool canUseScreen = !usedTemporalSeed && !storeSeed && a.getSettedBase() != 0u;
+
+                    [branch] if(features.MOSSPT)
+                    {
+                        radiance = GITraceRayPT(origin , N , traceSeed , canUseScreen).radiance;
+                    }
+                    else
+                    {
+                        radiance = GITraceRay(origin , N , traceSeed , canUseScreen).radiance;
+                    }
+                    oldL = luminance(a.unpackRadiance(a.baseRadiance));
+
+                    // the ray of this frame becomes the base , and update() adds it to the inherited history
+                    [branch] if(a.getSettedBase() == 0u && inheritHistory(a , P , N , probe.cascadeIndex))
+                    {
+                        a.seed = startSeed;
+                        a.baseRadiance = a.packRadiance(radiance , randomValue);
+                        a.setSettedBase(1);
+                    }
                 }
-                else
-                {
-                    radiance = GITraceRay(origin , N , traceSeed).radiance;
-                }
-                oldL = luminance(a.unpackRadiance(a.baseRadiance));
             }
         }
 
@@ -1215,14 +1314,14 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
 
         [branch] if(inRange) 
         {
-            [branch] if(a.valid != 0u)
+            [branch] if(a.valid != 0u && traceTexel)   // a skipped texel stays as it is
             {
                 const float sumOldL = float(sharedDiff.oldL) / 1024.0f;
                 const float sumNewL = float(sharedDiff.newL) / 1024.0f;
                 float ratio = sumOldL > 0.05f ? sumNewL / sumOldL : 1.0f;
                 ratio = clamp(ratio , MOX_MOSS_MIN_RATIO_W , MOX_MOSS_MAX_RATIO_W);
-
-                a.update(startSeed, ratio , radiance , 64.0f , randomValue , usedTemporalSeed);
+                // ratio = 1.0f;
+                a.update(startSeed, ratio , radiance , 128.0f , randomValue , usedTemporalSeed , storeSeed);
 
                 const uint32_t atlasIndex = atlasPixel.y * atlasSize.x + atlasPixel.x;
                 MOSS::atlasBuffer[atlasIndex].baseRadiance = a.baseRadiance;

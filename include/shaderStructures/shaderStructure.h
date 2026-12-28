@@ -1960,7 +1960,7 @@ struct CloudInfo
 #define MOX_MOSS_BASE_TEXEL_SIZE 0.06f
 #define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
 #define MOX_MOSS_PROBE_DIVISOR 4u   // 1 pixel of 4x4 asks for a probe
-#define MOX_MOSS_HASH_SLOTS_PER_PROBE 4u // size of the hash table : totalProbeCount * this
+#define MOX_MOSS_HASH_SLOTS_PER_PROBE 8u // size of the hash table : totalProbeCount * this
 #define MOX_MOSS_HASH_SEARCH 6u     // slots looked through from the slot of the key
 #define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
 #define MOX_MOSS_DIFF_LOW 0.2f      
@@ -2169,7 +2169,7 @@ namespace MOSS
         }
 
         // usedTemporalSeed : the ray of `seed` was traced again . storeSeed : remember this ray for the next replay
-        void update(uint32_t canSeed, const float ratio , float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed)
+        void update(uint32_t canSeed, const float ratio , float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed , bool storeSeed)
         {   
             const float newL = luminance(canRadiance);
             float M = getM();
@@ -2212,7 +2212,8 @@ namespace MOSS
             accumulatedRadiance = packRadiance(result , randomValue);
             setM(M);
 
-            if(usedTemporalSeed)
+            // the seed and its radiance are changed only together
+            if(usedTemporalSeed || storeSeed)
             {
                 seed = canSeed;
                 baseRadiance = packRadiance(canRadiance , randomValue);

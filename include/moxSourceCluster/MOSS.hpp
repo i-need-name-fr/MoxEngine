@@ -237,6 +237,7 @@ namespace Source
                     std::array<::MOSS::Cascade , MOX_MOSS_CASCADE_COUNT> cascades{};
 
                     std::array<float , MOX_MOSS_CASCADE_COUNT> distances = {10.0f , 25.0f , 50.0f , 75.0f , 100.0f , 200.0f};
+                    // std::array<float , MOX_MOSS_CASCADE_COUNT> distances = {1000.0f , 1001.0f , 1002.0f , 1003.0f , 1004.0f , 1005.0f};
 
                     constexpr uint32_t hashCellsPerCascade = MOX_MOSS_HASH_GRID_SIZE * MOX_MOSS_HASH_GRID_SIZE * MOX_MOSS_HASH_GRID_SIZE;
                     constexpr uint32_t hashSlotsPerCascade = hashCellsPerCascade * MOX_MOSS_FACE_COUNT;

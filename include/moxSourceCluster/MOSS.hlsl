@@ -431,7 +431,7 @@ float3 bilinearMOSS(const float2 f , const int32_t probeIndex , const float3 N)
 }
 
 #define MOX_MOSS_CASCADE_SEARCH 2u
-#define MOX_MOSS_TRUSTED_HISTORY 6.0f
+#define MOX_MOSS_TRUSTED_HISTORY 14.0f
 
 float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
 {

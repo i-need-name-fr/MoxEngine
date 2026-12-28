@@ -989,3 +989,11 @@ Added DEMO for new and last evolution of my Lichen + RSP named : **MOSS** - *Mox
 > MOSS still has problems with perfect allocation and history storage. MOSS require nearly 300mb for it to work
 > MOSS atlas is read differently from DDGI idea. each texel is now not a direction but a geometry! based on how far from the P is from probe position
 > Cascade system works perfectly as i expected , however allocation is raw for now ,therefore i dont want to show it just yet
+
+
+## PATCH 29.12
+
+Fixed MOSS producing noise during camera movement. For now, MOSS is the best GI algorithm, that does not produce noise during movement 
+> its quite simple , since the MOSS is world cache , therefore it takes more about thinking how to reset cache instead of accumulations
+
+MOSS is now in BETA state , since it works better than RSP at movement at the same or a little bit less FPS , but provides with cleaner image
