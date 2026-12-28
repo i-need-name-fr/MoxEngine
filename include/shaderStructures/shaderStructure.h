@@ -1957,11 +1957,11 @@ struct CloudInfo
 
 #define MOX_MOSS_CASCADE_COUNT 6u
 #define MOX_MOSS_BASE_BUILD_SIZE 8u
-#define MOX_MOSS_BASE_TEXEL_SIZE 0.05f
+#define MOX_MOSS_BASE_TEXEL_SIZE 0.06f
 #define MOX_MOSS_HASH_GRID_SIZE 40u // per axis , per cascade
 #define MOX_MOSS_PROBE_DIVISOR 4u   // 1 pixel of 4x4 asks for a probe
 #define MOX_MOSS_HASH_SLOTS_PER_PROBE 4u // size of the hash table : totalProbeCount * this
-#define MOX_MOSS_HASH_SEARCH 4u     // slots looked through from the slot of the key
+#define MOX_MOSS_HASH_SEARCH 6u     // slots looked through from the slot of the key
 #define MOX_MOSS_FACE_COUNT 6u      // slots per cell : +X -X +Y -Y +Z -Z
 #define MOX_MOSS_DIFF_LOW 0.2f      
 #define MOX_MOSS_DIFF_HIGH 0.8f     
@@ -2034,6 +2034,8 @@ namespace MOSS
 
 // how askMOSS reads the atlas : 1 = 4 texels ( bilinear ) , 0 = 1 texel
 #define MOX_MOSS_BILINEAR_READ 0
+#define MOX_MOSS_NO_ACCUMULATION_BIT (1u << 2u)
+#define MOX_MOSS_SETTED_BASE_BIT     (1u << 3u)
 
     struct TexelReservoir
     {
@@ -2059,7 +2061,7 @@ namespace MOSS
     #endif
 
         int32_t normal;
-        uint32_t radiance;
+        uint32_t accumulatedRadiance;
         uint32_t sunShadow;
         uint32_t sunDirection;
 
@@ -2067,6 +2069,7 @@ namespace MOSS
         uint32_t skyDirection;
         uint32_t valid;
         uint32_t seed;
+        uint32_t baseRadiance;
 
     #ifndef __cplusplus
 
@@ -2074,14 +2077,33 @@ namespace MOSS
         // sunShadow  : state 0 unknown , 1 lit , 2 shadowed . float : M
         // visibleSky : state 0 unknown , 1 open , 2 closed . float : the luminance of the sample of `seed`
         uint32_t packState(float value , uint32_t state) { return (asuint(value) & ~3u) | (state & 3u); }
+        uint32_t packState(uint32_t value1, uint32_t value2 , uint32_t state) { return (asuint(value2) & ~4u) | (asuint(value1) & ~3u) | (state & 3u); }
+
 
         uint32_t getSunState() { return sunShadow & 3u; }
         uint32_t getSkyState() { return visibleSky & 3u; }
         float getM()           { return asfloat(sunShadow & ~3u); }
-        float getSeedLum()     { return asfloat(visibleSky & ~3u); }   // the luminance that the ray of `seed` gave
+        uint32_t getNoAccumulationStatus()
+        {
+            return (visibleSky >> 2u) & 1u;
+        }
+
+        uint32_t getSettedBase()
+        {
+            return (visibleSky >> 3u) & 1u;
+        }
 
         void setM(float value)       { sunShadow = packState(value , getSunState()); }
-        void setSeedLum(float value) { visibleSky = packState(value , getSkyState()); }
+        void setNoAccumulationStatus(uint32_t value)
+        {
+            visibleSky = (visibleSky & ~MOX_MOSS_NO_ACCUMULATION_BIT) | ((value & 1u) << 2u);
+        }
+
+        void setSettedBase(uint32_t value)
+        {
+            visibleSky = (visibleSky & ~MOX_MOSS_SETTED_BASE_BIT) | ((value & 1u) << 3u);
+        }
+
 
         bool savedSun() { return getSunState() != 0u; }
         bool savedSky() { return getSkyState() != 0u; }
@@ -2104,17 +2126,35 @@ namespace MOSS
             return v.x | (v.y << 9) | (v.z << 18) | (uint(e) << 27);
         }
 
+        float3 getTexelRadiance()
+        {
+            float M = getM();
+            M = max(1.0f , M);
+            const float3 result = (unpackRadiance(accumulatedRadiance) * (M -1.0f) + unpackRadiance(baseRadiance)) / M;
+            return result;
+        }
+
+        float3 getTexelRadiance(const float M , const float3 accum , const float3 base)
+        {
+            const float3 result = (accum * (M -1.0f) + base) / M;
+            return result;
+        }
+
         float3 unpackRadiance(uint32_t data)
         {
             return float3(data & 511u , (data >> 9) & 511u , (data >> 18) & 511u) * exp2(float(data >> 27) - 24.0f);
         }
 
-        float3 getRadiance() { return unpackRadiance(radiance); }
 
         void update(TexelReservoir a , const float3 N , inout float3 sum , inout float weightSum)
         {
+            const bool validBase = a.getSettedBase() == 1 ? true : false;
+            if(!validBase) return;
+            const bool validAccum =  a.getNoAccumulationStatus() == 1 ? true : false;
+            float3 rad = validAccum ?  a.getTexelRadiance() : a.unpackRadiance(a.baseRadiance);
             const float w = pow(saturate(dot(N , a.getNormal())) , 8.0f) * a.getM();
-            sum += a.getRadiance() * w;
+            
+            sum += rad * w;
             weightSum += w;
         }
 
@@ -2123,35 +2163,61 @@ namespace MOSS
             const float alpha = saturate(1.0f - getM() / 4.0f);
             if(alpha <= 0.0f || weightSum <= 0.0f) return false;
 
-            radiance = packRadiance(lerp(getRadiance() , sum / weightSum , alpha) , randomValue);
+            const float3 result = lerp(unpackRadiance(accumulatedRadiance) , sum / weightSum , alpha);
+            accumulatedRadiance = packRadiance(result, randomValue);
             return true;
         }
 
         // usedTemporalSeed : the ray of `seed` was traced again . storeSeed : remember this ray for the next replay
-        void update(uint32_t canSeed , float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed , bool storeSeed)
-        {
+        void update(uint32_t canSeed, const float ratio , float3 canRadiance , const float temporal , const float randomValue, bool usedTemporalSeed)
+        {   
             const float newL = luminance(canRadiance);
             float M = getM();
+            const bool settedBase = getSettedBase();
+            const bool settedAccumulationStatus = getNoAccumulationStatus() == 1.0f;
 
+            if(!settedBase)
+            {
+                setM(1.0f); // since the radiance is raw , no history is being used
+                seed = canSeed;
+                baseRadiance =  packRadiance(canRadiance , randomValue);
+                setSettedBase(1);
+                setNoAccumulationStatus(0);
+                return;
+            }
+
+            // if there is no accumulated status , meaning that the history is empty
+            // we will be using next candidate value
+            if(!settedAccumulationStatus)
+            {
+                setM(1.0f); // since the radiance is raw , no history is being used
+                accumulatedRadiance = packRadiance(canRadiance , randomValue);
+                setNoAccumulationStatus(1);
+                return;
+            }
+
+            float3 accumulatedColor = unpackRadiance(accumulatedRadiance);
             [branch] if(usedTemporalSeed)
             {
-                const float oldL = getSeedLum();   // the same ray the last time
+                const float oldL = luminance(unpackRadiance(baseRadiance));   // the same ray the last time
                 const float diff = abs(newL - oldL) / max(max(newL , oldL) , 0.05f);
                 const float W = smoothstep(MOX_MOSS_DIFF_LOW , MOX_MOSS_DIFF_HIGH , diff) * 0.8f;   // the part of the history to drop
                 M *= 1.0f - W;
+                accumulatedColor *= ratio;
             }
+
 
             M = min(M + 1.0f , temporal);
-            const float3 result = lerp(unpackRadiance(radiance) , canRadiance , saturate(1.0f / M));
-            radiance = packRadiance(result , randomValue);
+            const float3 result = lerp(accumulatedColor, canRadiance , 1.0f / M);
+            accumulatedRadiance = packRadiance(result , randomValue);
             setM(M);
 
-            // the ray and its luminance are changed only together
-            if(usedTemporalSeed || storeSeed)
+            if(usedTemporalSeed)
             {
                 seed = canSeed;
-                setSeedLum(newL);
+                baseRadiance = packRadiance(canRadiance , randomValue);
             }
+
         }
 
     #endif
@@ -2254,8 +2320,11 @@ namespace MOSS
         uint32_t width;
         uint32_t height;
         uint32_t totalProbeCount;
-        uint32_t requestedCount;
+
+        int32_t requestedCount;
         int32_t freeCount;
+        int32_t tempRequestedCount;
+
         uint32_t frustumCount;
         uint32_t probePerRow;
     };

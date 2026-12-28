@@ -43,3 +43,5 @@ namespace Passes
 #include "SWAMPPass.hpp"
 #include "SWAMPOutputPass.hpp"
 #include "SWAMPBackstep.hpp"
+
+#include "MOSSAllocation.hpp"

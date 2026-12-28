@@ -20,6 +20,8 @@
 
 #define MOSS_VIEW_MAX_M 32.0f   // the temporal cap of updateAtlas
 
+#define MOX_MOSS_CASCADE_BLEND 0
+
 [shader("compute")]
 [numthreads(8 , 8 , 1)]
 void main(uint3 id : SV_DispatchThreadID)
@@ -53,7 +55,7 @@ void main(uint3 id : SV_DispatchThreadID)
             {
                 MOSS::TexelReservoir texel = MOSS::atlasBuffer[texelIndex];
                 if(texel.getM() == 0.0f) state = float3(0.0f , 0.0f , 0.8f);
-                else if(all(texel.getRadiance() == 0.0f)) state = float3(0.0f , 0.6f , 0.8f);
+                else if(all(texel.getTexelRadiance() == 0.0f)) state = float3(0.0f , 0.6f , 0.8f);
             }
         }
         HDRImage[id.xy] = float4(state , 1.0f);
@@ -62,7 +64,9 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(probeIndex < 0)
     {
-        HDRImage[id.xy] = features.viewMOSS == 3u ? float4(0.0f , 0.0f , 0.0f , 1.0f) : float4(0.15f , 0.0f , 0.0f , 1.0f);
+        // history view : no probe is a grey checkerboard
+        const float checker = ((id.x / 8u + id.y / 8u) & 1u) != 0u ? 0.12f : 0.02f;
+        HDRImage[id.xy] = features.viewMOSS == 3u ? float4(checker , checker , checker , 1.0f) : float4(0.15f , 0.0f , 0.0f , 1.0f);
         return;
     }
 
@@ -74,23 +78,29 @@ void main(uint3 id : SV_DispatchThreadID)
     {
         // with or without geometry : the same value that askMOSS reads
         float3 radiance = 0.0f;
+        #if MOX_MOSS_CASCADE_BLEND == 0
         if(valid)
         {
             MOSS::TexelReservoir texel = MOSS::atlasBuffer[index];
-            radiance = texel.getRadiance();
+            radiance = texel.getTexelRadiance();
         }
+        #else
+            // radiance = MOSS::askMOSS(initSeed(id.xy , generalBuffer.frameIndex) , positionImage[id.xy].xyz , normalImage[id.xy].xyz);
+        #endif  
         HDRImage[id.xy] = float4(radiance , 1.0f);
         return;
     }
 
     if(features.viewMOSS == 3u)
     {
+        // dark blue : M = 0 , blue : half , white : full history . grey : no geometry
         float3 heat = 0.05f;
         if(hasGeometry)
         {
             MOSS::TexelReservoir texel = MOSS::atlasBuffer[index];
             const float t = saturate(texel.getM() / MOSS_VIEW_MAX_M);
-            heat = float3(saturate(2.0f - 2.0f * t) , saturate(2.0f * t) , 0.0f);
+            heat = t < 0.5f ? lerp(float3(0.0f , 0.0f , 0.08f) , float3(0.0f , 0.2f , 1.0f) , t * 2.0f)
+                            : lerp(float3(0.0f , 0.2f , 1.0f) , float3(1.0f , 1.0f , 1.0f) , t * 2.0f - 1.0f);
         }
         HDRImage[id.xy] = float4(heat , 1.0f);
         return;

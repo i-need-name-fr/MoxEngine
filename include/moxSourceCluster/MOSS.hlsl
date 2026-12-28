@@ -338,21 +338,13 @@ void storeSkyState(const int32_t index , const uint32_t state)
     InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (old & ~3u) | state , original);
 }
 
-void storeHistory(const int32_t index , const float M , const float seedLum)
+void storeHistory(const int32_t index , const float M )
 {
     for(uint32_t i = 0 ; i < 4u ; i++)
     {
         const uint32_t old = atlasBuffer[index].sunShadow;
         uint32_t original;
         InterlockedCompareExchange(atlasBuffer[index].sunShadow , old , (asuint(M) & ~3u) | (old & 3u) , original);
-        if(original == old) break;
-    }
-
-    for(uint32_t i = 0 ; i < 4u ; i++)
-    {
-        const uint32_t old = atlasBuffer[index].visibleSky;
-        uint32_t original;
-        InterlockedCompareExchange(atlasBuffer[index].visibleSky , old , (asuint(seedLum) & ~3u) | (old & 3u) , original);
         if(original == old) break;
     }
 }
@@ -430,7 +422,7 @@ float3 bilinearMOSS(const float2 f , const int32_t probeIndex , const float3 N)
             #endif
 
             const float w = spatialW * nW;
-            result += a.getRadiance() * w;
+            result += a.getTexelRadiance() * w;
             weight += w;
         }
     }
@@ -505,7 +497,7 @@ float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
             const int32_t index = getAtlasPixel(query , N , valid);
             [branch] if (!valid || index == NON_VALID_SLOT) continue;
             const MOSS::TexelReservoir a = atlasBuffer[index];
-            firstResult = a.getRadiance();
+            firstResult = a.getTexelRadiance();
             [branch] if(a.getM() >= MOX_MOSS_TRUSTED_HISTORY) 
             {
                 result = firstResult;
@@ -525,7 +517,7 @@ float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
             [branch] if (!valid || index == NON_VALID_SLOT) continue;
             const MOSS::TexelReservoir a = atlasBuffer[index];
             [branch] if(a.getM() < MOX_MOSS_TRUSTED_HISTORY || !a.valid) continue;
-            result = a.getRadiance();
+            result = a.getTexelRadiance();
             founded = true;
             break;
         }
