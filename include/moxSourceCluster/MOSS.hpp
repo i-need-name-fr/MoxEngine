@@ -20,17 +20,12 @@ namespace Source
         inline static const std::string Name = "MOSS";
         inline static const std::string ProbesCount = "MOSSProbeCount"; // probe count is only a row count , so the real count will be x * x
 
-        // MOSS is a brand new MoxEngine GI algorithm
-        // MOSS requires:
-        // 1.       Hash Grid per Cascade
-        // 2.       Cascade buffer
-        // 3.       Indirect buffer
-        // 4.       cascades will be 4
-        // 5.       Atlas image
-        // 6.       general buffer
-        // 7.       requestBuffer
-        // 8.       freeBuffer
-        // 9.       
+        inline static const std::string BeginFunctionName = "__MOX_MOSS_FUNCTION_BEGIN_CMD__";
+        inline static const std::string EndFunctionName =  "__MOX_MOSS_FUNCTION_END_CMD__";
+        inline static const std::string GetGeneralInfoFunctionName = "__MOX_MOSS_FUNCTION_GET_GENERAL_INFO__";
+
+        using FunctionType = std::function<void(VkCommandBuffer&)>;
+        using FunctionGeneralInfo = std::function<const ::MOSS::GeneralInfo(void)>;
 
         explicit MOSS(moxContext2* context) : MDL::MDLAutoCluster(context , Name)
         {
@@ -89,6 +84,37 @@ namespace Source
             frameBuffer = nullptr;
 
             generalData = {};
+        }
+
+        void _implBeginCmd(VkCommandBuffer& cmd) const noexcept __attribute__((nonnull))
+        {
+            if(!generalBuffer) return;
+
+            {
+                auto barrier = generalBuffer->translateBuffer(VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT , VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT);
+                const auto dep = TypicalDependency<1>(&barrier);
+                vkCmdPipelineBarrier2(cmd , &dep);
+            }
+
+            VkConditionalRenderingBeginInfoEXT info{};
+            info.buffer = generalBuffer->buffer;
+            info.sType = VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT;
+            info.flags = 0;
+            info.pNext = nullptr;
+            info.offset = __builtin_offsetof(::MOSS::GeneralInfo , requestedCount);
+
+            cmdBeginConditionalRenderingEXT(cmd , &info);
+        }
+
+        void _implEndCmd(VkCommandBuffer& cmd) const noexcept 
+        __attribute__((nonnull))
+        {
+            cmdEndConditionalRenderingEXT(cmd);
+        }
+
+        const ::MOSS::GeneralInfo _implGetGeneralInfO(...) const noexcept
+        {
+            return generalData;
         }
 
         ErrorDataOutput<void> _implInit()
@@ -161,7 +187,7 @@ namespace Source
                     Buffer::DeviceStaticBuffer::CreateInfo info{};
                     info.context = context;
                     info.size = sizeof(::MOSS::GeneralInfo);
-                    info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+                    info.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_CONDITIONAL_RENDERING_BIT_EXT;
 
                     ::MOSS::GeneralInfo data{};
 
@@ -322,6 +348,24 @@ namespace Source
 
             {
                 const auto result = CreateDescriptorBuffer_Layouts();
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const FunctionType function = [this](VkCommandBuffer& cmd) -> void {_implBeginCmd(cmd);};
+                const auto result = _implAddFunction( function, BeginFunctionName);
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const FunctionType function = [this](VkCommandBuffer& cmd) -> void {_implEndCmd(cmd);};
+                const auto result = _implAddFunction( function, EndFunctionName);
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                FunctionGeneralInfo function = [this](void) -> const ::MOSS::GeneralInfo {return _implGetGeneralInfO();};
+                const auto result = _implAddFunction( function, GetGeneralInfoFunctionName);
                 MOX_CHECK_RESULT(result)
             }
 

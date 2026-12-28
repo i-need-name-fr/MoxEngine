@@ -216,7 +216,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if(probe.valid == 0) return; 
     const MOSS::Cascade cas = MOSS::cascadeBuffer[probe.cascadeIndex];
 
-    const bool visibleProbe = !needsToBeOccluded(float4(probe.position , cas.cellSize )) && inFrustum(probe.position , cas.cellSize) && (probe.cascadeIndex == MOSS::getCascadeIndex(probe.position));
+    const bool visibleProbe = !needsToBeOccluded(float4(probe.position , cas.cellSize )) && inFrustum(probe.position , cas.cellSize);
 
     if(visibleProbe)
     {
@@ -228,10 +228,10 @@ void main(uint3 id : SV_DispatchThreadID)
     }
 
     const uint age = generalBuffer.frameIndex - uint(probe.lastSeenFrame);
-    if(age < MOX_MOSS_MAX_AGE) return;                             // still alive
+    if(age < MOX_MOSS_MAX_AGE) return;     
 
+    if(MOSS::generalBuffer[0].freeCount >= MOSS::generalBuffer[0].requestedCount) return;
     MOSS::probeBuffer[id.x].valid = 0;                             // so it is not freed twice
-    // the slot is cleared only if it still belongs to this probe
     MOSS::Probe old = probe;
     MOSS::removeProbe(int(id.x) , probe.position , old.unpack(old.normal) , probe.cascadeIndex);
 
@@ -262,5 +262,4 @@ void main(uint3 id : SV_DispatchThreadID)
         r.setSettedBase(0);
         MOSS::atlasBuffer[atlasPixel.y * MOSS::generalBuffer[0].width + atlasPixel.x] = r;
     }   
-     
 }

@@ -28,6 +28,8 @@
 #define MVE_SPONZA_INTEL_MODEL 1
 #define MVE_SAN_MIGUEL_MODEL 0
 
+#define MOX_MOSS_CONDITIONAL_ALLOCATION 1
+
 #if (MVE_SPONZA_MODEL + MVE_SPONZA_INTEL_MODEL + MVE_SAN_MIGUEL_MODEL) != 1
     #error "exactly one of MVE_SPONZA_MODEL , MVE_SPONZA_INTEL_MODEL , MVE_SAN_MIGUEL_MODEL has to be 1"
 #endif
@@ -965,7 +967,15 @@ namespace mox
                     info.path_S = "../Shaders/SWAMP/ProcessOutputLayer";
                     swampOutput = std::make_shared<Passes::SWAMPOutputPass>(info);
                 }
+                #if MOX_MOSS_CONDITIONAL_ALLOCATION
+                {
+                    Passes::MOSSAllocation::CreateInfo info{};
+                    info.context = ctx;
+                    info.path_S = "../Shaders/MOSS/allocation";
 
+                    mossAllocation = std::make_shared<Passes::MOSSAllocation>(info);
+                }
+                #else
                 {
                     ComputeNode::CreateInfo info{};
                     info.context = ctx;
@@ -975,6 +985,8 @@ namespace mox
                     info.path_S = "../Shaders/MOSS/allocation";
                     mossAllocation = std::make_shared<ComputeNode>(info);
                 }
+                #endif
+
 
                 {
                     ComputeNode::CreateInfo info{};
@@ -2196,8 +2208,11 @@ namespace mox
         Passes::pMUDbackstep mudb{};
 
         Passes::pGUIPass guiPass{};
-
+        #if MOX_MOSS_CONDITIONAL_ALLOCATION
+        Passes::pMOSSAllocation mossAllocation{};
+        #else
         pComputeNode mossAllocation{};
+        #endif
         pComputeNode mossRequest{};
         pComputeNode mossReset{};
         pComputeNode mossTranslaterIndirect{};

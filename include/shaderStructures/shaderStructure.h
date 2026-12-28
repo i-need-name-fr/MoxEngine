@@ -2176,48 +2176,47 @@ namespace MOSS
             const bool settedBase = getSettedBase();
             const bool settedAccumulationStatus = getNoAccumulationStatus() == 1.0f;
 
-            // if(!settedBase)
-            // {
-            //     setM(1.0f); // since the radiance is raw , no history is being used
-            //     seed = canSeed;
-            //     baseRadiance =  packRadiance(canRadiance , randomValue);
-            //     setSettedBase(1);
-            //     setNoAccumulationStatus(0);
-            //     return;
-            // }
+            if(!settedBase)
+            {
+                setM(1.0f); // since the radiance is raw , no history is being used
+                seed = canSeed;
+                baseRadiance =  packRadiance(canRadiance , randomValue);
+                setSettedBase(1);
+                setNoAccumulationStatus(0);
+                return;
+            }
 
-            // // if there is no accumulated status , meaning that the history is empty
-            // // we will be using next candidate value
-            // if(!settedAccumulationStatus)
-            // {
-            //     setM(1.0f); // since the radiance is raw , no history is being used
-            //     accumulatedRadiance = packRadiance(canRadiance , randomValue);
-            //     setNoAccumulationStatus(1);
-            //     return;
-            // }
+            // if there is no accumulated status , meaning that the history is empty
+            // we will be using next candidate value
+            if(!settedAccumulationStatus)
+            {
+                setM(1.0f); // since the radiance is raw , no history is being used
+                accumulatedRadiance = packRadiance(canRadiance , randomValue);
+                setNoAccumulationStatus(1);
+                return;
+            }
 
             float3 accumulatedColor = unpackRadiance(accumulatedRadiance);
-            bool rewriteHistory = false;
             [branch] if(usedTemporalSeed)
             {
                 const float oldL = luminance(unpackRadiance(baseRadiance));   // the same ray the last time
                 const float diff = abs(newL - oldL) / max(max(newL , oldL) , 0.05f);
                 const float W = smoothstep(MOX_MOSS_DIFF_LOW , MOX_MOSS_DIFF_HIGH , diff) * 0.8f;   // the part of the history to drop
-                rewriteHistory = (M / 2.0f ) < (W * M); // more then the 1/4 ( quarter ) is required to be rewritten
                 M *= 1.0f - W;
                 accumulatedColor *= ratio;
             }
 
-            if(rewriteHistory)
-            {
-                seed = canSeed;
-                baseRadiance = packRadiance(canRadiance , randomValue);
-            }
 
             M = min(M + 1.0f , temporal);
             const float3 result = lerp(accumulatedColor, canRadiance , 1.0f / M);
             accumulatedRadiance = packRadiance(result , randomValue);
             setM(M);
+
+            if(usedTemporalSeed)
+            {
+                seed = canSeed;
+                baseRadiance = packRadiance(canRadiance , randomValue);
+            }
 
         }
 
@@ -2321,8 +2320,11 @@ namespace MOSS
         uint32_t width;
         uint32_t height;
         uint32_t totalProbeCount;
-        uint32_t requestedCount;
+
+        int32_t requestedCount;
         int32_t freeCount;
+        int32_t tempRequestedCount;
+
         uint32_t frustumCount;
         uint32_t probePerRow;
     };

@@ -1150,8 +1150,8 @@ struct LumDiff__
 
 groupshared LumDiff__ sharedDiff;
 
-#define MOX_MOSS_MIN_RATIO_W 0.001f
-#define MOX_MOSS_MAX_RATIO_W 4.0f
+#define MOX_MOSS_MIN_RATIO_W 0.8f
+#define MOX_MOSS_MAX_RATIO_W 1.25f
 
 static const uint2 atlasSize = uint2(MOSS::generalBuffer[0].width , MOSS::generalBuffer[0].height); // for reading it once
 static const int32_t probeCountPerRow = MOSS::generalBuffer[0].probePerRow;
@@ -1173,7 +1173,9 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
         float3 radiance = 0.0f;
         float oldL = 0.0f;
         bool usedTemporalSeed = false;
-        [branch] if(inRange) 
+        float randomValue = 0.0f;
+        uint32_t startSeed = 0u;
+        [branch] if(inRange)
         {
             a = MOSS::atlasBuffer[atlasPixel.y * atlasSize.x + atlasPixel.x ];
             // here we will be also doing tracing 
@@ -1189,9 +1191,9 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
                 usedTemporalSeed = a.seed != 0u && phase == 0u;
 
-                const float randomValue = rand(seed);
+                randomValue = rand(seed);
                 uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
-                const uint32_t startSeed = traceSeed;   // the trace changes traceSeed
+                startSeed = traceSeed;   // the trace changes traceSeed
 
                 [branch] if(features.MOSSPT)
                 {
@@ -1215,19 +1217,9 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
         {
             [branch] if(a.valid != 0u)
             {
-                const uint32_t phase = (generalBuffer.frameIndex + thread.x + thread.y * MOX_MOSS_BASE_BUILD_SIZE + probeSlot) % 16u;
-                const bool usedTemporalSeed = a.seed != 0u && phase == 0u;
-
-                const float randomValue = rand(seed);
-
-                uint32_t traceSeed = usedTemporalSeed ? a.seed : seed;
-
-                const uint32_t startSeed = traceSeed;   // the trace changes traceSeed
-
                 const float sumOldL = float(sharedDiff.oldL) / 1024.0f;
                 const float sumNewL = float(sharedDiff.newL) / 1024.0f;
-
-                float ratio = sumNewL / max(sumOldL , 1e-3f);
+                float ratio = sumOldL > 0.05f ? sumNewL / sumOldL : 1.0f;
                 ratio = clamp(ratio , MOX_MOSS_MIN_RATIO_W , MOX_MOSS_MAX_RATIO_W);
 
                 a.update(startSeed, ratio , radiance , 64.0f , randomValue , usedTemporalSeed);
@@ -1236,7 +1228,7 @@ MOSS::TexelReservoir readReservoir( inout uint32_t seed , const uint2 thread , u
                 MOSS::atlasBuffer[atlasIndex].baseRadiance = a.baseRadiance;
                 MOSS::atlasBuffer[atlasIndex].accumulatedRadiance = a.accumulatedRadiance;
                 MOSS::atlasBuffer[atlasIndex].seed = a.seed;
-                MOSS::atlasBuffer[atlasIndex].visibleSky = a.visibleSky;
+                InterlockedOr(MOSS::atlasBuffer[atlasIndex].visibleSky , a.visibleSky & (MOX_MOSS_NO_ACCUMULATION_BIT | MOX_MOSS_SETTED_BASE_BIT));
 
                 MOSS::storeHistory(atlasIndex , a.getM());
             }
@@ -1285,7 +1277,6 @@ void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID , uint 
 
         const MOSS::TexelReservoir neighbour = sharedTexels[q.y * MOX_MOSS_BASE_BUILD_SIZE + q.x];
         if(neighbour.valid == 0u) continue;
-        if(neighbour.getM() > 16.0f) continue;
 
         reservoir.update(neighbour , N , sum , weightSum);
     }

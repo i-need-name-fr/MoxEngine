@@ -45,6 +45,7 @@ void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID)
     uint32_t slot;
 
     InterlockedAdd(MOSS::generalBuffer[0].requestedCount , 1, slot);
+    InterlockedAdd(MOSS::generalBuffer[0].tempRequestedCount , 1);
 
     uint32_t capacity , stride;
     MOSS::requestBuffer.GetDimensions(capacity , stride);

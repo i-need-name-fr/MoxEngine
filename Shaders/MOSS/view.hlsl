@@ -64,7 +64,9 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(probeIndex < 0)
     {
-        HDRImage[id.xy] = features.viewMOSS == 3u ? float4(0.0f , 0.0f , 0.0f , 1.0f) : float4(0.15f , 0.0f , 0.0f , 1.0f);
+        // history view : no probe is a grey checkerboard
+        const float checker = ((id.x / 8u + id.y / 8u) & 1u) != 0u ? 0.12f : 0.02f;
+        HDRImage[id.xy] = features.viewMOSS == 3u ? float4(checker , checker , checker , 1.0f) : float4(0.15f , 0.0f , 0.0f , 1.0f);
         return;
     }
 
@@ -91,12 +93,14 @@ void main(uint3 id : SV_DispatchThreadID)
 
     if(features.viewMOSS == 3u)
     {
+        // dark blue : M = 0 , blue : half , white : full history . grey : no geometry
         float3 heat = 0.05f;
         if(hasGeometry)
         {
             MOSS::TexelReservoir texel = MOSS::atlasBuffer[index];
             const float t = saturate(texel.getM() / MOSS_VIEW_MAX_M);
-            heat = float3(saturate(2.0f - 2.0f * t) , saturate(2.0f * t) , 0.0f);
+            heat = t < 0.5f ? lerp(float3(0.0f , 0.0f , 0.08f) , float3(0.0f , 0.2f , 1.0f) , t * 2.0f)
+                            : lerp(float3(0.0f , 0.2f , 1.0f) , float3(1.0f , 1.0f , 1.0f) , t * 2.0f - 1.0f);
         }
         HDRImage[id.xy] = float4(heat , 1.0f);
         return;
