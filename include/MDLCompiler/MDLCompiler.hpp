@@ -148,6 +148,8 @@ namespace MDL
         inline static constexpr std::string_view StageRayTracing = "raytracing";
         inline static constexpr std::string_view StageTransfer = "transfer";
 
+        inline static std::unordered_map<std::string , pMDLImporter> libs{};
+
         inline static VkDescriptorType TranslateToDescriptorType(const std::string_view name) noexcept
         {
             if(name == StorageBuffer) return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -176,6 +178,17 @@ namespace MDL
             if(name == DepthBoth)   return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
             return VK_ACCESS_2_NONE;   // unknown name
+        }
+
+        inline static ErrorDataOutput<pMDLImporter> _implCompileIncluder(const std::string &path) noexcept 
+        {
+            const auto it = libs.find(path);
+            [[likely]] if (it != libs.end()) return it->second;
+            ErrorDataOutput<void> error{};
+            pMDLImporter lib = std::make_shared<MDLImporter>(path , error);
+            MOX_CHECK_RESULT(error)
+            libs.insert({path ,lib });
+            return lib;
         }
 
         inline static const MDLOptions _implTranslateToOption(const std::string option)
@@ -474,15 +487,16 @@ namespace MDL
                     }
 
                     const std::string sPath = source;
-
+                    const std::filesystem::path p = _implProjectRoot(filePath) / sPath;
+                    const std::string fileS = p.string();
                     if(importedPaths.contains(sPath)) continue; // wont be counted as a mistake
 
-                    ErrorDataOutput<void> error{};
-                    const pMDLImporter imp = std::make_shared<MDLImporter>(_implProjectRoot(filePath) / sPath , error);
-                    if(!error.has_value())
+                    const auto libResult = _implCompileIncluder(fileS);
+                    if(!libResult.has_value())
                     {
-                        MOX_RETURN_ERROR(error.error().first , std::format("File | {} | line {} : failed to import {} : {}" , fileName , lineNumber , sPath , error.error().second));
+                        MOX_RETURN_ERROR(libResult.error().first , std::format("File | {} | line {} : failed to import {} : {}" , fileName , lineNumber , sPath , libResult.error().second));
                     }
+                    const auto imp = libResult.value();
 
                     const std::string setName = imp->name();
 
@@ -784,7 +798,6 @@ namespace MDL
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | the set {} is not closed , the file ended without }}" , fileName , currentOpenedSource.value()));
             }
 
-            // the stage is required : the barriers are made for it , there is no default
             if(data.stage == VK_PIPELINE_STAGE_2_NONE)
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | the stage is not defined , add one of [stage:{}] , [stage:{}] , [stage:{}] , [stage:{}] to the file" , fileName , StageCompute , StageGraphics , StageRayTracing , StageTransfer));
@@ -792,7 +805,6 @@ namespace MDL
 
             file.close();
 
-            // the dispatch is optional for the file ( only a ComputeNode needs it , it asks dispatchDeclared )
             data.dispatchDeclared = declaredExtent;
             return data;
         }
