@@ -910,7 +910,8 @@ struct GeneralFeatures{
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
     uint32_t MOSS;
     uint32_t MOSSPT;
-    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history , 4 what is valid
+    uint32_t MOSSRSP;
+    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history , 4 what is valid , 5 MOSS or RSP ( indirectImage )
 #else
 
     uint AO;
@@ -973,7 +974,8 @@ struct GeneralFeatures{
     uint32_t JDU;     // the indirect of the frame is denoised by JDU
     uint32_t MOSS;
     uint32_t MOSSPT;
-    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history , 4 what is valid
+    uint32_t MOSSRSP;
+    uint32_t viewMOSS;   // 0 off , 1 the probes and texels , 2 the radiance of the cache , 3 the length of the history , 4 what is valid , 5 MOSS or RSP ( indirectImage )
 #endif
 };
 

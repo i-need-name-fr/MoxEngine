@@ -220,6 +220,8 @@ namespace mox
             mossUpdateProbes = nullptr;
             mossSetupProbes = nullptr;
             mossView = nullptr;
+            mossWriteRadiance = nullptr;
+            mossSpatial = nullptr;
 
             rtI = nullptr;
             ptI = nullptr;
@@ -885,7 +887,7 @@ namespace mox
                     ComputeNode::CreateInfo viewOfMOSS = view;
                     viewOfMOSS.NodeName = "MOSSView";
                     viewOfMOSS.path_S = "../Shaders/MOSS/view";
-                    viewOfMOSS.condition = [](const GeneralFeatures& f){return f.viewMOSS != 0;};
+                    viewOfMOSS.condition = [](const GeneralFeatures& f){return f.viewMOSS != 0 && f.viewMOSS != 5u;};   // 5 is drawn by the RT indirect pass
                     mossView = std::make_shared<ComputeNode>(viewOfMOSS);
                 }
 
@@ -992,8 +994,9 @@ namespace mox
                     ComputeNode::CreateInfo info{};
                     info.context = ctx;
                     info.NodeName = "MOSSRequest";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
-                    info.dispatchExtent = ComputeNode::threadsFor(context->getResolutionExtent());
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
+                    info.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{(context->getResolutionExtent().width + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR ,
+                        (context->getResolutionExtent().height + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR});   // one thread per tile
                     info.path_S = "../Shaders/MOSS/requestPositions";
                     mossRequest = std::make_shared<ComputeNode>(info);
                 }
@@ -1001,8 +1004,30 @@ namespace mox
                 {
                     ComputeNode::CreateInfo info{};
                     info.context = ctx;
+                    info.NodeName = "MOSSSpatial";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSSRSP;};
+                    info.dispatchExtent = { 1 , 1 , 1};
+                    info.path_S = "../Shaders/MOSS/spatial";
+                    info.indirect = sources.moss->indirectBuffer.get();
+                    mossSpatial = std::make_shared<ComputeNode>(info);
+                }
+
+                {
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
+                    info.NodeName = "MOSSWriteRadiance";
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSSRSP;};
+                    info.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{(context->getResolutionExtent().width + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR ,
+                        (context->getResolutionExtent().height + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR});   // one thread per tile
+                    info.path_S = "../Shaders/MOSS/writeRadiance";
+                    mossWriteRadiance = std::make_shared<ComputeNode>(info);
+                }
+
+                {
+                    ComputeNode::CreateInfo info{};
+                    info.context = ctx;
                     info.NodeName = "MOSSReset";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
                     info.dispatchExtent = { 1 , 1 , 1};
                     info.path_S = "../Shaders/MOSS/resetCounters";
                     mossReset = std::make_shared<ComputeNode>(info);
@@ -1012,7 +1037,7 @@ namespace mox
                     ComputeNode::CreateInfo info{};
                     info.context = ctx;
                     info.NodeName = "MOSSTranslate";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
                     info.dispatchExtent = { 1 , 1 , 1};
                     info.path_S = "../Shaders/MOSS/translateIndirect";
                     mossTranslaterIndirect = std::make_shared<ComputeNode>(info);
@@ -1022,7 +1047,7 @@ namespace mox
                     ComputeNode::CreateInfo info{};
                     info.context = ctx;
                     info.NodeName = "MOSSSetupProbes";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
+                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
                     info.dispatchExtent = { 1 , 1 , 1};
                     info.path_S = "../Shaders/MOSS/setupProbes";
                     info.indirect = sources.moss->indirectBuffer.get();
@@ -1087,7 +1112,7 @@ namespace mox
                 {
                     std::vector<NodePass*> order = {
                         mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get()
-                        , lichenRecycle.get() , rspUpdate.get() , lichenSpawn.get(), mossReset.get() ,mossRequest.get() , mossAllocation.get() , mossSetupProbes.get() , mossTranslaterIndirect.get() , mossUpdateProbes.get() , rspTrace.get() , rtI.get() ,rt.get() , ao.get() , bf.get() ,
+                        , lichenRecycle.get() ,mossReset.get() , rspUpdate.get() , lichenSpawn.get(), rspTrace.get(), mossRequest.get() , mossAllocation.get() , mossSetupProbes.get() , mossTranslaterIndirect.get() , mossUpdateProbes.get()  , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
@@ -1097,7 +1122,7 @@ namespace mox
                         // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
                         SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
-                        volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get(), mossWriteRadiance.get() , mossSpatial.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     orderForSWAMPTraining(order);
@@ -1137,7 +1162,7 @@ namespace mox
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get() , lichenRecycle.get() , rspUpdate.get() , lichenSpawn.get(), mossReset.get() ,mossRequest.get() , mossAllocation.get() , mossSetupProbes.get() , mossTranslaterIndirect.get() , mossUpdateProbes.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get() , lichenRecycle.get() ,mossReset.get() , rspUpdate.get() , lichenSpawn.get(), mossRequest.get() , mossAllocation.get() , mossSetupProbes.get() , mossTranslaterIndirect.get() , mossUpdateProbes.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
                         reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
                         reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
                         nkpdApply.get() ,
@@ -1145,7 +1170,7 @@ namespace mox
                         mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
                         // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
                         SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
-                        volumentric.get() , rsv.get() , pProcess.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get(), mossWriteRadiance.get() , mossSpatial.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
                     };
 
                     orderForSWAMPTraining(order);
@@ -1316,6 +1341,7 @@ namespace mox
             featureSettings.resetLichen = false;
             featureSettings.MOSS = 0;
             featureSettings.MOSSPT = 0;
+            featureSettings.MOSSRSP = 0;
             featureSettings.viewMOSS = 0;
 
             featureSettings.lowCount = 0.65f;
@@ -1847,6 +1873,7 @@ namespace mox
                     info.RSPPT = info.PT ? true : info.RSPPT;
                     info.NRCFull = false;
                     if(info.RSP) info.MOSS = info.MOSSPT = false;
+                    else info.MOSSRSP = false;
                 }
             }
 
@@ -1856,6 +1883,13 @@ namespace mox
                 if(gui::Button(info.RSPPT ? "RSPPT ON" : "RSPPT OFF"))
                 {
                     info.RSPPT = !info.RSPPT;
+                }
+
+                // MOSS as the cache of RSP
+                if(gui::Button(info.MOSSRSP ? "MOSS RSP ON" : "MOSS RSP OFF"))
+                {
+                    info.MOSSRSP = !info.MOSSRSP;
+                    if(info.MOSSRSP) info.useLichen = false;   // one cache at a time
                 }
             }
 
@@ -1867,6 +1901,7 @@ namespace mox
                     info.MOSSPT = info.MOSS && info.PT ? true : false;
                     info.NRCFull = false;
                     if(info.MOSS) info.RSP = false;   // RSP has the priority in the indirect pass
+                    if(info.MOSS) info.MOSSRSP = false;
                 }
             }
 
@@ -1942,10 +1977,10 @@ namespace mox
                 info.resetLichen = 1u;
             }
             gui::Spacing();
-            const char* mossViewNames[] = {"MOSS VIEW OFF" , "MOSS VIEW PROBES" , "MOSS VIEW RADIANCE" , "MOSS VIEW HISTORY" , "MOSS VIEW VALID"};
-            if(gui::Button(mossViewNames[info.viewMOSS % 5u]))
+            const char* mossViewNames[] = {"MOSS VIEW OFF" , "MOSS VIEW PROBES" , "MOSS VIEW RADIANCE" , "MOSS VIEW HISTORY" , "MOSS VIEW VALID" , "MOSS VIEW SOURCE"};
+            if(gui::Button(mossViewNames[info.viewMOSS % 6u]))
             {
-                info.viewMOSS = (info.viewMOSS + 1u) % 5u;
+                info.viewMOSS = (info.viewMOSS + 1u) % 6u;
             }
         }
 
@@ -2218,6 +2253,8 @@ namespace mox
         pComputeNode mossTranslaterIndirect{};
         pComputeNode mossUpdateProbes{};
         pComputeNode mossSetupProbes{};
+        pComputeNode mossSpatial{};
+        pComputeNode mossWriteRadiance{};
         pComputeNode mossView{};
 
         QueueRecordTypeFunction recordFunction{};

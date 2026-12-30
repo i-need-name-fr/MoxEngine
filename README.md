@@ -17,15 +17,15 @@ The details are in the section *MOSS* below , the history of it is in *PATCH 26.
 </p>
 
 # BY THE NUMBERS
-About **65 200 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **65 700 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 114 | ~36 100 |
-| HLSL | 138 | ~26 600 |
-| MDL ( *.mox* + *.smox* ) | 84 | ~2 500 |
+| C++ ( header only engine ) | 114 | ~36 000 |
+| HLSL | 140 | ~27 100 |
+| MDL ( *.mox* + *.smox* ) | 86 | ~2 600 |
 
-62 passes in the render graph , 19 source clusters , 111 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 140 commits
+68 passes in the render graph , 19 source clusters , 113 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 147 commits
 
 # FEATURES
 This engine by that time contains such features as :
@@ -997,3 +997,42 @@ Fixed MOSS producing noise during camera movement. For now, MOSS is the best GI 
 > its quite simple , since the MOSS is world cache , therefore it takes more about thinking how to reset cache instead of accumulations
 
 MOSS is now in BETA state , since it works better than RSP at movement at the same or a little bit less FPS , but provides with cleaner image
+
+## PATCH 30.12 END OF GI 
+
+Probably last touch of GI in this year , since im satisfied with the result
+
+**NEW GI METHOD RSP + MOSS**
+
+It is the last evolution of my all ideas. Lets make a deep dive into scheme
+
+## WHY MOSS IS NO LONGER SOLO GI ? 
+
+In previous stage , MOSS was a alternative algorithm for GI implementation, however it had problems with those places without any story.
+RSP was better in that question. Both of them answer 2 different questions , we can not debate which GI algorithm is better.
+
+MOSS : "what is the indirect radiance in this world space position ?"
+RSP : "what is the indirect radiance that is on the screen?"
+
+Both of them are about *indirect radiance* and i know that. However, both of them have 2 different solutions to their problem
+
+MOSS was the best Cache algorithm i have ever made , it trully erases any artifacts during lack of history based on screen history
+RSP is the fastest at tracing rays , since its Screen probes but with RT elements
+
+## COMBINATION
+
+I asked myself , why do i have to make one more algorithm that has a amazing perfomance , if i can combine it with previous ? 
+Thats how MRSP was born : *MOSS & RSP*
+RSP here is mostly about tracing rays for the screen , and it is what he does the best , the speed and accurancy are great. That is imporant for caching
+, thats why MOSS comes in hand. When the cache is enough we dont have to trace so many rays now , we can ask MOSS. We still have the same system as for Lichen ( LVA )
+for checking if the cache is accurate to the local enviroment ( for dynamic GI )
+
+## RESULTS
+
+Same high FPS as RSP had , but now there is no artifacts during movement or lack of history.
+> As a cache for RSP the passes of MOSS take about **0.5 ms** of the GPU ( RTX 5090 ) , most of it is the *request* ( 0.3 ms )
+
+Thats also why i think that it is the end for RTXGI for now , since i have made what i wanted , 3 personal GI for RT
+**Lichen , RSP , MOSS** : it was fun to develop them
+
+NOW: MOSS is no longer an alternative GI , RSP + MOSS is now a whole *MVE GI system*. And its not in Beta stage now

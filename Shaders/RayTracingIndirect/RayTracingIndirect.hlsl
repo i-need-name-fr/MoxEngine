@@ -646,6 +646,10 @@ namespace Reuse{
     static const float MOTION_TOLERANCE = 8.0f;
 }
 
+#define MOX_MOSSRSP_YOUNG_HISTORY 30u   // MOSS is asked only for a pixel with a shorter history , the cap of ReservoirRSP is 32
+#define MOX_MOSS_VIEW_SOURCE 5u          // features.viewMOSS : red the pixel asked MOSS , blue only RSP
+static bool mossAsked = false;           // MOSS gave something to this pixel
+
 namespace RSP
 {
     float3 sampleRSP(GeneralObjectInfo info, inout uint seed  , out float distance)
@@ -754,7 +758,7 @@ namespace RSP
                 start.M = MOX_RESTIR_SPATIAL_M_CAP;
             }
         }
-        else if(noHistory && found == 0u && features.useLichen)
+        else if(noHistory && found == 0u && (features.useLichen || features.MOSSRSP))
         {
             // one direction per pixel : the Lichen of one place gives about the same answer , the neighbours give other places
             [loop] for(uint32_t i = 0 ; i < MOX_RESTIR_SPATIAL ; i++)
@@ -780,12 +784,23 @@ namespace RSP
                 float pdf;
                 float3 L;
                 sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , main.N , L , pdf);
-                const float3 lichen = Lichen::askLichen(prev.P , prev.N , generalBuffer.playerPosition , L);
-                if(!any(lichen > 0.0f)) continue;
+                float3 rad = 0.0f;
+                if(features.useLichen) rad = Lichen::askLichen(prev.P , prev.N , generalBuffer.playerPosition , L);
+                else
+                {
+                    float distance;
+                    if(validHistoryAt(prev.P , L)) rad = askRSP(L , prev.P , prev.N , distance);
+                    if(!any(rad > 0.0f))
+                    {
+                        rad = MOSS::askMOSS(seed , prev.P , prev.N);
+                        if(any(rad > 0.0f)) mossAsked = true;
+                    }
+                }
+                if(!any(rad > 0.0f)) continue;
 
                 ReservoirRSP cached = (ReservoirRSP)0;
                 cached.storeDir(L);
-                cached.radiance = float4(lichen , 1.0f);
+                cached.radiance = float4(rad , 1.0f);
                 cached.M = MOX_RESTIR_SPATIAL_M_CAP;
                 if(any(!isfinite(cached.radiance.xyz))) continue;
 
@@ -978,6 +993,18 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
                 }
                 if(found > 0u) totalIndirect = sum / float(found) * info.albedo * (1.0f - info.metallic);
             }
+            else [branch] if(features.MOSSRSP && (noHistory || rsp.M < MOX_MOSSRSP_YOUNG_HISTORY) && !isSpecularMode(info.roughness , info.metallic))
+            {
+                const float3 cached = MOSS::askMOSS(seed , info.P , info.N);
+                // 0 : MOSS has nothing here , no blending with black
+                if(any(cached > 0.0f) && all(isfinite(cached)))
+                {
+                    // by the age : no history - only MOSS , the older the pixel the more RSP
+                    const float weight = noHistory ? 1.0f : 1.0f - saturate(float(rsp.M) / float(MOX_MOSSRSP_YOUNG_HISTORY));
+                    totalIndirect = lerp(totalIndirect , cached * info.albedo * (1.0f - info.metallic) , weight);
+                    mossAsked = true;
+                }
+            }
         }   
         else [branch] if(useMOSS)
         {
@@ -994,6 +1021,12 @@ void main(uint3 id : SV_DispatchThreadID , uint index : SV_GroupIndex)
     indirectDistance[id.xy] = min(max(dHit , 2.0f) , 10000.0f);
     RSP::RSPImage[bufferIndex(id.xy , width , height)] = rsp;
     [branch] if(useMOSS) MOSS::screenBuffer[MOSS::screenIndex(id.xy)] = moss;
+
+    [branch] if(features.MOSSRSP && features.viewMOSS == MOX_MOSS_VIEW_SOURCE && surface)
+    {
+        indirectImage[id.xy] = float4(mossAsked ? float3(1.0f , 0.0f , 0.0f) : float3(0.0f , 0.0f , 1.0f) , 1.0f);
+        return;   // the colors of the view are not a sample for the training
+    }
 
     AI::JDU::writePoolSample(directPixel , totalIndirect / albedoSafe , min(max(dHit , 2.0f) , 10000.0f));
 }

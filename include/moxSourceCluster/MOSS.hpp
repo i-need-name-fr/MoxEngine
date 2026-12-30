@@ -217,6 +217,7 @@ namespace Source
                     std::vector<::MOSS::Probe> probes(probeCount , data);
 
                     probeBuffer = std::make_shared<Buffer::DeviceStaticBuffer>(info , Buffer::translateToSpan(probes));
+                    
                 }
 
                 {

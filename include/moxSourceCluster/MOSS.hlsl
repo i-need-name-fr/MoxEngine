@@ -529,6 +529,16 @@ float3 askMOSS(inout uint32_t seed , const float3 P , const float3 N)
 #endif
 }
 
+void writeRadiance(inout uint32_t seed ,const float3 P , const float3 N , const float3 radiance , const uint32_t frameIndex)
+{   
+    bool valid;
+    const int32_t atlasIndex = getAtlasPixel( P , N, valid );
+    [branch] if(atlasIndex == NON_VALID_SLOT || !valid) return; // the probe hasnt been founded , even within the search
+    const uint32_t phase = (frameIndex + uint32_t(atlasIndex)) % 16u;
+    const bool usedTemporalSeed = phase == 0u; // compare with the base
+    const bool storeSeed = phase == 1u;        // remember a new base
+    atlasBuffer[atlasIndex].update(seed , 1.0f , radiance , 128.0f , rand(seed) , usedTemporalSeed , storeSeed);
+}
 
 #endif
 

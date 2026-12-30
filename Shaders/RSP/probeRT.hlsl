@@ -21,6 +21,8 @@
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
 #define MOX_LICHEN_INCLUDED 9
 #include "../../include/moxSourceCluster/Lichen.hlsl"
+#define MOX_MOSS_INCLUDED 10
+#include "../../include/moxSourceCluster/MOSS.hlsl"
 
 
 struct [raypayload] HitRayPayLoad{
@@ -637,6 +639,30 @@ float3 readProbeIndirect(const uint2 probeCoord)
     return indirectFullImage[probeToDirectPixel(probeCoord)].xyz;
 }
 
+// MOSS as the cache of RSP : the younger the reservoir of the RSP probe , the more of MOSS
+float3 askRSPThenMOSS(inout uint seed , const float3 P , const float3 N , const float3 direction)
+{
+    float3 rsp = 0.0f;
+    float t = 0.0f;   // the part of RSP
+    if(isOnScreen(P))
+    {
+        const uint M = RSP::prevHistoryAt(P , direction);
+        if(M > 0u)
+        {
+            float distance;
+            rsp = RSP::askPrevRSP(direction , P , N , distance);
+            t = saturate(float(M) / float(MOX_RSP_MIN_HISTORY_REQUIRED));
+        }
+    }
+    if(t >= 1.0f && any(rsp > 0.0f)) return rsp;
+
+    const float3 moss = MOSS::askMOSS(seed , P , N);
+    // 0 : nothing there , no blending with black
+    if(!any(rsp > 0.0f)) return moss;
+    if(!any(moss > 0.0f)) return rsp;
+    return lerp(moss , rsp , t);
+}
+
 #define MOX_LRSP_INDIRECT_LERP_K 0.5f
 #define MOX_LRSP_CACHE_DIFF 0.7f
 #define MOX_LRSP_MIN_LUMINANCE 0.001f
@@ -881,6 +907,13 @@ float3 computeDiffuseLightAt(HitRayPayLoad info, inout uint seed ,const float3 x
     {
         result += AI::NRC::askNRC(data.P , data.N);
     }
+    else if(features.MOSSRSP)
+    {
+        float cachePdf;
+        float3 cacheL;
+        sampleDiffuseDirection(float2(rand(seed) , rand(seed)) , data.N , cacheL , cachePdf);
+        result += askRSPThenMOSS(seed , data.P , data.N , cacheL);
+    }
     else
     {
         float bouncePdf;
@@ -1077,6 +1110,7 @@ float3 pathTail(const HitRayPayLoad hit , inout uint seed)
     float distance;
     float3 Li = 0.0f;
     if(features.useLichen) Li = Lichen::askLichen(hit.worldPos , hit.normal , generalBuffer.playerPosition , L);
+    if(features.MOSSRSP) Li = askRSPThenMOSS(seed , hit.worldPos , hit.normal , L);
     if(!any(Li > 0.0f)) Li = RSP::askPrevRSP(L , hit.worldPos , hit.normal , distance);
     return Li * evalDiffuse(float3(1.0f , 1.0f , 1.0f) , hit.normal , L , hit.metallic) / max(pdf , 1e-4f);
 }
@@ -1170,7 +1204,7 @@ GIHit GITraceRayPT(const float3 P , const float3 N , const float3 direction , in
                 float3 cached = 0.0f;
 
                 if(features.useLichen) cached = askTrustedLRSP(seed , hit.worldPos , hit.normal , ray.Direction , true); // with difference
-
+                if(features.MOSSRSP) cached = askRSPThenMOSS(seed , hit.worldPos , hit.normal , ray.Direction);
                 if(any(cached > 0.0f)) // 0 : no probe in the cell or the history of the texel is short
                 {
                     indirect = load.accumulatedColor; // we want only clean data , without Lichen , therefore if we asked Lichen , we need to know what was the value before that

@@ -655,6 +655,7 @@ namespace mox
                 std::cout << "slInit failed , sl::Result = " << static_cast<uint32_t>(result) << "\n";
                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , "slInit failed"});
             }
+            
 
             slInitialized = true;
             std::cout << "slInit ok\n";

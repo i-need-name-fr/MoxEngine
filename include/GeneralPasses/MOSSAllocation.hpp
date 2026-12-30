@@ -45,7 +45,7 @@ namespace Passes
         virtual bool requestExecution() const noexcept override
         {
             const auto features = requestFeatures();
-            return features.MOSS;
+            return features.MOSS || features.MOSSRSP;
         }
 
         virtual ErrorDataOutput<void> executePass(VkCommandBuffer& cmd) noexcept override

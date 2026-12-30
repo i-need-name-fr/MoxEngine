@@ -29,6 +29,21 @@ uint2 getProbeIndex(const float3 P)
     return uint2(clamp(probeFloat , 0.0f , probeMax));  
 }
 
+uint2 getProbeIndex(const float3 P, out bool valid)
+{
+    valid = false;
+    const float4 clipPos = mul(generalBuffer.viewProj , float4(P , 1.0f));
+    if(clipPos.w <= 0.0f) return 0;
+    float2 uv = (clipPos.xy / clipPos.w) * 0.5 + 0.5f;
+    uv.y = 1.0f - uv.y;
+    if(any(uv.xy >1.0f ) || any(uv.xy < 0.0f)) return 0;
+    const float2 pixel = uv * float2(generalBuffer.resolutionWidth , generalBuffer.resolutionHeight);   // continuous , the full resolution
+    const float2 probeFloat = floor(pixel / float(MOX_RSP_PROBE_SPACING));
+    const float2 probeMax = float2(RSP::RSPGeneral.probesPerX , RSP::RSPGeneral.probesPerY) - 1.0f;
+    valid = true;
+    return uint2(clamp(probeFloat , 0.0f , probeMax));  
+}
+
 uint2 getProbeIndex(const float3 P , out float2 probeFrac , const bool prev = false)
 {
     const float4 clipPos = mul(prev ? generalBuffer.prevViewProj : generalBuffer.viewProj , float4(P , 1.0f));
@@ -450,6 +465,35 @@ float3 askPrevRSP(const float3 D , const float3 P , const float3 N , out float d
     return (result / weightSum) * confidence;
 }
 
+#define MOX_RSP_MIN_HISTORY_REQUIRED 30
+
+bool validHistoryAt(const float3 P , const float3 direction)
+{   
+    bool valid;
+    uint2 probePixel = getProbeIndex(P , valid) * uint(MOX_RSP_PROBE_BUILD_SIZE);
+    if(!valid) return false;
+    const float2 uvTexel = octahedralEncode(direction);
+    const int2 texelPixel = int2(uvTexel * float(MOX_RSP_PROBE_BUILD_SIZE) - 0.5f);    
+    const int2 atlasPixel = probePixel + texelPixel;
+    const uint2 size = uint2(RSP::RSPGeneral.atlasWidth , RSP::RSPGeneral.atlasHeight);
+    if(any(atlasPixel >= size)) return false;
+    const int atlasID = size.x * atlasPixel.y + atlasPixel.x;
+    const Reservoir r = reservoirBuffer[atlasID];
+    return MOX_RSP_MIN_HISTORY_REQUIRED <= r.M;
+}
+
+// M of the reservoir of the previous frame in this direction , 0 : no probe . in probeRT the current reservoirs are being written right now
+uint32_t prevHistoryAt(const float3 P , const float3 direction)
+{
+    bool valid;
+    const uint2 probePixel = getPrevProbeIndex(P , valid) * uint(MOX_RSP_PROBE_BUILD_SIZE);
+    if(!valid) return 0u;
+    const int2 texelPixel = int2(octahedralEncode(direction) * float(MOX_RSP_PROBE_BUILD_SIZE) - 0.5f);
+    const int2 atlasPixel = int2(probePixel) + texelPixel;
+    const uint2 size = uint2(RSP::RSPGeneral.atlasWidth , RSP::RSPGeneral.atlasHeight);
+    if(any(atlasPixel >= int2(size))) return 0u;
+    return prevReservoirBuffer[size.x * atlasPixel.y + atlasPixel.x].M;
+}
 
 #endif
 

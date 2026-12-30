@@ -66,7 +66,6 @@ float screenRadius(const float viewDist)
 #endif
 }
 
-// a point of the Poisson disk around center , rotated . false : outside of the image
 bool pickNeighbour(inout uint32_t seed , const uint2 center , const float radius , out int2 pixel)
 {
     const uint id = uint(rand(seed) * 100.0f);

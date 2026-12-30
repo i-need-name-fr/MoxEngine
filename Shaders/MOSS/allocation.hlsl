@@ -204,7 +204,7 @@ bool needsToBeOccluded(const float4 sphere){
 
 // ALL THE PROBES THAT ARE HERE ARE NOT IN HASH GRID 
 
-#define MOX_MOSS_MAX_AGE 500u
+#define MOX_MOSS_MAX_AGE 200u
 #define MOX_MOSS_NEAR_DISTANCE 6.0f   // probes this close to the player are always updated , behind the camera too
 
 [shader("compute")]

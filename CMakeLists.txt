@@ -40,4 +40,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     SPIRV-Tools
 )
 
+target_include_directories(project PRIVATE "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/include")
+target_link_libraries(project PRIVATE "C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v13.5/lib/x64/cuda.lib")
+
 find_program(DXC dxc REQUIRED)

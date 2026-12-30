@@ -4,3 +4,8 @@ CompileFlags:
     - -IC:/Users/mosha/sdk/streamline-release-2.14.16/extracted/include
     - -IC:/Users/mosha/MoxEngine
     - -IC:/Users/mosha/MoxEngine/include
+---
+If:
+  PathMatch: .*\.cu
+CompileFlags:
+  Add: [-xcuda, -nocudainc, -nocudalib, --offload-arch=sm_80, -idirafterC:/msys64/ucrt64/lib/clang/21/include]

@@ -8,19 +8,17 @@
 #include "../../include/moxSourceCluster/IndirectPixels.hlsl"
 
 [shader("compute")]
-[numthreads( 8, 8 , 1)] // dispatch is made within direct size
-void main(uint3 id : SV_DispatchThreadID , uint3 DTid : SV_GroupThreadID)
+[numthreads( 8, 8 , 1)] // dispatch is made within the tiles of the direct size
+void main(uint3 id : SV_DispatchThreadID)
 {
-    // we are going to be using only 1 in 4x4 pixel per probe , or 8x8
-    if(any(id.xy >= directSize())) return;
-
-    const uint2 divisor = uint2(MOX_MOSS_PROBE_DIVISOR , MOX_MOSS_PROBE_DIVISOR);
-    if(any(DTid.xy % divisor != 0u)) return;
+    // one thread per tile of MOX_MOSS_PROBE_DIVISOR pixels
+    const uint2 tile = id.xy * MOX_MOSS_PROBE_DIVISOR;
+    if(any(tile >= directSize())) return;
 
     uint32_t seed = initSeed(id.xy , generalBuffer.frameIndex);
     const int2 offset = int2(int32_t(rand(seed) * float(MOX_MOSS_PROBE_DIVISOR)) ,int32_t(rand(seed) * float(MOX_MOSS_PROBE_DIVISOR)));
 
-    const int2 pixel = offset + id.xy;
+    const int2 pixel = offset + int2(tile);
     if(any(uint2(pixel) >= directSize())) return;       // the jitter can step over the edge
     if(pixelCheck[pixel] != COLOR_PIXEL) return;        // the sky asks for nothing
 
