@@ -20,7 +20,6 @@ namespace Passes
         };
 
         SetTypicalOperators(BF)
-
         explicit BF(const CreateInfo& info) : NodePass(info.context , "BF")
         {
             const std::filesystem::path fileMOX = info.path_S + ".mox";

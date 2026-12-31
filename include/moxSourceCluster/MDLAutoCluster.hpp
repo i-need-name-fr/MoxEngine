@@ -46,6 +46,19 @@ namespace MDL
             return true; // always true meaning that it MIGHT have parameters
         }
 
+        MOX_NO_DISCARD virtual ErrorDataOutput<void*> getRawParameter(const std::string& name) const noexcept override 
+        {
+            const auto result = getParameter(name);
+            MOX_CHECK_RESULT(result)
+
+            // the VALUE of the parameter , it lives in the importer of this cluster ( a push constant reads 4 bytes from here )
+            MVEParameter& data = const_cast<MVEParameter&>(result.value().get());
+            if(data.type == MVEParameterType::Int) return static_cast<void*>(&data.iValue);
+            if(data.type == MVEParameterType::Float) return static_cast<void*>(&data.fValue);
+
+            MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("MDLAutoCluster {} : the parameter {} has to be a number , file -> {}" , this->name , name , path.string()));
+        }
+
         virtual ~MDLAutoCluster()
         {
             imp = nullptr;
@@ -60,7 +73,7 @@ namespace MDL
             return _implCreateDescriptorBuffer_Layouts();
         }
 
-        ErrorDataOutput<MVEParameter> getParameter(const std::string &__name) const noexcept
+        ErrorDataOutput<std::reference_wrapper<const MVEParameter>> getParameter(const std::string &__name) const noexcept
         {
             return imp->getParameter(__name);
         }

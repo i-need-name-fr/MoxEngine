@@ -109,8 +109,21 @@ namespace MDL
             if(!result.has_value())
             {
                 engineLogger(result);
-                THROW_MESSAGE;
+                compileError = result.error();
+                nodes.clear();   // a half read file must not be used
+                familyName.clear();
             }
+        }
+
+        // empty : the file was compiled . there is no throw , the caller has to check it
+        const std::optional<ErrorDataType>& GetError() const noexcept
+        {
+            return compileError;
+        }
+
+        const std::string& GetName() const noexcept
+        {
+            return familyName;    
         }
 
         std::vector<MDLNode> nodes{};
@@ -119,6 +132,8 @@ namespace MDL
 
     private:
 
+        std::string familyName{};
+        std::optional<ErrorDataType> compileError{};
         
         inline static const std::string AttributeUniqueNode = "__unique__";
         inline static const std::string AttributeComputeNode = "__compute__";
@@ -131,6 +146,18 @@ namespace MDL
         
         inline static const std::string NodeStructurePushConstantData = "PushConstantData";
         inline static const std::string NodeStructurePushConstant = "PushConstant";
+
+        [[gnu::cold]] inline static ErrorDataOutput<std::string> _implProcessFamily(const std::string& line) noexcept
+        {
+            char name[256];
+            int consumed = 0;
+            if(std::sscanf(line.c_str() , "Family %255s%n" , name , &consumed) != 1 || line[consumed] != '\0')
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("wrong Family line , expected : Family Name , line -> {}" , line));
+            }
+
+            return std::string(name);
+        }
 
         inline static ErrorDataOutput<MDLNodeParameter> _implAnalyzeParameter(const std::string line) noexcept
         {
@@ -307,7 +334,7 @@ namespace MDL
                 info.type = MDLNodePathType::Full;
                 info.moxPath = moxPath;
                 info.shaderFullPath = path;
-                info.fileName = (std::filesystem::path(path).stem()).string();
+                info.fileName = MDLDefaultShaderName; // one shader , the same as in the short format
             }
             else [[unlikely]]
             {
@@ -491,6 +518,27 @@ namespace MDL
 
                 if(line.starts_with("//")) continue;
 
+                if(line.starts_with("Family"))
+                {
+                    if(currentNode != MDLNoCurrentNode)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : Family has to be outside of the nodes , node -> {}" , fileName , lineNumber , nodes[currentNode].name));
+                    }
+
+                    if(!familyName.empty())
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | line {} : the family is already declared -> {}" , fileName , lineNumber , familyName));
+                    }
+
+                    const auto result = _implProcessFamily(line);
+                    if(!result.has_value())
+                    {
+                        MOX_RETURN_ERROR(result.error().first , std::format("File | {} | line {} : {}" , fileName , lineNumber , result.error().second));
+                    }
+                    familyName = result.value();
+                    continue;
+                }
+
                 if(line.starts_with("Node"))
                 {
 
@@ -579,6 +627,11 @@ namespace MDL
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | the node {} is not finished , the file ended without {}" , fileName , nodes[currentNode].name , openedBrackets ? "}" : "{ ... }"));
             }
 
+            if(familyName.empty())
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | has no Family , expected : Family Name" , fileName));
+            }
+
             if(nodes.empty())
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("File | {} | has no nodes" , fileName));
@@ -589,5 +642,7 @@ namespace MDL
         }
 
     };
+
+    MOX_DECLARE_PTR_STRUCTURE(MDLNodeCompiler)
 }
 }

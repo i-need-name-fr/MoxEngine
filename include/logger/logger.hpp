@@ -20,6 +20,8 @@
 
 #define LOG_FILE_OUTPUT "../log.txt"
 
+#define __global__ inline static
+
 namespace mox{
 
     enum class ErrorSignature{
@@ -180,5 +182,5 @@ namespace mox{
 }
 
 #define MOX_CHECK_RESULT(result) if(!result.has_value()) return std::unexpected(result.error());
-
+#define MVE_LOG(message) engineLogger(message);
 #endif

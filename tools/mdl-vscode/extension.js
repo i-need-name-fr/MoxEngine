@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { validate, validateSmox, DEFAULT_SETS } = require('./validate');
+const { validateFmox } = require('./fvalidate');
 
 // Name of a SourceCluster : inline static const std::string Name = "SceneBuffers";
 const NAME_RE = /static\s+(?:inline\s+)?(?:const|constexpr)\s+std::(?:string|string_view)\s+Name\s*=\s*"([A-Za-z_]\w*)"/g;
@@ -67,6 +68,7 @@ function toRange(doc, d) {
 }
 
 const isSmox = (doc) => doc.fileName.toLowerCase().endsWith('.smox');
+const isOurs = (doc) => doc.languageId === 'mdl' || doc.languageId === 'fmox';
 
 // the folder of the project : the closest one above the file with CMakeLists.txt , otherwise the open folder
 function projectRoot(doc) {
@@ -103,9 +105,9 @@ function readImport(doc, file) {
 }
 
 function validateDocument(doc) {
-    if (doc.languageId !== 'mdl') return;
-    const found = isSmox(doc)
-        ? validateSmox(doc.getText()).diags
+    if (!isOurs(doc)) return;
+    const found = doc.languageId === 'fmox' ? validateFmox(doc.getText())
+        : isSmox(doc) ? validateSmox(doc.getText()).diags
         : validate(doc.getText(), knownSets(), { readImport: (file) => readImport(doc, file) });
     const diags = found.map((d) => {
         const diag = new vscode.Diagnostic(toRange(doc, d), d.message,
@@ -117,7 +119,7 @@ function validateDocument(doc) {
 }
 
 function scheduleValidate(doc) {
-    if (doc.languageId !== 'mdl') return;
+    if (!isOurs(doc)) return;
     const key = doc.uri.toString();
     clearTimeout(timers.get(key));
     timers.set(key, setTimeout(() => { timers.delete(key); validateDocument(doc); }, 250));

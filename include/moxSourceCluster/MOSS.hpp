@@ -128,7 +128,7 @@ namespace Source
 
                     MOX_CHECK_RESULT(answer)
 
-                    const auto& param = answer.value();
+                    const MDL::MVEParameter& param = answer.value();
                     if(param.type != MDL::MVEParameterType::Int) 
                     {
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , "failed to create MOSS Source Cluster , since the value of Probe count isnt float , please consider to check the value");
@@ -320,6 +320,11 @@ namespace Source
             
             {
                 const auto result = _implAddSource(indirectBuffer.get() , "indirectBuffer");
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
+                const auto result = _implAddIndirectBuffer("indirectBuffer" , indirectBuffer.get());
                 MOX_CHECK_RESULT(result)
             }
 

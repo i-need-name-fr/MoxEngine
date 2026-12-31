@@ -204,6 +204,11 @@ namespace Source
             }
 
             {
+                const auto result = _implAddIndirectBuffer("indirectBuffer" , indirectBuffer.get());
+                MOX_CHECK_RESULT(result)
+            }
+
+            {
                 const auto result = this->CreateDescriptorBuffer_Layouts();
                 MOX_CHECK_RESULT(result)
 

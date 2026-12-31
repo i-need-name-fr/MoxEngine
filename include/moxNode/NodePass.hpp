@@ -126,6 +126,11 @@ namespace mox
         bool completedInit = false;
         // init 
 
+        VkPipelineStageFlags2 GetPipelineStage() const noexcept
+        {
+            return moxFILE->stage;
+        }
+
         MOX_NO_DISCARD ErrorDataOutput<void> initFile(const std::filesystem::path& path) noexcept
         {
             // reading the file

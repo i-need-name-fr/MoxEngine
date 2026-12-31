@@ -7,8 +7,9 @@ import os
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FILES = ["package.json", "extension.js", "validate.js", "language-configuration.json",
-         os.path.join("syntaxes", "mdl.tmLanguage.json"), "README.md"]
+FILES = ["package.json", "extension.js", "validate.js", "fvalidate.js", "language-configuration.json",
+         os.path.join("syntaxes", "mdl.tmLanguage.json"),
+         os.path.join("syntaxes", "fmox.tmLanguage.json"), "README.md"]
 
 pkg = json.load(open(os.path.join(HERE, "package.json"), encoding="utf-8"))
 name, version, publisher = pkg["name"], pkg["version"], pkg["publisher"]

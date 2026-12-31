@@ -61,12 +61,25 @@ namespace mox
             return false;
         }
 
-        // ask for indirect buffer
-        // add indirect buffer
+        MOX_NO_DISCARD ErrorDataOutput<Buffer::BufferBase2*> getIndirectBuffer(const std::string& name) const noexcept
+        {
+            const auto it = indirectBuffers.find(name);
+            if(it == indirectBuffers.end())
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , std::format("failed to find indirect buffer named -> {}, in the Source cluster -> {}", name, this->name));
+            }
+
+            return it->second;
+        }
 
         MOX_NO_DISCARD virtual DescriptorBuffer2* requestBuffer() const noexcept
         {
             return _implRequestDSBuffer();
+        }
+
+        MOX_NO_DISCARD virtual ErrorDataOutput<void*> getRawParameter(const std::string& name) const noexcept 
+        {
+            MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , "Source cluster cannot provide the parameter");
         }
 
         MOX_NO_DISCARD virtual DescriptorLayout* requestLayout() const noexcept
@@ -166,6 +179,7 @@ namespace mox
             dlayouts = {};
             sources = {};
             context = nullptr;
+            indirectBuffers = {};
             functions.clear();
         }
 
@@ -229,6 +243,7 @@ namespace mox
         std::vector<pDescriptorLayout> dlayouts{};
         std::unordered_map<std::string , moxSource> sources{};
         std::unordered_map<std::string , moxSourceFunction> functions{};
+        std::unordered_map<std::string , Buffer::BufferBase2*> indirectBuffers{};
         std::string name{};
 
         // since the SourceCluster might have multiple ping pongs , we assume that there are only 2 , since i usually make only 2 , thats why its called Pingpong
@@ -369,6 +384,39 @@ namespace mox
             }
 
             return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to create the undefined barrier , the source has no barrier ( a sampler or a TLAS ) , name -> {}", name)});
+        }
+
+        MOX_NO_DISCARD ErrorDataOutput<void> _implAddIndirectBuffer(const std::string& name , Buffer::BufferBase2* buffer) noexcept
+        {
+
+            [[unlikely]] if(name.empty())
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , std::format("failed to add indirect buffer to Source cluster named -> {} , since the name of buffer is undefined" , this->name));
+            }
+
+            if(!buffer)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , std::format("failed to add indirect buffer to Source cluster named -> {} , since the buffer is nullptr" , this->name));
+            }
+
+            {
+                const auto it = indirectBuffers.find(name);
+                if(it != indirectBuffers.end())
+                {
+                    if(it->second != buffer)
+                    {
+                        MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED , std::format("failed to add indirect buffer to Source cluster named -> {} , since the buffer named -> {} , is already in the list , and not the same as the provided one", this->name , name));
+                    }   
+                    else
+                    {
+                        return {};
+                    }
+                }
+            }
+
+            indirectBuffers.insert({name , buffer});
+
+            return {};
         }
 
     };

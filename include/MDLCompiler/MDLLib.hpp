@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include "../Vulkan/vulkanContext/moxContext2.hpp"
 #include <filesystem>
 #include <unordered_map>
@@ -97,14 +98,15 @@ namespace MDL
             return &it->second;
         }
 
-        ErrorDataOutput<MVEParameter> getParameter(const std::string& name) const noexcept
+        // a reference to the parameter of the importer , valid while the importer is alive
+        ErrorDataOutput<std::reference_wrapper<const MVEParameter>> getParameter(const std::string& name) const noexcept
         {
             const auto it = parameters.find(name);
             if(it == parameters.end()) 
             {
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to find a suitable parameter named {} , please check exact type of parameter required" , name));
             }
-            return it->second;
+            return std::cref(it->second);
         }
 
         ErrorDataOutput<std::vector<MVEDescriptorInfo>> getSortedBindings() const noexcept

@@ -24,6 +24,22 @@ Checked while typing :
 - `import` : the file exists , it has no errors , the name of the set and the index are free
 - the variables of an imported set : the name , the type and the ping pong are the same as in the `.smox`
 
+## .fmox ( NodeFamily )
+
+```
+Family NRC
+
+Node __compute__ apply
+{
+    Path = <"NRC/apply">
+    PushConstantData = NRC.rate
+    IndirectData = MOSS.indirectBuffer
+    [Parameter( scale , 0.5f )]
+}
+```
+
+The rules are the same as in `include/MDLCompiler/MDLNodeLib.hpp` : `Family` is required and only one , the node types , the brackets , the lines of a node . Test : `node ftest.js` .
+
 ## What is checked
 
 - `#include Set<<index>>` : the set exists ( SourceCluster ) , the index is unique , GENERAL is the index 0 , no double include
@@ -40,7 +56,7 @@ The settings : `mdl.extraSets` , `mdl.sourceGlobs` . The command : `MDL : Rescan
 ## Install ( any machine )
 
 ```
-code --install-extension mdl-validator-0.3.0.vsix
+code --install-extension mdl-validator-0.4.0.vsix
 ```
 
 Rebuild after a change : `python build_vsix.py` . Test of the rules : `node test.js` .

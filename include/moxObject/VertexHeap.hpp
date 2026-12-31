@@ -687,6 +687,12 @@ namespace Source
                 }
 
                 {
+                    // VkDrawMeshTasksIndirectCommandEXT : the groups of the task shader
+                    const auto result = _implAddIndirectBuffer("indirectBuffer" , indirectBuffer.get());
+                    MOX_CHECK_RESULT(result)
+                }
+
+                {
                     const auto result = _implAddSource(tlas.get() , "TLAS");
                     MOX_CHECK_RESULT(result)
                 }

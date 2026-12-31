@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "FMOX",
+  "scopeName": "source.fmox",
+  "patterns": [
+    { "name": "comment.line.double-slash.fmox", "match": "^\\s*//.*$" },
+    { "match": "^\\s*(Family)\\s+(\\S+)", "captures": { "1": { "name": "keyword.control.family.fmox" }, "2": { "name": "entity.name.type.family.fmox" } } },
+    { "match": "^\\s*(Node)\\s+(?:(__compute__|__typical__|__unique__|__multipass__)|(\\S+))\\s+(\\S+)", "captures": { "1": { "name": "keyword.control.node.fmox" }, "2": { "name": "storage.modifier.attribute.fmox" }, "3": { "name": "invalid.illegal.attribute.fmox" }, "4": { "name": "entity.name.function.node.fmox" } } },
+    { "match": "^\\s*(PushConstantData|IndirectData)\\s*(=)\\s*([^.\\s]+)(\\.)([^.\\s]+)", "captures": { "1": { "name": "keyword.other.binding.fmox" }, "2": { "name": "keyword.operator.fmox" }, "3": { "name": "entity.name.type.set.fmox" }, "4": { "name": "punctuation.separator.fmox" }, "5": { "name": "variable.other.member.fmox" } } },
+    { "match": "^\\s*(PushConstant|Path|MoxPath)\\b", "captures": { "1": { "name": "keyword.other.binding.fmox" } } },
+    { "match": "(\\[)(Parameter)\\s*(\\()\\s*([^\"\\s,()]+)?", "captures": { "1": { "name": "punctuation.definition.set.fmox" }, "2": { "name": "keyword.control.parameter.fmox" }, "3": { "name": "punctuation.separator.fmox" }, "4": { "name": "variable.parameter.fmox" } } },
+    { "name": "string.quoted.double.fmox", "match": "\"[^\"]*\"" },
+    { "name": "constant.numeric.fmox", "match": "(?<![\\w.])[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?f?" },
+    { "name": "punctuation.section.block.fmox", "match": "[{}<>\\[\\]()]" }
+  ]
+}

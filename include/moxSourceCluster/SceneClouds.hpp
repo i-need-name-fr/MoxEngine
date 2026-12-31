@@ -119,7 +119,7 @@ namespace Source
                     const auto result = getParameter("baseNoiseTexture");
                     MOX_CHECK_RESULT(result)
 
-                    const auto& data = result.value();
+                    const MDL::MVEParameter& data = result.value();
                     [[unlikely]] if(data.type != MDL::MVEParameterType::String)
                     {
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED_CREATION , std::format("failed to create SceneClouds , since the parameter isnt string "));
@@ -136,7 +136,7 @@ namespace Source
                     const auto result = getParameter("detailedNoiseTexture");
                     MOX_CHECK_RESULT(result)
 
-                    const auto& data = result.value();
+                    const MDL::MVEParameter& data = result.value();
                     [[unlikely]] if(data.type != MDL::MVEParameterType::String)
                     {
                         MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED_CREATION , std::format("failed to create SceneClouds , since the parameter isnt string "));
