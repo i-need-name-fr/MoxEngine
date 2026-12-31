@@ -17,15 +17,15 @@ The details are in the section *MOSS* below , the history of it is in *PATCH 26.
 </p>
 
 # BY THE NUMBERS
-About **65 700 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
+About **67 500 lines** of own code written by one person ( the third party libraries , the models and the textures are not counted ) :
 
 | | files | lines |
 |---|---|---|
-| C++ ( header only engine ) | 114 | ~36 000 |
+| C++ ( header only engine ) | 119 | ~37 500 |
 | HLSL | 140 | ~27 100 |
-| MDL ( *.mox* + *.smox* ) | 86 | ~2 600 |
+| MDL ( *.mox* + *.smox* + *.fmox* ) | 98 | ~2 900 |
 
-68 passes in the render graph , 19 source clusters , 113 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 147 commits
+70 passes in the render graph , 19 source clusters , 113 shader files , 5 neural networks ( *NRC* , *NKPD* , *JDU* , *MUD* , *SWAMP* ) , 154 commits
 
 # FEATURES
 This engine by that time contains such features as :
