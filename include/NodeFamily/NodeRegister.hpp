@@ -14,7 +14,7 @@ namespace utils
     {
     public:
 
-        MOX_NO_DISCARD inline static ErrorDataOutput<std::shared_ptr<NodePass>> CreateNode(moxContext2* context , const MDL::MDLNode& node , const std::string& name , ConditionFunction condition = {}) noexcept
+        MOX_NO_DISCARD inline static ErrorDataOutput<std::shared_ptr<NodePass>> CreateNode(moxContext2* context , const MDL::MDLNode& node , const std::string& name , ConditionFunction condition = {})
         {
             const auto it = functions.find(name);
             if(it == functions.end())
@@ -22,7 +22,15 @@ namespace utils
                 MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to create Node , with name {} , since it wasnt registered" , name));
             }
 
-            return it->second(context , node , std::move(condition));
+            // the constructor of the child throws : the caller gets an error , not an exception
+            try
+            {
+                return it->second(context , node , std::move(condition));
+            }
+            catch(const std::exception& e)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_FAILED_CREATION , std::format("failed to create Node , with name {} : {}" , name , e.what()));
+            }
         }
 
 
