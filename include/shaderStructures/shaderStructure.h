@@ -2736,11 +2736,6 @@ float3 octahedralDecode(float2 uv){
     return normalize(n);
 }
 
-// the alpha of the images of Radiance Cascade ( RCImages , rgba16f ) holds TWO things in the 16 bits of the half float :
-//   the SIGN BIT  : the ray ended in a hit ( 1 ) or not ( 0 ) , the sky and the ray that left its interval are not a hit
-//   the other 15 bits : the distance to the hit , meters ( the half float of the absolute value , it is exact enough up to MAX_HIT_DISTANCE )
-// the cleared image ( 0 ) is " no hit , distance 0 " . the packed value is NOT a number to average : unpack the samples first , then mix the colours , the hit flags
-// ( the coverage ) and the distances separately
 namespace RC{
 
     // the half float ends at 65504

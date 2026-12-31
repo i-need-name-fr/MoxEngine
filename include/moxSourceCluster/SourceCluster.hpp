@@ -56,6 +56,14 @@ namespace mox
             this->name = name;
         }
 
+        MOX_NO_DISCARD virtual const bool containsParameters() const noexcept
+        {
+            return false;
+        }
+
+        // ask for indirect buffer
+        // add indirect buffer
+
         MOX_NO_DISCARD virtual DescriptorBuffer2* requestBuffer() const noexcept
         {
             return _implRequestDSBuffer();
@@ -343,7 +351,6 @@ namespace mox
             return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to clean the source , it is not an image or a buffer ( a sampler or a TLAS ) , name -> {}", name)});
         }
 
-        // the old contents of an image are dropped ( UNDEFINED ) , a buffer has no layout : the same barrier as translateBuffer
         MOX_NO_DISCARD ErrorDataOutput<std::variant<VkImageMemoryBarrier2 , VkBufferMemoryBarrier2>> _implTranslateUndefined(const std::string& name , VkAccessFlags2 access , VkPipelineStageFlags2 const stage ) noexcept
         {
             const auto it = sources.find(name);

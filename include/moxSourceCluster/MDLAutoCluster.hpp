@@ -41,6 +41,11 @@ namespace MDL
             }
         }
 
+        MOX_NO_DISCARD virtual const bool containsParameters() const noexcept override final
+        {
+            return true; // always true meaning that it MIGHT have parameters
+        }
+
         virtual ~MDLAutoCluster()
         {
             imp = nullptr;

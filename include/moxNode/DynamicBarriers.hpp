@@ -150,7 +150,7 @@ namespace utils
 
             dbarriers[id].dep.pBufferMemoryBarriers = dbarriers[id].bufferSources.size() > 0 ? dbarriers[id].bufferBarriers.data() : nullptr;
             dbarriers[id].dep.pImageMemoryBarriers = dbarriers[id].imageSources.size() > 0 ? dbarriers[id].imageBarriers.data() : nullptr;
-
+            
             vkCmdPipelineBarrier2(cmd , &dbarriers[id].dep);
         }
 
