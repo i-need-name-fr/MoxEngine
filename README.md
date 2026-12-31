@@ -1036,3 +1036,63 @@ Thats also why i think that it is the end for RTXGI for now , since i have made 
 **Lichen , RSP , MOSS** : it was fun to develop them
 
 NOW: MOSS is no longer an alternative GI , RSP + MOSS is now a whole *MVE GI system*. And its not in Beta stage now
+
+
+## PATCH 31.12
+
+The last Patch in this year.
+Brand new Fmox files , that declare **NodeFamily**
+
+## NODE FAMILY
+
+NodeFamily is a group of nodes based on the same idea , for example NRC or SWAMP
+
+A family is declared in a `.fmox` file ( see `include/GeneralPasses` ) :
+
+```
+// the name of the family , required and only one
+Family Example
+
+// a simple node : it does everything by itself
+Node __compute__ Name
+{
+    // Shaders/folder/shader.hlsl and Shaders/folder/shader.mox
+    Path = <"folder/shader">
+    // or PushConstantData = Source.name
+    PushConstant = 1
+    // the dispatch is taken from the buffer
+    IndirectData = Source.indirectBuffer
+    // int , float or "string"
+    [Parameter( name , 1 )]
+}
+
+// a node with its own class , which inherits NodeChild
+Node __unique__ ClassName
+{
+    Path = <"folder/shader">
+}
+```
+
+Only `Path` is required , the other lines are optional . A comment has to be on its own line .
+
+### Node types
+
+- `__compute__` and `__typical__` : one compute shader and one dispatch , no class is needed
+- `__unique__` : the class has its own `initPass` and `executePass` , it is registered by `MOX_REGISTRATE_NODE_CHILD` , and the name of the node is the name of the class registration
+- `__multipass__` : several shaders with one `.mox` , also needs its own class
+
+### Lines of a node
+
+- `Path` : the shader and the `.mox` of the node , under `Shaders`
+- `MoxPath` : only for multipass , one `.mox` for all the shaders
+- `PushConstant` : a constant value of 4 bytes
+- `PushConstantData` : the value is taken from the parameter of a SourceCluster
+- `IndirectData` : the indirect buffer of a SourceCluster , the node needs no dispatch size
+- `Parameter` : additional data which the class of the node can read
+
+### What stays in C++
+
+The conditions and the dispatch sizes are not in the file . A family gets one condition for all of its nodes , or a map : name of the node -> condition . The sizes are given by `setupDispatch` , and the order of the passes is still set by the RenderGraph lists , the nodes are taken by `getNode( name )` .
+
+The same shader can be used by two nodes with different names and conditions , like `RSPTracePass` in LRSP and `RSPTraceMOSS` in MRSP .
+
