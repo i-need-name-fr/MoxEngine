@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 // the test : the cascades are saved as pictures when the program closes ( see saveCascades ) . 0 : off
 #ifndef MOX_CSM_DUMP_ON_EXIT
@@ -24,7 +25,7 @@ namespace Passes
 {
     /*
     */
-    class mCSMPass : public NodePass
+    class mCSMPass : public utils::NodeChild
     {
     public:
 
@@ -36,16 +37,22 @@ namespace Passes
             std::string path_S;   // the directory with csm.mox , cullPass.hlsl , taskShader.hlsl , meshShader.hlsl , fragmentShader.hlsl
         };
 
-        explicit mCSMPass(const CreateInfo& info) : NodePass(info.context , "mCSMPass")
-        {
-            const auto result = this->initFile(std::filesystem::path(info.path_S) / "csm.mox");
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                THROW_MESSAGE;
-            }
+        inline static const std::string Name = "mCSMPass";
 
-            inputData = info;
+        explicit mCSMPass(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
+        {
+            _implSetupInput(context , node);
+        }
+
+        explicit mCSMPass(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = std::filesystem::path(NodeShaderStem()).parent_path().generic_string() + "/";
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -399,5 +406,6 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(mCSMPass)
+    MOX_REGISTRATE_NODE_CHILD(mCSMPass)
 }
 }

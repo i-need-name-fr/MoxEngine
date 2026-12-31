@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
@@ -9,7 +10,7 @@ namespace mox
 {
 namespace Passes
 {
-    class SWAMPPass : public NodePass
+    class SWAMPPass : public utils::NodeChild
     {   
     public:
 
@@ -21,17 +22,22 @@ namespace Passes
             moxContext2* _Nonnull context;
         };
 
-        explicit SWAMPPass(const CreateInfo& info) : NodePass(info.context , "SWAMPPass")
+        inline static const std::string Name = "SWAMPPass";
+
+        explicit SWAMPPass(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
         {
-            const std::filesystem::path file = info.path_S + ".mox";
-            const auto result = initFile(file);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
-            inputData = info;
+            _implSetupInput(context , node);
+        }
+
+        explicit SWAMPPass(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = NodeShaderStem();
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -160,5 +166,6 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(SWAMPPass)
+    MOX_REGISTRATE_NODE_CHILD(SWAMPPass)
 }
 }

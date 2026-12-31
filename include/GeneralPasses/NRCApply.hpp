@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
@@ -11,7 +12,7 @@ namespace Passes
 {
     // the optimizer of NRC : ONE pass ( it was NRCApply1 , 2 and 3 ) . Adam of both layers of the MLP is NeuralBuffer::adamStep ( processAdam.hlsl , it makes its own barriers ) ,
     // the hash grid has its own shader ( applyHash.hlsl ) . then the weights go back to the optimal layout and the gradients are cleared
-    class NRCApply : public NodePass
+    class NRCApply : public utils::NodeChild
     {
     public:
 
@@ -23,18 +24,22 @@ namespace Passes
 
         SetTypicalOperators(NRCApply)
 
-        explicit NRCApply(const CreateInfo& info) : NodePass(info.context , "NRCApply")
-        {
-            const std::filesystem::path fileMOX = info.path_S + ".mox";
-            const auto result = initFile(fileMOX);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
+        inline static const std::string Name = "NRCApply";
 
-            inputData = info;
+        explicit NRCApply(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
+        {
+            _implSetupInput(context , node);
+        }
+
+        explicit NRCApply(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = NodeShaderStem();
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -167,5 +172,6 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(NRCApply)
+    MOX_REGISTRATE_NODE_CHILD(NRCApply)
 }
 }

@@ -1,0 +1,31 @@
+Family MUD
+
+Node __compute__ MUDTrain
+{
+    Path = <"MUD/training">
+}
+
+Node __compute__ MUDCopyRaw
+{
+    Path = <"MUD/copyRaw">
+}
+
+Node __unique__ MUDPass
+{
+    Path = <"MUD/processFirstLayer">
+}
+
+Node __unique__ MUDPassTrain
+{
+    Path = <"MUD/processFirstLayerTrain">
+}
+
+Node __unique__ MUDbackstep
+{
+    Path = <"MUD/backstep">
+}
+
+Node __compute__ MUDApply
+{
+    Path = <"MUD/applyDiffuse">
+}

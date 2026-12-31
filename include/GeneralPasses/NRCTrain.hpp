@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
@@ -8,7 +9,7 @@ namespace mox
 {
 namespace Passes
 {
-    class NRCTrain : public NodePass
+    class NRCTrain : public utils::NodeChild
     {
     public:
 
@@ -21,18 +22,23 @@ namespace Passes
 
         SetTypicalOperators(NRCTrain)
 
-        explicit NRCTrain(const CreateInfo& info) : NodePass(info.context , info.fromRSP ? "NRCTrainRSP" : "NRCTrain")
-        {
-            const std::filesystem::path fileMOX = info.path_S + ".mox";
-            const auto result = initFile(fileMOX);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
+        inline static const std::string Name = "NRCTrain";
 
-            inputData = info;
+        explicit NRCTrain(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
+        {
+            _implSetupInput(context , node);
+        }
+
+        explicit NRCTrain(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = NodeShaderStem();
+            inputData.fromRSP = node.name == "NRCTrainRSP";
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -134,5 +140,14 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(NRCTrain)
+    MOX_REGISTRATE_NODE_CHILD(NRCTrain)
+
+    class NRCTrainRSP final : public NRCTrain
+    {
+    public:
+        inline static const std::string Name = "NRCTrainRSP";
+        using NRCTrain::NRCTrain;
+    };
+    MOX_REGISTRATE_NODE_CHILD(NRCTrainRSP)
 }
 }

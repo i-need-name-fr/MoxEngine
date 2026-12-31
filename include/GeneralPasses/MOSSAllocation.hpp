@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
@@ -10,7 +11,7 @@ namespace mox
 {
 namespace Passes
 {
-    class MOSSAllocation : public NodePass
+    class MOSSAllocation : public utils::NodeChild
     {
 
     public:
@@ -23,18 +24,22 @@ namespace Passes
             moxContext2* _Nonnull context;
         };
 
-        explicit MOSSAllocation(const CreateInfo& info) : NodePass(info.context , "MOSSAllocation")
-        {
-            const std::filesystem::path fileMOX = info.path_S + ".mox";
-            const auto result = initFile(fileMOX);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
+        inline static const std::string Name = "MOSSAllocationConditional";
 
-            inputData = info;
+        explicit MOSSAllocation(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
+        {
+            _implSetupInput(context , node);
+        }
+
+        explicit MOSSAllocation(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = NodeShaderStem();
         }
 
         virtual ErrorDataOutput<void> initPass() noexcept override
@@ -165,5 +170,6 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(MOSSAllocation)
+    MOX_REGISTRATE_NODE_CHILD(MOSSAllocation)
 }
 }

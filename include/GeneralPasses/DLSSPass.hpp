@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
@@ -8,7 +9,7 @@ namespace mox
 {
 namespace Passes
 {
-    class DLSSPass : public NodePass
+    class DLSSPass : public utils::NodeChild
     {
     public:
 
@@ -16,23 +17,33 @@ namespace Passes
         {
             moxContext2* _Nonnull context;
             std::string path_S;
-            // the ADDRESS of the pointer of the depth ( mDeferredPass::depthBuffer ) : the depth image is created later , in initPass of mDeferredPass , so it is read at the execution , not at the creation of this pass
             const Image::pFrameTarget* _Nonnull depth;
         };
 
         SetTypicalOperators(DLSSPass)
 
-        explicit DLSSPass(const CreateInfo& info) : NodePass(info.context , "DLSSPass")
+        inline static const std::string Name = "DLSSPass";
+
+        explicit DLSSPass(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
         {
-            const std::filesystem::path file = info.path_S + ".mox";
-            const auto result = initFile(file);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
-            input = info;
+            _implSetupInput(context , node);
+        }
+
+        explicit DLSSPass(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            input.context = context;
+            input.path_S = NodeShaderStem();
+        }
+
+        // the depth is made by the pass of the deferred path , so it is given from outside
+        void setDepth(const Image::pFrameTarget* depth) noexcept
+        {
+            input.depth = depth;
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -187,5 +198,6 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(DLSSPass)
+    MOX_REGISTRATE_NODE_CHILD(DLSSPass)
 }
 }

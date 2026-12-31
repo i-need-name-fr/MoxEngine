@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/SceneImages.hpp"
@@ -11,7 +12,7 @@ namespace Passes
 {
     // the optimizer of NKPD : ONE pass for all the layers of both nets ( it was NKPDApply1 , 2 and 3 : a layer each ) . there is no shader here : Adam of every layer
     // is NeuralBuffer::adamStep ( processAdam.hlsl ) , it makes its own barriers . then the weights go back to the optimal layout and the gradients are cleared
-    class NKPDApply : public NodePass
+    class NKPDApply : public utils::NodeChild
     {
     public:
 
@@ -23,18 +24,22 @@ namespace Passes
 
         SetTypicalOperators(NKPDApply)
 
-        explicit NKPDApply(const CreateInfo& info) : NodePass(info.context , "NKPDApply")
-        {
-            const std::filesystem::path fileMOX = info.path_S + ".mox";
-            const auto result = initFile(fileMOX);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
+        inline static const std::string Name = "NKPDApply";
 
-            inputData = info;
+        explicit NKPDApply(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
+        {
+            _implSetupInput(context , node);
+        }
+
+        explicit NKPDApply(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = NodeShaderStem();
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -138,5 +143,6 @@ namespace Passes
     };
 
     MOX_DECLARE_PTR_STRUCTURE(NKPDApply)
+    MOX_REGISTRATE_NODE_CHILD(NKPDApply)
 }
 }

@@ -1,0 +1,13 @@
+Family ReBLUR_Indirect
+
+Node __compute__ ReBLURT_Indirect
+{
+    Path = <"denoiser/ReBLUR_temporal">
+    PushConstant = 1
+}
+
+Node __compute__ ReBLURS_Indirect
+{
+    Path = <"denoiser/ReBLUR_spatial">
+    PushConstant = 1
+}

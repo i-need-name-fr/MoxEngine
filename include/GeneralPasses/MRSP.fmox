@@ -1,0 +1,64 @@
+Family MRSP
+
+Node __compute__ RSPUpdateMOSS
+{
+    Path = <"RSP/updatePositions">
+}
+
+Node __compute__ RSPTraceMOSS
+{
+    Path = <"RSP/probeRT">
+}
+
+Node __compute__ MOSSReset
+{
+    Path = <"MOSS/resetCounters">
+}
+
+Node __compute__ MOSSRequest
+{
+    Path = <"MOSS/requestPositions">
+}
+
+Node __compute__ MOSSAllocation
+{
+    Path = <"MOSS/allocation">
+}
+
+Node __unique__ MOSSAllocationConditional
+{
+    Path = <"MOSS/allocation">
+}
+
+Node __compute__ MOSSSetupProbes
+{
+    Path = <"MOSS/setupProbes">
+    IndirectData = MOSS.indirectBuffer
+}
+
+Node __compute__ MOSSTranslate
+{
+    Path = <"MOSS/translateIndirect">
+}
+
+Node __compute__ MOSSUpdateProbe
+{
+    Path = <"MOSS/updateAtlas">
+    IndirectData = MOSS.indirectBuffer
+}
+
+Node __compute__ MOSSWriteRadiance
+{
+    Path = <"MOSS/writeRadiance">
+}
+
+Node __compute__ MOSSSpatial
+{
+    Path = <"MOSS/spatial">
+    IndirectData = MOSS.indirectBuffer
+}
+
+Node __compute__ MOSSView
+{
+    Path = <"MOSS/view">
+}

@@ -1,0 +1,27 @@
+Family LRSP
+
+Node __compute__ RSPUpdate
+{
+    Path = <"RSP/updatePositions">
+}
+
+Node __compute__ RSPTracePass
+{
+    Path = <"RSP/probeRT">
+}
+
+Node __compute__ LichenRecycle
+{
+    Path = <"Lichen/allocation">
+}
+
+Node __compute__ LichenSpawn
+{
+    Path = <"Lichen/selection">
+    IndirectData = Lichen.indirectBuffer
+}
+
+Node __compute__ LichenView
+{
+    Path = <"Lichen/view">
+}

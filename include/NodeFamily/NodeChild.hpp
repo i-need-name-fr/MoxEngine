@@ -252,6 +252,14 @@ namespace utils
             MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("NodeChild {} : unknown type of the shader path" , node.name));
         }
 
+        std::string NodeShaderStem() const
+        {
+            const auto result = _implGetMoxFilePath();
+            if(!result.has_value()) THROW_MESSAGE;
+            std::filesystem::path path = result.value();
+            return path.replace_extension().generic_string();
+        }
+
         Buffer::BufferBase2* NodeGetIndirectBuffer() const noexcept
         {
             return indirectBuffer;
@@ -475,8 +483,6 @@ namespace utils
             else
             {
 
-                // if its a singular path
-                // we either have a short path or full
                 if(!node.nodePathes.contains(MDL::MDLDefaultShaderName))
                 {
                     MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failedt to create Node named -> {} , since the Shader path is undefiend" , node.name));

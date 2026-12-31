@@ -13,15 +13,7 @@
 
 // the denoisers
 #include "BF.hpp"
-// ReBLUR and ReLAX are ComputeNode too ( see Core.hpp ) : ReBLUR has the push constant ( 0 : the diffuse signal , 1 : the indirect one )
-namespace mox
-{
-namespace Passes
-{
-    using ReBLURNode = ComputeNodeT<std::uint32_t>;
-    using pReBLURNode = std::shared_ptr<ReBLURNode>;
-}
-}
+// ReBLUR , ReLAX and the other simple nodes are NodeChild , see the .fmox files of this folder
 
 #include "Volumentric.hpp"
 #include "PostProcess.hpp"
@@ -33,6 +25,7 @@ namespace Passes
 #include "NKPDTrain.hpp"
 #include "NKPDBack.hpp"
 #include "NKPDApply.hpp"
+#include "NKPDInference.hpp"
 #include "RayTracingIndirect.hpp"
 #include "PathTracingIndirect.hpp"
 #include "JDUTrain.hpp"

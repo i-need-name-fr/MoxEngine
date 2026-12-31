@@ -194,6 +194,9 @@ namespace mox
 
             rspUpdate = nullptr;
             rspTrace = nullptr;
+            rspUpdateMOSS = nullptr;
+            rspTraceMOSS = nullptr;
+            families.clear();
 
             SWAMP1layer = nullptr;
             swampHidden = nullptr;
@@ -487,23 +490,6 @@ namespace mox
                 }
 
                 {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "CSMMatrix";
-                    info.path_S = "../Shaders/CSM/processMatrix";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.CSM;};
-                    info.dispatchExtent = VkExtent3D{MOX_CSM_MAX_CASCADE , 1u , 1u};   // one thread = one cascade
-                    csmMatrix = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    Passes::mCSMPass::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/CSM/";
-                    csmPass = std::make_shared<Passes::mCSMPass>(info);
-                }
-
-                {
                     Passes::mDeferredPass::CreateInfo info{};
                     info.context = ctx;
                     info.task_F = "../Shaders/DeferredRender/taskShader.hlsl";
@@ -585,46 +571,6 @@ namespace mox
                 }
 
                 {
-                    const VkExtent3D diffuseThreads = Passes::ReBLURNode::threadsFor(ctx->getResolutionExtent());
-                    const VkExtent3D indirectThreads = Passes::ReBLURNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
-
-                    const auto makeReBLUR = [&](const char* name , const char* path , const bool indirect) -> Passes::pReBLURNode
-                    {
-                        Passes::ReBLURNode::CreateInfo info{};
-                        info.context = ctx;
-                        info.NodeName = name;
-                        info.path_S = path;
-                        info.dispatchExtent = indirect ? indirectThreads : diffuseThreads;
-                        info.condition = indirect ? Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.NKPDTrain != 0 || (MOX_SWAMP_TRAINING_REQUIRED && f.SWAMP != 0);})
-                                                  : Passes::ReBLURNode::FeatureFunctionType([](const GeneralFeatures& f){return f.ReBLUR != 0;});
-                        info.push = indirect ? 1u : 0u;
-                        return std::make_shared<Passes::ReBLURNode>(info);
-                    };
-
-                    reblurt = makeReBLUR("ReBLURT_Diffuse" , "../Shaders/denoiser/ReBLUR_temporal" , false);
-                    reblurs = makeReBLUR("ReBLURS_Diffuse" , "../Shaders/denoiser/ReBLUR_spatial" , false);
-                    reblurt_indirect = makeReBLUR("ReBLURT_Indirect" , "../Shaders/denoiser/ReBLUR_temporal" , true);
-                    reblurs_indirect = makeReBLUR("ReBLURS_Indirect" , "../Shaders/denoiser/ReBLUR_spatial" , true);
-                }
-
-                {
-                    // ReLAX : the full resolution
-                    const auto makeReLAX = [&](const char* name , const char* path) -> pComputeNode
-                    {
-                        ComputeNode::CreateInfo info{};
-                        info.context = ctx;
-                        info.NodeName = name;
-                        info.path_S = path;
-                        info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                        info.condition = [](const GeneralFeatures& f){return f.ReLAX != 0;};
-                        return std::make_shared<ComputeNode>(info);
-                    };
-
-                    relaxt = makeReLAX("ReLAXT" , "../Shaders/denoiser/ReLAX_temporal");
-                    relaxs = makeReLAX("ReLAXS" , "../Shaders/denoiser/ReLAX_spatial");
-                }
-
-                {
                     Passes::Volumentric::CreateInfo info{};
                     info.context = ctx;
                     info.path_S = "../Shaders/Volumentric/Volumentric";
@@ -651,176 +597,6 @@ namespace mox
                 }
 
                 {
-                    // HDRAE and HDR read DLSSImage : the real size of the window
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "HDRAE";
-                    info.path_S = "../Shaders/HDR/HDRAE";
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->sc->extent);
-                    hdrae = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "EVUpdatePass";
-                    info.path_S = "../Shaders/HDR/updateEV";
-                    info.dispatchExtent = {1 , 1 , 1};
-                    evUpdate = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "HDR";
-                    info.path_S = "../Shaders/HDR/HDR";
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->sc->extent);
-                    hdr = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    Passes::DLSSPass::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/DLSS/DLSS";
-                    info.depth = &deferred->depthBuffer;
-                    dlssPass = std::make_shared<Passes::DLSSPass>(info);
-                }
-
-                {
-                    Passes::NRCTrain::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NRC/trainingShader";
-                    nrct = std::make_shared<Passes::NRCTrain>(info);
-                }
-
-                {
-                    Passes::NRCTrain::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NRC/trainingRSPBasedShader";
-                    info.fromRSP = true;
-                    nrctRSP = std::make_shared<Passes::NRCTrain>(info);
-                }
-
-                {
-                    Passes::NRCBack::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NRC/backstepShader";
-                    nrcb = std::make_shared<Passes::NRCBack>(info);
-                }
-
-                {
-                    // ONE pass : Adam of both layers , the hash grid , the translate and the annulment
-                    Passes::NRCApply::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NRC/applyHash";
-                    nrcApply = std::make_shared<Passes::NRCApply>(info);
-                }
-
-                // NKPD : the counters of the step , the backward ( two passes : the diffuse and the indirect signal , the push constant is the template argument ) and the Adam of the 3 layers
-                {
-                    Passes::NKPDTrain::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/trainingShader";
-                    nkpdt = std::make_shared<Passes::NKPDTrain>(info);
-                }
-
-                {
-                    Passes::NKPDBack<0>::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/backstepShader";
-                    nkpdb = std::make_shared<Passes::NKPDBack<0>>(info);
-                }
-
-                {
-                    Passes::NKPDBack<1>::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/backstepShader";
-                    nkpdbi = std::make_shared<Passes::NKPDBack<1>>(info);
-                }
-
-                static_assert(Passes::NKPD_PASS_STEPS.size() == 1 , "the inference of NKPD is one ComputeNode : one dispatch . for several steps it needs a loop with the barriers");
-                {
-                    Passes::NKPDInferenceNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "NKPDInference_Indirect";
-                    info.path_S = "../Shaders/NKPD/inferenceIndirect";
-                    info.dispatchExtent = Passes::NKPDInferenceNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
-                    info.condition = [](const GeneralFeatures& f){return f.NKPD != 0 && MOX_INDIRECT_POOL_REQUIRED;};
-                    info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
-                    nkpdi = std::make_shared<Passes::NKPDInferenceNode>(info);
-                }
-
-                {
-                    Passes::NKPDInferenceNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "NKPDInference_Diffuse";
-                    info.path_S = "../Shaders/NKPD/inferenceDiffuse";
-                    info.dispatchExtent = Passes::NKPDInferenceNode::threadsFor(ctx->getResolutionExtent());
-                    info.condition = [](const GeneralFeatures& f){return f.NKPD != 0;};
-                    info.push = Passes::NKPDPassPush{Passes::NKPD_PASS_STEPS[0] , 1u};
-                    nkpdd = std::make_shared<Passes::NKPDInferenceNode>(info);
-                }
-
-                {
-                    Passes::NKPDApply::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/NKPD/apply";
-                    nkpdApply = std::make_shared<Passes::NKPDApply>(info);
-                }
-
-                {
-                    Passes::JDUTrain::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/JDU/trainingShader";
-                    jdut = std::make_shared<Passes::JDUTrain>(info);
-                }
-
-                {
-                    Passes::JDUBack::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/JDU/backstepShader";
-                    jdub = std::make_shared<Passes::JDUBack>(info);
-                }
-
-                { // apply
-                    Passes::JDUApply::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/JDU/JDUapply";
-                    jdua = std::make_shared<Passes::JDUApply>(info);
-                }
-
-                { // pass : the full resolution
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "JDUPass";
-                    info.path_S = "../Shaders/JDU/JDUPass";
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (f.JDU || (MOX_MUD_TRAINING_REQUIRED && f.MUD));};   // the training of MUD : the last layer writes nothing , indirectFullImage comes from JDU
-                    jdup = std::make_shared<ComputeNode>(info);
-                }
-
-                { 
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "JDURecord";
-                    info.path_S = "../Shaders/JDU/JDURecord";
-#if MOX_INDIRECT_POOL_REQUIRED
-                    info.dispatchExtent = ComputeNode::threadsFor(Source::JDUExtent(ctx->getResolutionExtent()));
-#else
-                    info.dispatchExtent = ComputeNode::threadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
-#endif
-                    info.condition = [](const GeneralFeatures& f){return !f.NKPDTrain && (f.JDU || (MOX_MUD_TRAINING_REQUIRED && f.MUD));};
-                    jdur = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    Passes::GUIPass::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/GUI/GUIPass";
-                    guiPass = std::make_shared<Passes::GUIPass>(info);
-                }
-
-                {
                     Passes::PathTracingIndirect::CreateInfo info{};
                     info.context = ctx;
                     info.directory = "../Shaders/PathTracingIndirect/";
@@ -836,293 +612,220 @@ namespace mox
                 }
 
                 {
-                    // the probes trace over the ATLAS ( every texel of a probe ) , the update goes over the PROBES
-                    const ::RSP::RSPGeneralInfo& rspData = sources.rsp->generalData;
+                    using Condition = utils::ConditionFunction;
+                    using Conditions = std::unordered_map<std::string , Condition>;
+                    using Sizes = std::initializer_list<std::pair<const char* , VkExtent3D>>;
 
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "RSPTracePass";
-                    info.path_S = "../Shaders/RSP/probeRT";
-                    info.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{rspData.atlasWidth , rspData.atlasHeight});
-                    info.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
-                    rspTrace = std::make_shared<ComputeNode>(info);
+                    utils::NodeFamily* family = nullptr;
+                    const auto makeFamily = [&](const char* name , Condition condition = {} , Conditions conditions = {} , std::unordered_set<std::string> skip = {}) -> utils::NodeFamily*
+                    {
+                        utils::NodeFamily::CreateInfo info{ctx , std::format("../include/GeneralPasses/{}.fmox" , name) , std::move(condition) , std::move(conditions) , std::move(skip)};
+                        families.push_back(std::make_shared<utils::NodeFamily>(info));
+                        return families.back().get();
+                    };
+                    const auto setSizes = [&](utils::NodeFamily* target , const Sizes sizes) -> ErrorDataOutput<void>
+                    {
+                        for(const auto& [name , size] : sizes)
+                        {
+                            const auto result = target->setupDispatch(name , size);
+                            MOX_CHECK_RESULT(result)
+                        }
+                        return {};
+                    };
 
-                    ComputeNode::CreateInfo update{};
-                    update.context = ctx;
-                    update.NodeName = "RSPUpdate";
-                    update.path_S = "../Shaders/RSP/updatePositions";
-                    update.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{rspData.probesPerX , rspData.probesPerY});
-                    update.condition = [](const GeneralFeatures& f){return f.RSP != 0;};
-                    rspUpdate = std::make_shared<ComputeNode>(update);
-                }
+                    const VkExtent3D screen = utils::NodeFamily::ThreadsFor(ctx->getResolutionExtent());
+                    const VkExtent3D indirectScreen = utils::NodeFamily::ThreadsFor(Source::indirectExtent(ctx->getResolutionExtent()));
+                    const VkExtent3D window = utils::NodeFamily::ThreadsFor(ctx->sc->extent);   // HDRAE and HDR read DLSSImage : the real size of the window
+                    const VkExtent3D one{1u , 1u , 1u};
 
-                {
-                    // Lichen : recycle frees the far probes and resets the requests ( before RSPUpdate ) , spawn takes the requests ( after it )
-                    ComputeNode::CreateInfo recycle{};
-                    recycle.context = ctx;
-                    recycle.NodeName = "LichenRecycle";
-                    recycle.path_S = "../Shaders/Lichen/allocation";
-                    recycle.dispatchExtent = VkExtent3D{MOX_LICHEN_PROBES_PER_ROW * MOX_LICHEN_PROBES_PER_ROW , 1u , 1u};
-                    recycle.condition = [](const GeneralFeatures& f){return f.RSP != 0 && f.useLichen != 0;};
-                    lichenRecycle = std::make_shared<ComputeNode>(recycle);
-
-                    ComputeNode::CreateInfo spawn{};
-                    spawn.context = ctx;
-                    spawn.NodeName = "LichenSpawn";
-                    spawn.path_S = "../Shaders/Lichen/selection";
-                    spawn.indirect = sources.lichen->indirectBuffer.get();
-                    spawn.condition = [](const GeneralFeatures& f){return f.RSP != 0 && f.useLichen != 0;};
-                    lichenSpawn = std::make_shared<ComputeNode>(spawn);
-
-                    // the debug view : the probes over the picture
-                    ComputeNode::CreateInfo view{};
-                    view.context = ctx;
-                    view.NodeName = "LichenView";
-                    view.path_S = "../Shaders/Lichen/view";
-                    view.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    view.condition = [](const GeneralFeatures& f){return f.viewLichen != 0;};
-                    lichenView = std::make_shared<ComputeNode>(view);
-
-                    // the same view for MOSS
-                    ComputeNode::CreateInfo viewOfMOSS = view;
-                    viewOfMOSS.NodeName = "MOSSView";
-                    viewOfMOSS.path_S = "../Shaders/MOSS/view";
-                    viewOfMOSS.condition = [](const GeneralFeatures& f){return f.viewMOSS != 0 && f.viewMOSS != 5u;};   // 5 is drawn by the RT indirect pass
-                    mossView = std::make_shared<ComputeNode>(viewOfMOSS);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MUDTrain";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return MOX_MUD_TRAINING_REQUIRED && f.MUD != 0;};
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.path_S = "../Shaders/MUD/training";
-                    mudTrain = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MUDCopyRaw";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return MOX_MUD_TRAINING_REQUIRED && f.MUD != 0;};
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.path_S = "../Shaders/MUD/copyRaw";
-                    mudCopyRaw = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.NodeName = "SWAMP1layer";
-                    info.condition = [](const GeneralFeatures&f )-> bool {return f.SWAMP;};
-                    info.context = ctx;
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.indirect = nullptr;
-                    info.path_S = "../Shaders/SWAMP/ProcessFirstLayer";
-
-                    SWAMP1layer = std::make_shared<ComputeNode>(info);
-                }
-
-
-                if(MOX_SWAMP_TRAINING_REQUIRED)
-                {
-                    // the raw signal for the backward pass : before ReBLUR ( the teacher ) cleans it in place
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "SWAMPCopyRaw";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.SWAMP;};
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.path_S = "../Shaders/SWAMP/copyRaw";
-                    swampCopyRaw = std::make_shared<ComputeNode>(info);
-                }
-
-                if(MOX_SWAMP_TRAINING_REQUIRED)
-                {
-                    // the counters of Adam : one group , BEFORE the backward pass
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "SWAMPTrain";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.SWAMP;};
-                    info.dispatchExtent = VkExtent3D{1u , 1u , 1u};
-                    info.path_S = "../Shaders/SWAMP/training";
-                    swampTrain = std::make_shared<ComputeNode>(info);
-                }
-
-                if(MOX_SWAMP_TRAINING_REQUIRED)
-                {
-                    Passes::SWAMPBackstep::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/SWAMP/backstep";
-                    swampBack = std::make_shared<Passes::SWAMPBackstep>(info);
-                }
-
-                {
-                    Passes::SWAMPPass::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/SWAMP/ProcessHiddenLayer";
-                    swampHidden = std::make_shared<Passes::SWAMPPass>(info);
-                }
-
-                {
-                    Passes::SWAMPOutputPass::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/SWAMP/ProcessOutputLayer";
-                    swampOutput = std::make_shared<Passes::SWAMPOutputPass>(info);
-                }
-                #if MOX_MOSS_CONDITIONAL_ALLOCATION
-                {
-                    Passes::MOSSAllocation::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/MOSS/allocation";
-
-                    mossAllocation = std::make_shared<Passes::MOSSAllocation>(info);
-                }
-                #else
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSAllocation";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
-                    info.dispatchExtent = VkExtent3D{sources.moss->getInfo().totalProbeCount , 1u , 1u};
-                    info.path_S = "../Shaders/MOSS/allocation";
-                    mossAllocation = std::make_shared<ComputeNode>(info);
-                }
-                #endif
-
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSRequest";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
-                    info.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{(context->getResolutionExtent().width + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR ,
-                        (context->getResolutionExtent().height + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR});   // one thread per tile
-                    info.path_S = "../Shaders/MOSS/requestPositions";
-                    mossRequest = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSSpatial";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSSRSP;};
-                    info.dispatchExtent = { 1 , 1 , 1};
-                    info.path_S = "../Shaders/MOSS/spatial";
-                    info.indirect = sources.moss->indirectBuffer.get();
-                    mossSpatial = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSWriteRadiance";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSSRSP;};
-                    info.dispatchExtent = ComputeNode::threadsFor(VkExtent2D{(context->getResolutionExtent().width + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR ,
-                        (context->getResolutionExtent().height + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR});   // one thread per tile
-                    info.path_S = "../Shaders/MOSS/writeRadiance";
-                    mossWriteRadiance = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSReset";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
-                    info.dispatchExtent = { 1 , 1 , 1};
-                    info.path_S = "../Shaders/MOSS/resetCounters";
-                    mossReset = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSTranslate";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
-                    info.dispatchExtent = { 1 , 1 , 1};
-                    info.path_S = "../Shaders/MOSS/translateIndirect";
-                    mossTranslaterIndirect = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSSetupProbes";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
-                    info.dispatchExtent = { 1 , 1 , 1};
-                    info.path_S = "../Shaders/MOSS/setupProbes";
-                    info.indirect = sources.moss->indirectBuffer.get();
-                    mossSetupProbes = std::make_shared<ComputeNode>(info);
-                }
-
-                {
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MOSSUpdateProbe";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
-                    info.dispatchExtent = { 1 , 1 , 1};
-                    info.path_S = "../Shaders/MOSS/updateAtlas";
-                    info.indirect = sources.moss->indirectBuffer.get();
-                    mossUpdateProbes = std::make_shared<ComputeNode>(info);
-                }
-
-
-                {
-                    Passes::MUDPass::CreateInfo info{};
-                    info.context = ctx;
-#if MOX_MUD_TRAINING_REQUIRED
-                    info.path_S = "../Shaders/MUD/processFirstLayerTrain";
-#else
-                    info.path_S = "../Shaders/MUD/processFirstLayer";
+                    {
+                        family = makeFamily("CSM" , {} , {{"CSMMatrix" , [](const GeneralFeatures& f) -> bool {return f.CSM;}}});
+                        const auto result = setSizes(family , {{"CSMMatrix" , VkExtent3D{MOX_CSM_MAX_CASCADE , 1u , 1u}}});   // one thread = one cascade
+                        MOX_CHECK_RESULT(result)
+                        csmMatrix = family->getNode("CSMMatrix");
+                        csmPass = static_cast<Passes::mCSMPass*>(family->getNode("mCSMPass"));
+                    }
+                    {
+                        family = makeFamily("NRC");
+                        nrct = family->getNode("NRCTrain");
+                        nrctRSP = family->getNode("NRCTrainRSP");
+                        nrcb = family->getNode("NRCBack");
+                        nrcApply = family->getNode("NRCApply");   // ONE pass : Adam of both layers , the hash grid , the translate and the annulment
+                    }
+                    {
+                        const Condition rspAlone = [](const GeneralFeatures& f) -> bool {return f.RSP != 0 && !f.MOSSRSP;};
+                        const Condition lichen = [](const GeneralFeatures& f) -> bool {return f.RSP != 0 && f.useLichen != 0;};
+                        family = makeFamily("LRSP" , {} , {
+                            {"RSPUpdate" , rspAlone} , {"RSPTracePass" , rspAlone} , {"LichenRecycle" , lichen} , {"LichenSpawn" , lichen}
+                            , {"LichenView" , [](const GeneralFeatures& f) -> bool {return f.viewLichen != 0;}}});
+                        // the probes trace over the ATLAS ( every texel of a probe ) , the update goes over the PROBES
+                        const ::RSP::RSPGeneralInfo& rspData = sources.rsp->generalData;
+                        const auto result = setSizes(family , {
+                            {"RSPTracePass" , utils::NodeFamily::ThreadsFor({rspData.atlasWidth , rspData.atlasHeight})} , {"RSPUpdate" , utils::NodeFamily::ThreadsFor({rspData.probesPerX , rspData.probesPerY})}
+                            , {"LichenRecycle" , VkExtent3D{MOX_LICHEN_PROBES_PER_ROW * MOX_LICHEN_PROBES_PER_ROW , 1u , 1u}} , {"LichenView" , screen}});
+                        MOX_CHECK_RESULT(result)
+                        rspUpdate = family->getNode("RSPUpdate");
+                        rspTrace = family->getNode("RSPTracePass");
+                        lichenRecycle = family->getNode("LichenRecycle");   // frees the far probes and resets the requests ( before RSPUpdate )
+                        lichenSpawn = family->getNode("LichenSpawn");       // takes the requests ( after it )
+                        lichenView = family->getNode("LichenView");
+                    }
+                    {
+                        const Condition rspWithMOSS = [](const GeneralFeatures& f) -> bool {return f.RSP != 0 && f.MOSSRSP;};
+                        const Condition world = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT || f.MOSSRSP;};
+                        const Condition own = [](const GeneralFeatures& f) -> bool {return f.MOSS || f.MOSSPT;};
+                        const Condition cache = [](const GeneralFeatures& f) -> bool {return f.MOSSRSP;};
+                        family = makeFamily("MRSP" , {} , {
+                            {"RSPUpdateMOSS" , rspWithMOSS} , {"RSPTraceMOSS" , rspWithMOSS} , {"MOSSReset" , world} , {"MOSSRequest" , world} , {"MOSSSetupProbes" , world} , {"MOSSTranslate" , world}
+                            , {"MOSSAllocation" , own} , {"MOSSUpdateProbe" , own} , {"MOSSWriteRadiance" , cache} , {"MOSSSpatial" , cache}
+                            , {"MOSSView" , [](const GeneralFeatures& f) -> bool {return f.viewMOSS != 0 && f.viewMOSS != 5u;}}}   // 5 is drawn by the RT indirect pass
+                            , {MOX_MOSS_CONDITIONAL_ALLOCATION ? "MOSSAllocation" : "MOSSAllocationConditional"});
+                        const ::RSP::RSPGeneralInfo& rspData = sources.rsp->generalData;
+                        const VkExtent3D tiles = utils::NodeFamily::ThreadsFor({(ctx->getResolutionExtent().width + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR ,
+                            (ctx->getResolutionExtent().height + MOX_MOSS_PROBE_DIVISOR - 1u) / MOX_MOSS_PROBE_DIVISOR});   // one thread per tile
+                        const auto result = setSizes(family , {
+                            {"RSPTraceMOSS" , utils::NodeFamily::ThreadsFor({rspData.atlasWidth , rspData.atlasHeight})} , {"RSPUpdateMOSS" , utils::NodeFamily::ThreadsFor({rspData.probesPerX , rspData.probesPerY})}
+                            , {"MOSSReset" , one} , {"MOSSTranslate" , one} , {"MOSSRequest" , tiles} , {"MOSSWriteRadiance" , tiles} , {"MOSSView" , screen}
+#if !MOX_MOSS_CONDITIONAL_ALLOCATION
+                            , {"MOSSAllocation" , VkExtent3D{sources.moss->getInfo().totalProbeCount , 1u , 1u}}
 #endif
-                    mudp = std::make_shared<Passes::MUDPass>(info);
+                        });
+                        MOX_CHECK_RESULT(result)
+                        rspUpdateMOSS = family->getNode("RSPUpdateMOSS");
+                        rspTraceMOSS = family->getNode("RSPTraceMOSS");
+                        mossReset = family->getNode("MOSSReset");
+                        mossRequest = family->getNode("MOSSRequest");
+                        mossAllocation = family->getNode(MOX_MOSS_CONDITIONAL_ALLOCATION ? "MOSSAllocationConditional" : "MOSSAllocation");
+                        mossSetupProbes = family->getNode("MOSSSetupProbes");
+                        mossTranslaterIndirect = family->getNode("MOSSTranslate");
+                        mossUpdateProbes = family->getNode("MOSSUpdateProbe");
+                        mossWriteRadiance = family->getNode("MOSSWriteRadiance");
+                        mossSpatial = family->getNode("MOSSSpatial");
+                        mossView = family->getNode("MOSSView");
+                    }
+                    {
+                        family = makeFamily("ReBLUR_Direct" , [](const GeneralFeatures& f) -> bool {return f.ReBLUR != 0;});
+                        const auto result = setSizes(family , {{"ReBLURT_Diffuse" , screen} , {"ReBLURS_Diffuse" , screen}});
+                        MOX_CHECK_RESULT(result)
+                        reblurt = family->getNode("ReBLURT_Diffuse");
+                        reblurs = family->getNode("ReBLURS_Diffuse");
+                    }
+                    {
+                        family = makeFamily("ReBLUR_Indirect" , [](const GeneralFeatures& f) -> bool {return f.NKPDTrain != 0 || (MOX_SWAMP_TRAINING_REQUIRED && f.SWAMP != 0);});
+                        const auto result = setSizes(family , {{"ReBLURT_Indirect" , indirectScreen} , {"ReBLURS_Indirect" , indirectScreen}});
+                        MOX_CHECK_RESULT(result)
+                        reblurt_indirect = family->getNode("ReBLURT_Indirect");
+                        reblurs_indirect = family->getNode("ReBLURS_Indirect");
+                    }
+                    {
+                        family = makeFamily("ReLAX" , [](const GeneralFeatures& f) -> bool {return f.ReLAX != 0;});
+                        const auto result = setSizes(family , {{"ReLAXT" , screen} , {"ReLAXS" , screen}});
+                        MOX_CHECK_RESULT(result)
+                        relaxt = family->getNode("ReLAXT");
+                        relaxs = family->getNode("ReLAXS");
+                    }
+                    {
+                        static_assert(Passes::NKPD_PASS_STEPS.size() == 1 , "the inference of NKPD is one node : one dispatch . for several steps it needs a loop with the barriers");
+                        family = makeFamily("NKPD" , {} , {
+                            {"NKPDInference_Indirect" , [](const GeneralFeatures& f) -> bool {return f.NKPD != 0 && MOX_INDIRECT_POOL_REQUIRED;}}
+                            , {"NKPDInference_Diffuse" , [](const GeneralFeatures& f) -> bool {return f.NKPD != 0;}}});
+                        const auto result = setSizes(family , {{"NKPDInference_Indirect" , indirectScreen} , {"NKPDInference_Diffuse" , screen}});
+                        MOX_CHECK_RESULT(result)
+                        nkpdt = family->getNode("NKPDTrain");
+                        nkpdb = family->getNode("NKPDBack_Diffuse");
+                        nkpdbi = family->getNode("NKPDBack_Indirect");
+                        nkpdApply = family->getNode("NKPDApply");
+                        nkpdi = family->getNode("NKPDInference_Indirect");
+                        nkpdd = family->getNode("NKPDInference_Diffuse");
+                    }
+                    {
+                        // the training of JDU is off while NKPD trains . the training of MUD : the last layer writes nothing , indirectFullImage comes from JDU
+                        const Condition pass = [](const GeneralFeatures& f) -> bool {return !f.NKPDTrain && (f.JDU || (MOX_MUD_TRAINING_REQUIRED && f.MUD));};
+                        family = makeFamily("JDU" , {} , {{"JDUPass" , pass} , {"JDURecord" , pass}});
+#if MOX_INDIRECT_POOL_REQUIRED
+                        const VkExtent3D record = utils::NodeFamily::ThreadsFor(Source::JDUExtent(ctx->getResolutionExtent()));
+#else
+                        const VkExtent3D record = indirectScreen;
+#endif
+                        const auto result = setSizes(family , {{"JDUPass" , screen} , {"JDURecord" , record}});
+                        MOX_CHECK_RESULT(result)
+                        jdut = family->getNode("JDUTrain");
+                        jdub = family->getNode("JDUBack");
+                        jdua = family->getNode("JDUApply");
+                        jdup = family->getNode("JDUPass");
+                        jdur = family->getNode("JDURecord");
+                    }
+                    {
+                        const Condition training = [](const GeneralFeatures& f) -> bool {return MOX_MUD_TRAINING_REQUIRED && f.MUD != 0;};
+                        std::unordered_set<std::string> skip{};
+                        if(MOX_MUD_TRAINING_REQUIRED) skip = {"MUDPass" , "MUDApply"};
+                        else skip = {"MUDPassTrain" , "MUDbackstep"};
+                        family = makeFamily("MUD" , {} , {{"MUDTrain" , training} , {"MUDCopyRaw" , training} , {"MUDApply" , [](const GeneralFeatures& f) -> bool {return f.MUD != 0;}}} , std::move(skip));
+                        const auto result = setSizes(family , {{"MUDTrain" , screen} , {"MUDCopyRaw" , screen} , {"MUDApply" , screen}});
+                        MOX_CHECK_RESULT(result)
+                        mudTrain = family->getNode("MUDTrain");
+                        mudCopyRaw = family->getNode("MUDCopyRaw");
+                        mudp = family->getNode(MOX_MUD_TRAINING_REQUIRED ? "MUDPassTrain" : "MUDPass");
+                        mudb = family->getNode("MUDbackstep");
+                        mudApply = family->getNode("MUDApply");   // the result of the net goes to diffuseImage ( the training : the teacher has made it , the net does not write there )
+                    }
+                    {
+                        std::unordered_set<std::string> skip{};
+                        if(!MOX_SWAMP_TRAINING_REQUIRED) skip = {"SWAMPCopyRaw" , "SWAMPTrain" , "SWAMPBackstep"};
+                        family = makeFamily("SWAMP" , {} , {
+                            {"SWAMP1layer" , [](const GeneralFeatures& f) -> bool {return f.SWAMP;}}
+#if MOX_SWAMP_TRAINING_REQUIRED
+                            , {"SWAMPCopyRaw" , [](const GeneralFeatures& f) -> bool {return f.SWAMP;}} , {"SWAMPTrain" , [](const GeneralFeatures& f) -> bool {return f.SWAMP;}}
+#endif
+                        } , std::move(skip));
+                        const auto result = setSizes(family , {{"SWAMP1layer" , screen} , {"SWAMPCopyRaw" , screen} , {"SWAMPTrain" , one}});
+                        MOX_CHECK_RESULT(result)
+                        SWAMP1layer = family->getNode("SWAMP1layer");
+                        swampCopyRaw = family->getNode("SWAMPCopyRaw");   // the raw signal for the backward pass : before ReBLUR ( the teacher ) cleans it in place
+                        swampTrain = family->getNode("SWAMPTrain");       // the counters of Adam : one group , BEFORE the backward pass
+                        swampBack = family->getNode("SWAMPBackstep");
+                        swampHidden = family->getNode("SWAMPPass");
+                        swampOutput = family->getNode("SWAMPOutputPass");
+                    }
+                    {
+                        family = makeFamily("HDRProcess");
+                        const auto result = setSizes(family , {{"HDRAE" , window} , {"EVUpdatePass" , one} , {"HDR" , window}});
+                        MOX_CHECK_RESULT(result)
+                        dlssPass = family->getNode("DLSSPass");
+                        static_cast<Passes::DLSSPass*>(dlssPass)->setDepth(&deferred->depthBuffer);
+                        hdrae = family->getNode("HDRAE");
+                        evUpdate = family->getNode("EVUpdatePass");
+                        hdr = family->getNode("HDR");
+                        guiPass = family->getNode("GUIPass");
+                    }
                 }
 
-#if MOX_MUD_TRAINING_REQUIRED
-                {
-                    Passes::MUDbackstep::CreateInfo info{};
-                    info.context = ctx;
-                    info.path_S = "../Shaders/MUD/backstep";
-                    mudb = std::make_shared<Passes::MUDbackstep>(info);
-                }
-#else
-                {
-                    // the result of the net goes to diffuseImage ( the training : the teacher has made it , the net does not write there )
-                    ComputeNode::CreateInfo info{};
-                    info.context = ctx;
-                    info.NodeName = "MUDApply";
-                    info.condition = [](const GeneralFeatures& f) -> bool {return f.MUD != 0;};
-                    info.dispatchExtent = ComputeNode::threadsFor(ctx->getResolutionExtent());
-                    info.path_S = "../Shaders/MUD/applyDiffuse";
-                    mudApply = std::make_shared<ComputeNode>(info);
-                }
-#endif
-                
                 // the training of SWAMP : ReBLUR ( the teacher ) runs AFTER the forward of SWAMP and the copy of the raw signal
                 const auto orderForSWAMPTraining = [&](std::vector<NodePass*>& order)
                 {
                     if(!MOX_SWAMP_TRAINING_REQUIRED) return;
 
-                    NodePass* const teacher[] = {reblurt.get() , reblurs.get() , reblurt_indirect.get() , reblurs_indirect.get()};
+                    NodePass* const teacher[] = {reblurt , reblurs , reblurt_indirect , reblurs_indirect};
                     for(NodePass* pass : teacher) std::erase(order , pass);
 
-                    const auto after = std::find(order.begin() , order.end() , static_cast<NodePass*>(swampCopyRaw.get()));
+                    const auto after = std::find(order.begin() , order.end() , static_cast<NodePass*>(swampCopyRaw));
                     order.insert(after == order.end() ? after : after + 1 , std::begin(teacher) , std::end(teacher));
                 };
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get()
-                        , lichenRecycle.get() ,mossReset.get() , rspUpdate.get() , lichenSpawn.get(), rspTrace.get(), mossRequest.get() , mossAllocation.get() , mossSetupProbes.get() , mossTranslaterIndirect.get() , mossUpdateProbes.get()  , rtI.get() ,rt.get() , ao.get() , bf.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix , csmPass , mrt.get() , forward.get(), nrct , nrctRSP , nrcb , nrcApply
+                        , lichenRecycle ,mossReset , rspUpdate , rspUpdateMOSS , lichenSpawn, rspTrace , rspTraceMOSS, mossRequest , mossAllocation , mossSetupProbes , mossTranslaterIndirect , mossUpdateProbes  , rtI.get() ,rt.get() , ao.get() , bf.get() ,
                         // the indirect one after the indirect spatial pass . the counters first , the Adam of the 3 layers ( and the translate of the weights ) after both backward passes
-                        reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
-                        reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
-                        nkpdApply.get() ,
-                        relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
-                        mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
+                        reblurt , reblurs , nkpdt , nkpdb ,
+                        reblurt_indirect , reblurs_indirect , nkpdbi ,
+                        nkpdApply ,
+                        relaxt , relaxs , mudCopyRaw , nkpdd , nkpdi , jdut , jdub , jdua , jdup , jdur,
+                        mudp , mudTrain , mudb , mudApply ,
                         // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
-                        SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
+                        SWAMP1layer , swampHidden , swampOutput , swampCopyRaw , swampTrain , swampBack ,
                         // DLSS ( or the copy ) right after PostProcess : HDRAE and HDR read DLSSImage
-                        volumentric.get() , rsv.get() , pProcess.get(), mossWriteRadiance.get() , mossSpatial.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        volumentric.get() , rsv.get() , pProcess.get(), mossWriteRadiance , mossSpatial , lichenView , mossView , dlssPass , hdrae , evUpdate , hdr , guiPass
                     };
 
                     orderForSWAMPTraining(order);
@@ -1138,16 +841,16 @@ namespace mox
                 {
                     // the rasterization path : no ray tracing of the light ( the shadows are the cascades and the screen space rays ) , the denoisers and the post process are the same
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , forward.get() ,
-                        lichenRecycle.get() , rspUpdate.get() , lichenSpawn.get() , rspTrace.get() , rastIndirect.get() , lightPass.get() , ao.get() , bf.get() ,
-                        reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
-                        reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
-                        nkpdApply.get() ,
-                        relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() , jdua.get() , jdup.get() , jdur.get(),
-                        mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix , csmPass , forward.get() ,
+                        lichenRecycle , rspUpdate , rspUpdateMOSS , lichenSpawn , rspTrace , rspTraceMOSS , rastIndirect.get() , lightPass.get() , ao.get() , bf.get() ,
+                        reblurt , reblurs , nkpdt , nkpdb ,
+                        reblurt_indirect , reblurs_indirect , nkpdbi ,
+                        nkpdApply ,
+                        relaxt , relaxs , mudCopyRaw , nkpdd , nkpdi , jdut , jdub , jdua , jdup , jdur,
+                        mudp , mudTrain , mudb , mudApply ,
                         // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
-                        SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
-                        volumentric.get() , pProcess.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        SWAMP1layer , swampHidden , swampOutput , swampCopyRaw , swampTrain , swampBack ,
+                        volumentric.get() , pProcess.get() , lichenView , mossView , dlssPass , hdrae , evUpdate , hdr , guiPass
                     };
 
                     orderForSWAMPTraining(order);
@@ -1162,15 +865,15 @@ namespace mox
 
                 {
                     std::vector<NodePass*> order = {
-                        mindirect.get() , deferred.get() , csmMatrix.get() , csmPass.get() , mrt.get() , forward.get(), nrct.get() , nrctRSP.get() , nrcb.get() , nrcApply.get() , lichenRecycle.get() ,mossReset.get() , rspUpdate.get() , lichenSpawn.get(), mossRequest.get() , mossAllocation.get() , mossSetupProbes.get() , mossTranslaterIndirect.get() , mossUpdateProbes.get() , rspTrace.get() , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
-                        reblurt.get() , reblurs.get() , nkpdt.get() , nkpdb.get() ,
-                        reblurt_indirect.get() , reblurs_indirect.get() , nkpdbi.get() ,
-                        nkpdApply.get() ,
-                        relaxt.get() , relaxs.get() , mudCopyRaw.get() , nkpdd.get() , nkpdi.get() , jdut.get() , jdub.get() ,jdua.get() , jdup.get() , jdur.get(),
-                        mudp.get() , mudTrain.get() , mudb.get() , mudApply.get() ,
+                        mindirect.get() , deferred.get() , csmMatrix , csmPass , mrt.get() , forward.get(), nrct , nrctRSP , nrcb , nrcApply , lichenRecycle ,mossReset , rspUpdate , rspUpdateMOSS , lichenSpawn, mossRequest , mossAllocation , mossSetupProbes , mossTranslaterIndirect , mossUpdateProbes , rspTrace , rspTraceMOSS , ptI.get() ,  pt.get() , ao.get() , bf.get() ,
+                        reblurt , reblurs , nkpdt , nkpdb ,
+                        reblurt_indirect , reblurs_indirect , nkpdbi ,
+                        nkpdApply ,
+                        relaxt , relaxs , mudCopyRaw , nkpdd , nkpdi , jdut , jdub ,jdua , jdup , jdur,
+                        mudp , mudTrain , mudb , mudApply ,
                         // SWAMP : the first layer ( with the variance ) -> the other layers -> temporal and spatial
-                        SWAMP1layer.get() , swampHidden.get() , swampOutput.get() , swampCopyRaw.get() , swampTrain.get() , swampBack.get() ,
-                        volumentric.get() , rsv.get() , pProcess.get(), mossWriteRadiance.get() , mossSpatial.get() , lichenView.get() , mossView.get() , dlssPass.get() , hdrae.get() , evUpdate.get() , hdr.get() , guiPass.get()
+                        SWAMP1layer , swampHidden , swampOutput , swampCopyRaw , swampTrain , swampBack ,
+                        volumentric.get() , rsv.get() , pProcess.get(), mossWriteRadiance , mossSpatial , lichenView , mossView , dlssPass , hdrae , evUpdate , hdr , guiPass
                     };
 
                     orderForSWAMPTraining(order);
@@ -2174,25 +1877,25 @@ namespace mox
 
         Passes::pmIndirectPass mindirect{};
         Passes::pmDeferredPass deferred{};
-        pComputeNode csmMatrix{};
+        NodePass* csmMatrix{};
         pComputeNode rastIndirect{};
         pComputeNode lightPass{};
-        Passes::pmCSMPass csmPass{};
+        Passes::mCSMPass* csmPass{};
         Passes::pForwardPlus forward{};
         pComputeNode ao{};
         Passes::pBF bf{};
 
-        Passes::pReBLURNode reblurt;
-        Passes::pReBLURNode reblurs;
-        Passes::pReBLURNode reblurt_indirect;
-        Passes::pReBLURNode reblurs_indirect;
+        NodePass* reblurt{};
+        NodePass* reblurs{};
+        NodePass* reblurt_indirect{};
+        NodePass* reblurs_indirect{};
 
-        pComputeNode relaxt;
-        pComputeNode relaxs;
-        pComputeNode hdr{};
-        pComputeNode hdrae{};
-        Passes::pDLSSPass dlssPass{};
-        pComputeNode evUpdate{};
+        NodePass* relaxt{};
+        NodePass* relaxs{};
+        NodePass* hdr{};
+        NodePass* hdrae{};
+        NodePass* dlssPass{};
+        NodePass* evUpdate{};
 
         Passes::pPostProcess pProcess{};
         Passes::pVolumentric volumentric{};
@@ -2204,58 +1907,57 @@ namespace mox
         Passes::pPathTracing pt{};
         Passes::pRayTracingIndirect rtI{};
 
-        Passes::pNRCTrain nrct{};
-        Passes::pNRCTrain nrctRSP{};
-        Passes::pNRCBack nrcb{};
-        Passes::pNRCApply nrcApply{};
+        NodePass* nrct{};
+        NodePass* nrctRSP{};
+        NodePass* nrcb{};
+        NodePass* nrcApply{};
 
-        Passes::pNKPDTrain nkpdt{};
-        Passes::pNKPDBack<0> nkpdb{};
-        Passes::pNKPDBack<1> nkpdbi{};
-        Passes::pNKPDInferenceNode nkpdi{};
-        Passes::pNKPDInferenceNode nkpdd{};
-        Passes::pNKPDApply nkpdApply{};
+        NodePass* nkpdt{};
+        NodePass* nkpdb{};
+        NodePass* nkpdbi{};
+        NodePass* nkpdi{};
+        NodePass* nkpdd{};
+        NodePass* nkpdApply{};
 
-        Passes::pJDUTrain jdut{};
-        Passes::pJDUBack jdub{};
-        Passes::pJDUApply jdua{};
-        pComputeNode jdup{};
-        pComputeNode jdur{};
+        NodePass* jdut{};
+        NodePass* jdub{};
+        NodePass* jdua{};
+        NodePass* jdup{};
+        NodePass* jdur{};
 
-        pComputeNode rspUpdate{};
-        pComputeNode rspTrace{};
-        pComputeNode lichenRecycle{};
-        pComputeNode lichenSpawn{};
-        pComputeNode lichenView{};
+        NodePass* rspUpdate{};
+        NodePass* rspTrace{};
+        NodePass* rspUpdateMOSS{};
+        NodePass* rspTraceMOSS{};
+        std::vector<utils::pNodeFamily> families{};   // they own the nodes above
+        NodePass* lichenRecycle{};
+        NodePass* lichenSpawn{};
+        NodePass* lichenView{};
 
-        pComputeNode mudTrain{};
-        pComputeNode mudCopyRaw{};
-        pComputeNode swampCopyRaw{};
-        pComputeNode swampTrain{};
-        Passes::pSWAMPBackstep swampBack{};
-        pComputeNode mudApply{};
+        NodePass* mudTrain{};
+        NodePass* mudCopyRaw{};
+        NodePass* swampCopyRaw{};
+        NodePass* swampTrain{};
+        NodePass* swampBack{};
+        NodePass* mudApply{};
 
-        pComputeNode SWAMP1layer{};
-        Passes::pSWAMPPass swampHidden{};
-        Passes::pSWAMPOutputPass swampOutput{};
+        NodePass* SWAMP1layer{};
+        NodePass* swampHidden{};
+        NodePass* swampOutput{};
 
-        Passes::pMUDPass mudp{};
-        Passes::pMUDbackstep mudb{};
+        NodePass* mudp{};
+        NodePass* mudb{};
 
-        Passes::pGUIPass guiPass{};
-        #if MOX_MOSS_CONDITIONAL_ALLOCATION
-        Passes::pMOSSAllocation mossAllocation{};
-        #else
-        pComputeNode mossAllocation{};
-        #endif
-        pComputeNode mossRequest{};
-        pComputeNode mossReset{};
-        pComputeNode mossTranslaterIndirect{};
-        pComputeNode mossUpdateProbes{};
-        pComputeNode mossSetupProbes{};
-        pComputeNode mossSpatial{};
-        pComputeNode mossWriteRadiance{};
-        pComputeNode mossView{};
+        NodePass* guiPass{};
+                NodePass* mossAllocation{};
+        NodePass* mossRequest{};
+        NodePass* mossReset{};
+        NodePass* mossTranslaterIndirect{};
+        NodePass* mossUpdateProbes{};
+        NodePass* mossSetupProbes{};
+        NodePass* mossSpatial{};
+        NodePass* mossWriteRadiance{};
+        NodePass* mossView{};
 
         QueueRecordTypeFunction recordFunction{};
 

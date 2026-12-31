@@ -1,0 +1,26 @@
+Family HDRProcess
+
+Node __unique__ DLSSPass
+{
+    Path = <"DLSS/DLSS">
+}
+
+Node __compute__ HDRAE
+{
+    Path = <"HDR/HDRAE">
+}
+
+Node __compute__ EVUpdatePass
+{
+    Path = <"HDR/updateEV">
+}
+
+Node __compute__ HDR
+{
+    Path = <"HDR/HDR">
+}
+
+Node __unique__ GUIPass
+{
+    Path = <"GUI/GUIPass">
+}

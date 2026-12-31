@@ -1,0 +1,31 @@
+Family SWAMP
+
+Node __compute__ SWAMP1layer
+{
+    Path = <"SWAMP/ProcessFirstLayer">
+}
+
+Node __compute__ SWAMPCopyRaw
+{
+    Path = <"SWAMP/copyRaw">
+}
+
+Node __compute__ SWAMPTrain
+{
+    Path = <"SWAMP/training">
+}
+
+Node __unique__ SWAMPBackstep
+{
+    Path = <"SWAMP/backstep">
+}
+
+Node __unique__ SWAMPPass
+{
+    Path = <"SWAMP/ProcessHiddenLayer">
+}
+
+Node __unique__ SWAMPOutputPass
+{
+    Path = <"SWAMP/ProcessOutputLayer">
+}

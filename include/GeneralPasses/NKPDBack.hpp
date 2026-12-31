@@ -1,4 +1,5 @@
 #pragma once
+#include "../NodeFamily/NodeChild.hpp"
 
 #include "../moxNode/NodePass.hpp"
 #include "../moxSourceCluster/IndirectExtent.hpp"
@@ -12,7 +13,7 @@ namespace mox
 namespace Passes
 {   
     template<uint8_t forIndirect>
-    class NKPDBack : public NodePass
+    class NKPDBack : public utils::NodeChild
     {
     public:
 
@@ -25,18 +26,22 @@ namespace Passes
         SetTypicalOperators(NKPDBack)
 
         // the name has to be unique in a path of the graph ( the diffuse and the indirect pass are both in it ) , the same as the names of ReBLUR
-        explicit NKPDBack(const CreateInfo& info) : NodePass(info.context , (forIndirect ? "NKPDBack_Indirect" : "NKPDBack_Diffuse"))
-        {
-            const std::filesystem::path fileMOX = info.path_S + ".mox";
-            const auto result = initFile(fileMOX);
-            if(!result.has_value())
-            {
-                engineLogger(result);
-                processDelete();
-                THROW_MESSAGE;
-            }
+        inline static const std::string Name = "NKPDBack";
 
-            inputData = info;
+        explicit NKPDBack(moxContext2* context , const MDL::MDLNode& node) : utils::NodeChild(context , node)
+        {
+            _implSetupInput(context , node);
+        }
+
+        explicit NKPDBack(moxContext2* context , const MDL::MDLNode& node , ConditionFunction&& function) : utils::NodeChild(context , node , std::move(function))
+        {
+            _implSetupInput(context , node);
+        }
+
+        void _implSetupInput(moxContext2* context , [[maybe_unused]] const MDL::MDLNode& node)
+        {
+            inputData.context = context;
+            inputData.path_S = NodeShaderStem();
         }
 
         MOX_NO_DISCARD virtual ErrorDataOutput<void> initPass() noexcept override
@@ -156,6 +161,22 @@ namespace Passes
             return {};
         }        
     };
+
+    class NKPDBackDiffuse final : public NKPDBack<0>
+    {
+    public:
+        inline static const std::string Name = "NKPDBack_Diffuse";
+        using NKPDBack<0>::NKPDBack;
+    };
+    MOX_REGISTRATE_NODE_CHILD(NKPDBackDiffuse)
+
+    class NKPDBackIndirect final : public NKPDBack<1>
+    {
+    public:
+        inline static const std::string Name = "NKPDBack_Indirect";
+        using NKPDBack<1>::NKPDBack;
+    };
+    MOX_REGISTRATE_NODE_CHILD(NKPDBackIndirect)
 
     template<uint8_t indirect>
     using pNKPDBack = std::shared_ptr<NKPDBack<indirect>>;

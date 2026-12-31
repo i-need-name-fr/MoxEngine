@@ -1,5 +1,6 @@
 #pragma once
 
+#include <unordered_set>
 #include "NodePass.hpp"
 #include "GpuTimers.hpp"
 #include "../SourceRegister/SourceRegister.hpp"
@@ -22,6 +23,7 @@
 #include "../moxObject/VertexHeap.hpp"
 #include "../moxSourceCluster/AtmoScat.hpp"
 #include "../moxSourceCluster/MOSS.hpp"
+#include "../NodeFamily/NodeFamily.hpp"
 
 namespace mox
 {
@@ -116,12 +118,22 @@ namespace mox
             return {};
         }
 
+        // add family
+
+        ErrorDataOutput<void> AddFamily(const utils::NodeFamily* family , const std::string& name) noexcept
+        {
+            return _implProcessNodeFamily(family , name);
+        }
+
     private:
+
+        using ExecutableFunction = std::function<ErrorDataOutput<void>(VkCommandBuffer& , GpuTimers*)>;
 
         void processCopy(RenderGraph&& input) noexcept
         {
             processDelete();
-            graphs = std::move(input.graphs);
+            executables = std::move(input.executables);
+            passNames = std::move(input.passNames);
             generalBuffer = std::move(input.generalBuffer);
             clusters = std::move(input.clusters);
             generalClusters = std::move(input.generalClusters);
@@ -134,18 +146,35 @@ namespace mox
 
         void processDelete() noexcept
         {
-            graphs.clear();
+            executables.clear();
+            passNames.clear();
             generalBuffer.clear();
             clusters.clear();
             generalClusters.clear(); // the owned ones : after the passes and the raw pointers
         }
         std::unordered_map<std::string , std::shared_ptr<SourceCluster>> generalClusters{};
-        std::unordered_map<std::string , std::vector<NodePass*>> graphs{};
+        std::unordered_map<std::string , std::unordered_set<std::string>> passNames{};   // of every path : the same pass can not be added twice
         std::unordered_map<std::string , moxNodeRenderParameter> generalBuffer{};
         std::unordered_map<std::string ,SourceCluster*> clusters{};
+        std::unordered_map<std::string , std::vector<ExecutableFunction>> executables{};
+        
+        ErrorDataOutput<void> _implProcessNodeFamily(const utils::NodeFamily* family , const std::string& path) noexcept
+        {
 
-        // creates the cluster of this name if there is none : the graph owns it ( generalClusters ) and sees it as a bound one ( clusters )
-        // AtmoScat and VertexHeap are not here , their behaviour is their own : they are bound from outside
+            if(!family)
+            {
+                MOX_RETURN_ERROR(MOX_ERROR_TYPE_CRITICAL , std::format("failed to process NodeFamily for RenderGraph -> {} , since the family is nullptr" , family->GetName()));
+            }
+
+            for(auto& node : family->requiredOrder)
+            {
+                const auto result = _implProcessNodePassBody(node , path);
+                MOX_CHECK_RESULT(result)
+            }
+
+            return {};
+        }
+
         ErrorDataOutput<void> _implCreateCluster(const std::string& name) noexcept
         {
             if(!context)
@@ -270,7 +299,6 @@ namespace mox
         }
         // add nodePass
 
-        // the body can throw ( at , std::format ... ) : here it is turned to the error with the name of the pass , otherwise it is a silent std::terminate
         MOX_NO_DISCARD ErrorDataOutput<void> _implProcessNodePass(NodePass* pass , const std::string &path) noexcept
         {
             try
@@ -306,17 +334,11 @@ namespace mox
                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding the nodePass , since the name of pass itself is empty , source -> {}" , path)});
             }
 
-            if(const auto pathIt = graphs.find(path); pathIt != graphs.end()) // the same pass can not be added twice to one path
+            if(const auto pathIt = passNames.find(path); pathIt != passNames.end() && pathIt->second.contains(name)) // the same pass can not be added twice to one path
             {
-                const auto& list = pathIt->second;
-                const auto found = std::find_if(list.begin() , list.end() , [&](const NodePass* other) -> bool {return other == pass || other->getPassName() == name;});
-                if(found != list.end())
-                {
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding the nodePass , since the pass already exists in the path , pass -> {} , path -> {}" , name , path)});
-                }
+                return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to process binding the nodePass , since the pass already exists in the path , pass -> {} , path -> {}" , name , path)});
             }
 
-            // now we have to find all the requested Attachments and Sources 
 
             if(!pass->is_complete())
             {
@@ -414,14 +436,16 @@ namespace mox
                 pass->mark_completed();
             }
 
-            if(graphs.contains(path))
+            executables[path].push_back([pass , name](VkCommandBuffer& cmd , GpuTimers* timers) -> ErrorDataOutput<void>
             {
-                graphs[path].push_back(pass);
-            }
-            else
-            {
-                graphs.insert({path , {pass}});
-            }
+                if(!pass->requestExecution()) return {};
+
+                if(timers) timers->passBegin(cmd , name);
+                const auto result = pass->executePass(cmd);
+                if(timers) timers->passEnd(cmd);
+                return result;
+            });
+            passNames[path].insert(name);
 
             return {};
         }
@@ -430,25 +454,16 @@ namespace mox
         MOX_NO_DISCARD ErrorDataOutput<void> _implExecutePath(VkCommandBuffer &cmd , const std::string& path) noexcept
         {
 
-            if(!graphs.contains(path))
+            const auto it = executables.find(path);
+            if(it == executables.end())
             {
                 return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to execute GR , since the path is not existing -> {}" , path)});
             }
 
-            for(auto& pass : graphs.at(path))
+            for(const auto& execute : it->second)
             {
-                MOX_UNLIKELY if(!pass)
-                {
-                    return std::unexpected(ErrorDataType{MOX_ERROR_TYPE_CRITICAL , std::format("failed to execute one of the passes , path -> {}" , path)});
-                }
-
-                if(pass->requestExecution())
-                {
-                    if(timers) timers->passBegin(cmd , pass->getPassName());
-                    const auto result = pass->executePass(cmd);
-                    if(timers) timers->passEnd(cmd);
-                    if(!result.has_value()) return result;
-                }
+                const auto result = execute(cmd , timers);
+                if(!result.has_value()) return result;
             }
 
             return {};

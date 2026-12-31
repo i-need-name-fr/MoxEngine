@@ -1,0 +1,11 @@
+Family ReLAX
+
+Node __compute__ ReLAXT
+{
+    Path = <"denoiser/ReLAX_temporal">
+}
+
+Node __compute__ ReLAXS
+{
+    Path = <"denoiser/ReLAX_spatial">
+}

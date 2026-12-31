@@ -1,0 +1,31 @@
+Family NKPD
+
+Node __unique__ NKPDTrain
+{
+    Path = <"NKPD/trainingShader">
+}
+
+Node __unique__ NKPDBack_Diffuse
+{
+    Path = <"NKPD/backstepShader">
+}
+
+Node __unique__ NKPDBack_Indirect
+{
+    Path = <"NKPD/backstepShader">
+}
+
+Node __unique__ NKPDApply
+{
+    Path = <"NKPD/apply">
+}
+
+Node __unique__ NKPDInference_Indirect
+{
+    Path = <"NKPD/inferenceIndirect">
+}
+
+Node __unique__ NKPDInference_Diffuse
+{
+    Path = <"NKPD/inferenceDiffuse">
+}

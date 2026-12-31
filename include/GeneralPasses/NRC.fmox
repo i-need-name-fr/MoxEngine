@@ -1,0 +1,21 @@
+Family NRC
+
+Node __unique__ NRCTrain
+{
+    Path = <"NRC/trainingShader">
+}
+
+Node __unique__ NRCTrainRSP
+{
+    Path = <"NRC/trainingRSPBasedShader">
+}
+
+Node __unique__ NRCBack
+{
+    Path = <"NRC/backstepShader">
+}
+
+Node __unique__ NRCApply
+{
+    Path = <"NRC/applyHash">
+}

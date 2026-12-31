@@ -1,0 +1,11 @@
+Family CSM
+
+Node __compute__ CSMMatrix
+{
+    Path = <"CSM/processMatrix">
+}
+
+Node __unique__ mCSMPass
+{
+    Path = <"CSM/csm">
+}

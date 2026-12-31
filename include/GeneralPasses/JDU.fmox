@@ -1,0 +1,26 @@
+Family JDU
+
+Node __unique__ JDUTrain
+{
+    Path = <"JDU/trainingShader">
+}
+
+Node __unique__ JDUBack
+{
+    Path = <"JDU/backstepShader">
+}
+
+Node __unique__ JDUApply
+{
+    Path = <"JDU/JDUapply">
+}
+
+Node __compute__ JDUPass
+{
+    Path = <"JDU/JDUPass">
+}
+
+Node __compute__ JDURecord
+{
+    Path = <"JDU/JDURecord">
+}
